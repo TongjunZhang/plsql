@@ -1,0 +1,2493 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+kmpERPxODPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2012 PSI Metals
+--
+-- PACKAGE:     kmpERPxODPrj
+--
+-- DESCRIPTION: call interface ERP_SIBB x OD
+--
+-- This package contains functions to exchange data between ERP_SIBB and
+-- order dressing on API level
+--
+-- HISTORY:     bg 2012-06-08 created
+--
+-- =========================================================================
+
+-- local constants
+-- ----------------
+PACKNAME  CONSTANT gloLog.typLocation := 'kmpERPxODPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_deletePO
+--
+-- DESCRIPTION: deletes a PO logically.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-12-06 created
+--
+-- @param pi_FAU  PO which should be deleted
+-- @param pio_EK  event context
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE L_deletePO (
+  pi_FAU  IN     FAU%ROWTYPE
+ ,pio_EK  IN OUT gloDefPrj.typEreigniskontextPrj)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'L_deletePO';
+
+BEGIN
+  gloLogPrj.traceIn('AF order, deleting', LOCATION);
+
+  -- inform OD about the deletion
+--  kmpODxPESPrj.informOD4delete (
+--    pi_FAUToBeMerged  => NULL
+--   ,pi_FAUToBeDeleted => pi_FAU
+--   ,pio_EK            => pio_EK);
+
+  -- delete FAU
+  pio_EK.FA_NR := pi_FAU.FA_NR;
+  kmpPOL.deleteFAULogically (pio_EK => pio_EK);
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_CallTransfer
+--
+-- DESCRIPTION: call OD transfer
+--
+-- @param       pi_command
+--
+-- HISTORY:     bg 2012-07-14 created
+--
+-- @throws      none
+--
+-- =========================================================================
+PROCEDURE L_CallTransfer (
+  pi_Command      IN  VARCHAR
+ ,pi_Transaction  IN  PPC_END_TELEGRAM.TRANSAKTION_NO%TYPE := -1
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_CallTransfer';
+  vMesgBuf    gloIpcSAP2OD.typMesgBuf_GEN_TLG_SAP2OD;
+
+BEGIN
+
+  gloLogPrj.traceIn('pi_Command <'|| pi_Command || '>'
+                , LOCATION);
+
+  vMesgBuf.Command      := pi_Command;
+  vMesgBuf.Transaction  := pi_Transaction;
+  gloIpcSAP2OD.sendMesg_GEN_TLG_SAP2OD(vMesgBuf);
+
+  vMesgBuf.Command      := 'TRACE';
+  vMesgBuf.Transaction  := pi_Transaction;
+  gloIpcSAP2OD.sendMesg_GEN_TLG_SAP2OD(vMesgBuf);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_CallTransfer; -- =====================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    L_getGloUnit
+--
+-- DESCRIPTION: search SAP unit in GLO_UNITCNVSIMPLE
+--
+-- @param       pi_Unit     SAP unit
+--              pi_DefUnit  Dfault, if null
+--
+-- @return      GLO_UNITCNVSIMPLE entry
+--
+-- HISTORY:     bg 2012-07-17 created
+--
+-- @throws      none
+--
+-- =========================================================================
+FUNCTION L_getGloUnit (
+  pi_Unit      IN  GLO_UNITCNVSIMPLE.UNITNAME%TYPE
+ ,pi_DefUnit   IN  GLO_UNITCNVSIMPLE.UNITNAME%TYPE := gloUnitDefPrj.UNITNAME_T
+)
+RETURN GLO_UNITCNVSIMPLE.UNITNAME%TYPE
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_getGloUnit';
+  vUnit       GLO_UNITCNVSIMPLE.UNITNAME%TYPE := pi_DefUnit;
+
+BEGIN
+  gloLogPrj.traceIn('pi_Unit <'|| pi_Unit  || '>' ||
+                    ' pi_DefUnit <'|| pi_DefUnit  || '>', LOCATION);
+
+  FOR vGloUnit IN
+    (SELECT UNITNAME
+      FROM  GLO_UNITCNVSIMPLE
+      WHERE UNITNAME IN (pi_Unit, LOWER(pi_Unit),UPPER(pi_Unit))
+      ORDER BY UNITNAME DESC
+    )
+  LOOP
+    vUnit :=  vGloUnit.UNITNAME;
+    EXIT;
+  END LOOP;
+
+  gloLogPrj.traceOut('vUnit <'|| vUnit  || '>',LOCATION);
+  RETURN (vUnit);
+
+END L_getGloUnit; -- ========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_handlePTY
+--
+-- DESCRIPTION: check customer order data, create i necessary
+--
+-- @param       pi_PTY_ID   customer record
+--
+-- @throws      none
+--
+-- HISTORY:     CLU 2013-11-15 created
+--
+-- =========================================================================
+PROCEDURE L_handlePTY (
+  pi_TapSoi IN  TAP%ROWTYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_handlePTY';
+  vTransactionNo        PPC_MD_PARTIES_L4.TRANSAKTION_NO%TYPE;
+  vPPC_MD_PARTIES_L4    PPC_MD_PARTIES_L4%ROWTYPE;
+  vPPC_END_TELEGRAM     PPC_END_TELEGRAM%ROWTYPE;
+  vCount                NUMBER;
+  vERP_CUSTOMER         ERP_CUSTOMER%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('KUNDENNR <'  || pi_TapSoi.CUSTOMERID   || '>'
+                || ' RECIPIENT <' || pi_TapSoi.RECIPIENT  || '>'
+                  ,LOCATION);
+
+  -- init customer data
+  vPPC_MD_PARTIES_L4.TELEGRAMM_KZ   :=  TELEGRAMM_KZ_SAP;
+  vPPC_MD_PARTIES_L4.SEND_ZP        :=  NVL(pi_TapSoi.DTORDERUPDATE,SYSDATE);
+  vPPC_MD_PARTIES_L4.INSERT_USER_ID :=  SUBSTR(NVL(pi_TapSoi.ERSTELLER,gloEnv.getUserId),1,9);
+  vPPC_MD_PARTIES_L4.STATUS         :=  SOI_STATUS_CREATED;
+
+  -- init end telegram
+  vPPC_END_TELEGRAM.TELEGRAMM_KZ    :=  TELEGRAMM_KZ_SAP;
+  vPPC_END_TELEGRAM.SEND_ZP         :=  vPPC_MD_PARTIES_L4.SEND_ZP;
+  vPPC_END_TELEGRAM.STATUS          :=  SOI_STATUS_CREATED;
+
+  -- saerch KUNDENNR in PPC.PPC_MD_PARTIES
+  SELECT COUNT(*) INTO vCount
+    FROM PPC_MD_PARTIES
+    WHERE PTY_ID = pi_TapSoi.CUSTOMERID;
+  -- TODO get vERP_CUSTOMER
+  IF vCount = 0 --AND vERP_CUSTOMER.COUNT > 0
+  AND NOT pi_TapSoi.CUSTOMERID IS NULL THEN
+
+    -- get new tranaction number
+    SELECT l4_SEQ.NEXTVAL INTO vTransactionNo FROM DUAL;
+
+    vPPC_MD_PARTIES_L4.PTY_ID         :=  vERP_CUSTOMER.CUSTNO;
+    vPPC_MD_PARTIES_L4.PTY_NAME1      :=  vERP_CUSTOMER.CUSTNO;
+    vPPC_MD_PARTIES_L4.TRANSAKTION_NO :=  vTransactionNo;
+    INSERT INTO PPC_MD_PARTIES_L4 VALUES vPPC_MD_PARTIES_L4;
+
+    -- insert end telegram
+    vPPC_END_TELEGRAM.TRANSAKTION_NO  :=  vTransactionNo;
+    -- INSERT INTO PPC_END_TELEGRAM VALUES vPPC_END_TELEGRAM;
+
+    -- call transfer
+    L_CallTransfer('PPC_L4_TRANSFER_PCK.pTransferParties');
+    gloLogPrj.trace('CUSTOMERID <' || vPPC_MD_PARTIES_L4.PTY_ID || '> inserted'
+                  , LOCATION);
+
+  END IF;
+
+-- saerch RECIPIENT in PPC.PPC_MD_PARTIES
+  SELECT COUNT(*) INTO vCount
+    FROM PPC_MD_PARTIES
+    WHERE PTY_ID = pi_TapSoi.RECIPIENT;
+   --TODO
+  IF vCount = 0 --AND pi_TapSoi.CUSTNAME IS NULL
+  AND NOT pi_TapSoi.RECIPIENT IS NULL THEN
+
+    -- get new tranaction number
+    SELECT l4_SEQ.NEXTVAL INTO vTransactionNo FROM DUAL;
+
+    vPPC_MD_PARTIES_L4.PTY_ID         :=  pi_TapSoi.RECIPIENT;
+    vPPC_MD_PARTIES_L4.PTY_NAME1      :=  pi_TapSoi.RECIPIENT;
+    vPPC_MD_PARTIES_L4.TRANSAKTION_NO :=  vTransactionNo;
+    INSERT INTO PPC_MD_PARTIES_L4 VALUES vPPC_MD_PARTIES_L4;
+
+    -- insert end telegram
+    vPPC_END_TELEGRAM.TRANSAKTION_NO  :=  vTransactionNo;
+    -- INSERT INTO PPC_END_TELEGRAM VALUES vPPC_END_TELEGRAM;
+
+    -- call insert
+    L_CallTransfer('PPC_L4_TRANSFER_PCK.pTransferParties');
+    gloLogPrj.trace('RECIPIENT <' || vPPC_MD_PARTIES_L4.PTY_ID || '> inserted'
+                  , LOCATION);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_handlePTY; -- ========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_CleanUpSO
+--
+-- DESCRIPTION: clien up older transfers which failed
+--
+-- @param       pi_TapSoi         first sales order item
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-03 created
+--
+-- =========================================================================
+PROCEDURE L_CleanUpSO (
+  pi_TapSoi IN  TAP%ROWTYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_CleanUpSO';
+
+BEGIN
+  gloLogPrj.traceIn('AU_NR <' || pi_TapSoi.AU_NR || '>', LOCATION);
+
+  FOR viTr IN
+    (SELECT E.TRANSAKTION_NO
+      FROM  PPC_SALES_ORDERS S, PPC_END_TELEGRAM E
+      WHERE S.TRANSAKTION_NO = E.TRANSAKTION_NO
+      AND   E.STATUS   = '2'
+      AND   S.L4_SO_ID = SUBSTR(pi_TapSoi.AU_NR,1,10)
+    )
+  LOOP
+    DELETE FROM PPC_SO_FEEDBACK_MSG WHERE TRANSAKTION_NO = viTr.TRANSAKTION_NO;
+    DELETE FROM PPC_SOI_PAR_VALUES  WHERE TRANSAKTION_NO = viTr.TRANSAKTION_NO;
+    DELETE FROM PPC_SO_ITEMS        WHERE TRANSAKTION_NO = viTr.TRANSAKTION_NO;
+    DELETE FROM PPC_SO_PAR_VALUES   WHERE TRANSAKTION_NO = viTr.TRANSAKTION_NO;
+    DELETE FROM PPC_SALES_ORDERS    WHERE TRANSAKTION_NO = viTr.TRANSAKTION_NO;
+    DELETE FROM PPC_END_TELEGRAM    WHERE TRANSAKTION_NO = viTr.TRANSAKTION_NO;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_CleanUpSO; -- =========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_handleSO
+--
+-- DESCRIPTION: handle sales orde header data
+--
+-- @param       pi_TapSoi         first sales order item
+-- @param       pi_TransactionNo  tranaction number
+--
+-- @throws      none
+--
+-- HISTORY:     CLU 2013-11-15 created
+--
+-- =========================================================================
+PROCEDURE L_handleSO (
+  pi_TapSoi         IN  TAP%ROWTYPE
+ ,pi_TransactionNo  IN  PPC_SALES_ORDERS.TRANSAKTION_NO%TYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_handleSO';
+  vPPC_SALES_ORDERS     PPC_SALES_ORDERS%ROWTYPE;
+  vCount                NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('AU_NR <' || pi_TapSoi.AU_NR || '>', LOCATION);
+
+  vPPC_SALES_ORDERS.TELEGRAMM_KZ    :=  TELEGRAMM_KZ_SAP;
+  vPPC_SALES_ORDERS.SEND_ZP         :=  NVL(pi_TapSoi.DTORDERUPDATE,SYSDATE);
+  vPPC_SALES_ORDERS.TRANSAKTION_NO  :=  pi_TransactionNo;
+  vPPC_SALES_ORDERS.INSERT_DATE     :=  SYSDATE;
+  vPPC_SALES_ORDERS.INSERT_USER_ID  :=  NVL(pi_TapSoi.ORDERCREATOR,gloEnv.getUserId);
+  vPPC_SALES_ORDERS.L4_SO_ID        :=  SUBSTR(pi_TapSoi.AU_NR,1,10);
+  vPPC_SALES_ORDERS.L4_STATUS       :=  L4_STATUS_CREATED;
+  vPPC_SALES_ORDERS.RELEASE_CODE    :=  RELEASE_CODE_UNBLOCKED;
+  vPPC_SALES_ORDERS.SO_STATUS       :=  SOI_STATUS_CREATED;
+  vPPC_SALES_ORDERS.SO_TYPE         :=  SO_TYPE_CUSTOMER;
+  vPPC_SALES_ORDERS.PTY_ID_ORDER    :=  pi_TapSoi.CUSTOMERID;
+  vPPC_SALES_ORDERS.PTY_ID_SHIPTO   :=  NVL(pi_TapSoi.RECIPIENT,pi_TapSoi.CustomerId);
+
+  entL4Prj.insertSO (vPPC_SALES_ORDERS);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_handleSO; -- =========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_handleSOI
+--
+-- DESCRIPTION: handle sales orde item data
+--
+-- @param       pi_tTAP           list of sales order items
+-- @param       pi_Tap            list of sales order item characteristics
+-- @param       pi_TransactionNo  tranaction number
+--
+-- HISTORY:     clu 2013-11-15 created
+--
+-- @throws      none
+--
+-- =========================================================================
+PROCEDURE L_handleSOI (
+  pio_tTAPSOI        IN OUT  kmpERPDefPrj.typTabTAPSOI
+ ,pi_TransactionNo   IN  PPC_SALES_ORDERS.TRANSAKTION_NO%TYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_handleSOI';
+  vPPC_SO_ITEMS         PPC_SO_ITEMS%ROWTYPE;
+  vPPC_SOI_PAR_VALUES   PPC_SOI_PAR_VALUES%ROWTYPE;
+  vL4SoiNo              PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE;
+  vCount                NUMBER;
+  vERP_CUSTOMER         ERP_CUSTOMER%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('pi_tTAPSOI.COUNT <' || pio_tTAPSOI.COUNT || '>', LOCATION);
+
+  -- loop for all sales order items in TAPSOI
+  FOR vi1 IN 1..pio_tTAPSOI.COUNT
+  LOOP
+    -- get L4_SOI_NO
+    vL4SoiNo := entL4Prj.getL4SoiNo (
+       pi_L4SoId      =>  SUBSTR(pio_tTAPSOI(vi1).AU_NR,1,10)
+      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SOI
+      ,pi_ErpSoi      =>  SUBSTR(pio_tTAPSOI(vi1).AU_NR,11,8)
+     );
+
+    -- SOI data
+    vPPC_SO_ITEMS.TELEGRAMM_KZ          :=  TELEGRAMM_KZ_SAP;
+    vPPC_SO_ITEMS.SEND_ZP               :=  NVL(pio_tTAPSOI(vi1).DTSOIUPDATE,SYSDATE);
+    vPPC_SO_ITEMS.TRANSAKTION_NO        :=  pi_TransactionNo;
+    vPPC_SO_ITEMS.INSERT_USER_ID        :=  NVL(pio_tTAPSOI(vi1).SOIUPDATER,gloEnv.getUserId);
+    vPPC_SO_ITEMS.L4_SO_ID              :=  SUBSTR(pio_tTAPSOI(vi1).AU_NR,1,10);
+    vPPC_SO_ITEMS.DUE_DATE              :=  pio_tTAPSOI(vi1).TERMIN_SOLL;
+    vPPC_SO_ITEMS.DUE_DATE_MAX          :=  pio_tTAPSOI(vi1).TERMIN_SOLL;
+    vPPC_SO_ITEMS.DUE_DATE_MIN          :=  pio_tTAPSOI(vi1).TERMIN_SOLL;
+    vPPC_SO_ITEMS.L4_SOI_NO             :=  vL4SoiNo;
+    vPPC_SO_ITEMS.L4_STATUS             :=  L4_STATUS_HIDDEN;
+    vPPC_SO_ITEMS.CUST_PRD_ID           :=  pio_tTAPSOI(vi1).ERPMATERIALNR;
+    vPPC_SO_ITEMS.PRD_ID                :=  pio_tTAPSOI(vi1).ERPMATERIALNR;
+    IF pio_tTAPSOI(vi1).ORDERINGUNIT IN (ERP_UNIT_KG, ERP_UNIT_TO)
+    THEN
+      vPPC_SO_ITEMS.PRD_QTY             :=  gloUnitConversion.convert(
+                                               pi_ValueSrc    =>  pio_tTAPSOI(vi1).OUTWEIGHTTGT
+                                              ,pi_UnitNameSrc =>  L_getGloUnit(pio_tTAPSOI(vi1).ORDERINGUNIT, gloUnitDefPrj.UNITNAME_T)
+                                              ,pi_UnitNameTgt =>  gloUnitDefPrj.UNITNAME_KG
+                                              );
+      gloLogPrj.trace('SOIQUNATITY: ' || pio_tTAPSOI(vi1).OUTWEIGHTTGT || ' => ' ||
+                      'PRD_QTY: ' || vPPC_SO_ITEMS.PRD_QTY, LOCATION);
+      vPPC_SO_ITEMS.UOM_ID              :=  UPPER(gloUnitDefPrj.UNITNAME_KG);
+    ELSE
+      vPPC_SO_ITEMS.PRD_QTY             :=  pio_tTAPSOI(vi1).OUTNOPCSTGT;
+    END IF;
+
+    vPPC_SO_ITEMS.RELEASE_CODE          :=  RELEASE_CODE_UNBLOCKED;
+    vPPC_SO_ITEMS.SOI_STATUS            :=  SOI_STATUS_FINISHED;
+
+
+    entL4Prj.insertSOI(vPPC_SO_ITEMS);
+
+    -- main keys SOI Parameter
+    vPPC_SOI_PAR_VALUES.TELEGRAMM_KZ    :=  TELEGRAMM_KZ_SAP;
+    vPPC_SOI_PAR_VALUES.SEND_ZP         :=  NVL(pio_tTAPSOI(vi1).DTSOIUPDATE,SYSDATE);
+    vPPC_SOI_PAR_VALUES.TRANSAKTION_NO  :=  pi_TransactionNo;
+    vPPC_SOI_PAR_VALUES.L4_SO_ID        :=  SUBSTR(pio_tTAPSOI(vi1).AU_NR,1,10);
+    vPPC_SOI_PAR_VALUES.L4_SOI_NO       :=  vL4SoiNo;
+    vPPC_SOI_PAR_VALUES.VALUE_GROUP_POS :=  0;
+    vPPC_SOI_PAR_VALUES.VALUE_TYPE      :=  VALUE_TYPE_CONSTANT;
+    --vPPC_SOI_PAR_VALUES.RANGE_TYPE      :=  ???
+    vPPC_SOI_PAR_VALUES.VALUE_POS       :=  0;
+    vPPC_SOI_PAR_VALUES.INSERT_USER_ID  :=  NVL(pio_tTAPSOI(vi1).SOIUPDATER,gloEnv.getUserId);
+
+    -- SOI unit
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIUNIT;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).ORDERINGUNIT;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- quantity in SOI unit
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIQUANTITY;
+    IF pio_tTAPSOI(vi1).ORDERINGUNIT = ERP_UNIT_PC
+    THEN
+      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).OUTNOPCSTGT ;
+    ELSE
+      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).OUTWEIGHTTGT ;
+    END IF;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPSOITYPE
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPSOITYPE;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  entL4Prj.ERPSOITYPE_SOI;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPSOI
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPSOI;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  SUBSTR(pio_tTAPSOI(vi1).AU_NR,11,8);
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPWERK
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPWERK;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).ERPWERK;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOTYPE
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPSOTYPE;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).ERPSOTYPE;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPPRIO
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPPRIO;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pio_tTAPSOI(vi1).PRIORITY,'FIRST');
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOIUT
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIUT;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).GEWICHT_MAX;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOILT
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOILT;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).GEWICHT_MIN;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOICRST
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOICRST;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  CRST_CREATED;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOIRELST
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIRELST;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  RELST_WAITING;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOIVERSION
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIVERSION;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  entL4Prj.getVersion (
+                                               pi_L4SoId      =>  vPPC_SOI_PAR_VALUES.L4_SO_ID
+                                              ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SOI
+                                              ,pi_L4SoiNo     =>  vPPC_SOI_PAR_VALUES.L4_SOI_NO
+                                            );
+
+    IF pio_tTAPSOI(vi1).SCOPE = ERP_SOI_UPDATE THEN
+      vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  TRIM(TO_CHAR(TO_NUMBER(vPPC_SOI_PAR_VALUES.LOW_VALUE) + 1));
+      pio_tTAPSOI(vi1).TAPVERSION       :=  vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      pio_tTAPSOI(vi1).SCOPE            :=  ERP_SOI_UPDATE;
+    END IF;
+    vPPC_SOI_PAR_VALUES.VALUE_POS       :=  vPPC_SOI_PAR_VALUES.VALUE_POS + 1;  --why? clu
+    gloLogPrj.trace('CHANGE_INDICATOR_SOI <' || pio_tTAPSOI(vi1).SCOPE || '> ' ||
+                    '=> Version <' || vPPC_SOI_PAR_VALUES.LOW_VALUE || '>', LOCATION);
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save CUSTOMER
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMER;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pio_tTAPSOI(vi1).CUSTOMERID;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- select customer infor from ERP_CUSTOMER
+    SELECT * INTO vERP_CUSTOMER
+    FROM ERP_CUSTOMER
+    WHERE CUSTNO = pio_tTAPSOI(vi1).CUSTOMERID;
+    -- save CUSTOMERNAME   TODO
+--    IF NOT pio_tTAPSOI(vi1).CUSTOMERNAME IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERNAME;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.CUSTNAME;
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save CUSTOMERADDR    TODO
+--    IF NOT piO_tTAPSOI(vi1).CUSTOMERADDR IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERADDR;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.ADDRSTREET;
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save CUSTOMERCOUNTRY TODO
+--    IF NOT pio_tTAPSOI(vi1).CUSTOMERCOUNTRY IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERCOUNTRY;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.COUNTRYCODE;
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save CUSTOMERMAIL TODO
+--    IF NOT pio_tTAPSOI(vi1).CUSTOMERMAIL IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERMAIL;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.E_MAIL;
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save CUSTOMERPHONE TODO
+--    IF NOT pio_tTAPSOI(vi1).CUSTOMERPHONE IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERPHONE;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.PHONENO;
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save RECIPIENT
+    IF NOT NVL(pio_tTAPSOI(vi1).RECIPIENT,pio_tTAPSOI(vi1).CUSTOMERID) IS NULL THEN
+      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENT;
+      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pio_tTAPSOI(vi1).RECIPIENT,pio_tTAPSOI(vi1).CUSTOMERID);
+      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+    END IF;
+
+    -- save RECIPIENTNAME  TODO
+--    IF NOT NVL(pio_tTAPSOI(vi1).RECIPIENTNAME,pio_tTAPSOI(vi1).CUSTOMERNAME) IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTNAME;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pio_tTAPSOI(vi1).RECIPIENT,vERP_CUSTOMER.CUSTNAME);
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save RECIPIENTADDR      TODO
+--    IF NOT NVL(pio_tTAPSOI(vi1).RECIPIENTADDR,pio_tTAPSOI(vi1).CUSTOMERADDR) IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTADDR;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pio_tTAPSOI(vi1).RECIPIENTADDR,vERP_CUSTOMER.ADDRSTREET);
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save RECIPIENTCOUNTRY     TODO
+--    IF NOT NVL(pio_tTAPSOI(vi1).RECIPIENTCOUNTRY,pio_tTAPSOI(vi1).CUSTOMERCOUNTRY) IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTCOUNTRY;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi1).RECIPIENTCOUNTRY,vERP_CUSTOMER.COUNTRYCODE);
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+      -- save RECIPIENTMAIL TODO
+--    IF NOT NVL(pio_tTAPSOI(vi1).RECIPIENTMAIL,pio_tTAPSOI(vi1).CUSTOMERMAIL) IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTMAIL;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi1).RECIPIENTMAIL,vERP_CUSTOMER.E_MAIL);
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+
+    -- save RECIPIENTPHONE    TODO
+--    IF NOT NVL(pio_tTAPSOI(vi1).RECIPIENTPHONE,pio_tTAPSOI(vi1).CUSTOMERPHONE) IS NULL THEN
+--      vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTPHONE;
+--      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pio_tTAPSOI(vi1).RECIPIENTPHONE,vERP_CUSTOMER.PHONENO);
+--      entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--    END IF;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_handleSOI; -- ========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_handleSL
+--
+-- DESCRIPTION: handle sales orde item schedule lines
+--
+-- @param       pi_tTAUP          list of schedule lines
+-- @param       pi_tTAPPAR        list of schedule line parameters
+-- @param       pi_TransactionNo  tranaction number
+-- @param       po_ExtQuality     external quality
+--
+-- HISTORY:     CLU 2013-11-15 created
+--
+-- @throws      none
+--
+-- =========================================================================
+PROCEDURE L_handleSL (
+   pi_tTAPSOI       IN  kmpERPDefPrj.typTabTAPSOI
+  ,pi_tTAUP         IN  kmpERPDefPrj.typTabTAUP
+  ,pi_tTAPPAR       IN  kmpERPDefPrj.typTabTAPPAR
+  ,pi_TransactionNo IN  PPC_SALES_ORDERS.TRANSAKTION_NO%TYPE
+--  ,po_ExtQuality    OUT FAU.PRODUCTSPECIFICATION%TYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_handleSL';
+  vPPC_SO_ITEMS         PPC_SO_ITEMS%ROWTYPE;
+  vPPC_SOI_PAR_VALUES   PPC_SOI_PAR_VALUES%ROWTYPE;
+  vL4SoiNo              PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE;
+  vTAPSOI               TAUP%ROWTYPE;
+  vERP_CUSTOMER         ERP_CUSTOMER%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('pi_tTAUP.COUNT <' || pi_tTAUP.COUNT || '>', LOCATION);
+
+  -- loop for all schedule lines in TAUP
+  FOR vi1 IN 1..pi_tTAUP.COUNT
+  LOOP
+
+    -- get L4_SOI_NO
+    vL4SoiNo := entL4Prj.getL4SoiNo (
+       pi_L4SoId      =>  SUBSTR(pi_tTAUP(vi1).AU_NR,1,10)
+      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+      ,pi_ErpSoi      =>  SUBSTR(pi_tTAUP(vi1).AU_NR,11,8)
+      ,pi_ErpSL       =>  pi_tTAUP(vi1).UPOS_NR
+     );
+
+    -- SOI data
+    vPPC_SO_ITEMS.TELEGRAMM_KZ          :=  TELEGRAMM_KZ_SAP;
+    vPPC_SO_ITEMS.SEND_ZP               :=  NVL(pi_tTAUP(vi1).ERSTELLDATUM,SYSDATE);
+    vPPC_SO_ITEMS.TRANSAKTION_NO        :=  pi_TransactionNo;
+    vPPC_SO_ITEMS.INSERT_USER_ID        :=  NVL(pi_tTAUP(vi1).ERSTELLER,gloEnv.getUserId);
+
+    vPPC_SO_ITEMS.L4_SO_ID              :=  SUBSTR(pi_tTAUP(vi1).AU_NR,1,10);
+    --vPPC_SO_ITEMS.CUST_PRD_ID         :=  ???
+    vPPC_SO_ITEMS.DUE_DATE              :=  pi_tTAUP(vi1).TERMIN_SOLL;
+    vPPC_SO_ITEMS.DUE_DATE_MAX          :=  pi_tTAUP(vi1).TERMIN_SOLL;
+    vPPC_SO_ITEMS.DUE_DATE_MIN          :=  pi_tTAUP(vi1).TERMIN_SOLL;
+    vPPC_SO_ITEMS.L4_SOI_NO             :=  vL4SoiNo;
+    vPPC_SO_ITEMS.L4_STATUS             :=  L4_STATUS_CREATED;
+    vPPC_SO_ITEMS.CUST_PRD_ID           :=  pi_tTAUP(vi1).PRODUCTID;
+    vPPC_SO_ITEMS.PRD_ID                :=  pi_tTAUP(vi1).PRODUCTID;
+    IF pi_tTAUP(vi1).ORDERINGUNIT IN (ERP_UNIT_KG, ERP_UNIT_TO)
+    THEN
+      vPPC_SO_ITEMS.PRD_QTY             :=  gloUnitConversion.convert(
+                                               pi_ValueSrc    =>  pi_tTAUP(vi1).OUTWEIGHTTGT
+                                              ,pi_UnitNameSrc =>  L_getGloUnit(pi_tTAUP(vi1).ORDERINGUNIT, gloUnitDefPrj.UNITNAME_T)
+                                              ,pi_UnitNameTgt =>  gloUnitDefPrj.UNITNAME_KG
+                                              );
+      gloLogPrj.trace('SOIQUNATITY: ' || pi_tTAUP(vi1).OUTWEIGHTTGT || ' => ' ||
+                      'PRD_QTY: ' || vPPC_SO_ITEMS.PRD_QTY, LOCATION);
+      vPPC_SO_ITEMS.UOM_ID              :=  UPPER(gloUnitDefPrj.UNITNAME_KG);
+    ELSE
+      vPPC_SO_ITEMS.PRD_QTY             :=  pi_tTAPSOI(vi1).OUTNOPCSTGT;
+    END IF;
+
+    vPPC_SO_ITEMS.RELEASE_CODE          :=  RELEASE_CODE_UNBLOCKED;
+    vPPC_SO_ITEMS.SOI_STATUS            :=  SOI_STATUS_CREATED;
+    entL4Prj.insertSOI(vPPC_SO_ITEMS);
+
+    -- main keys SOI Parameter
+    vPPC_SOI_PAR_VALUES.TELEGRAMM_KZ    :=  TELEGRAMM_KZ_SAP;
+    vPPC_SOI_PAR_VALUES.SEND_ZP         :=  NVL(pi_tTAUP(vi1).ERSTELLDATUM,SYSDATE);
+    vPPC_SOI_PAR_VALUES.TRANSAKTION_NO  :=  pi_TransactionNo;
+    vPPC_SOI_PAR_VALUES.L4_SO_ID        :=  SUBSTR(pi_tTAUP(vi1).AU_NR,1,10);
+    vPPC_SOI_PAR_VALUES.L4_SOI_NO       :=  vL4SoiNo;
+    vPPC_SOI_PAR_VALUES.VALUE_GROUP_POS :=  0;
+    vPPC_SOI_PAR_VALUES.VALUE_TYPE      :=  VALUE_TYPE_CONSTANT;
+    --vPPC_SOI_PAR_VALUES.RANGE_TYPE      :=  ???
+    vPPC_SOI_PAR_VALUES.VALUE_POS       :=  0;
+    vPPC_SOI_PAR_VALUES.INSERT_USER_ID  :=  NVL(pi_tTAUP(vi1).ERSTELLER,gloEnv.getUserId);
+
+    -- unit of SOI
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIUNIT;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pi_tTAUP(vi1).ORDERINGUNIT;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- schedule line quantity in SOI unit
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SLQUANTITY;
+    IF pi_tTAUP(vi1).ORDERINGUNIT = ERP_UNIT_PC
+    THEN
+      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pi_tTAUP(vi1).OUTNOPCSTGT ;
+    ELSE
+      vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pi_tTAUP(vi1).OUTWEIGHTTGT ;
+    END IF;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPSOITYPE
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPSOITYPE;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  entL4Prj.ERPSOITYPE_SL;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPSOI
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPSOI;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  SUBSTR(pi_tTAUP(vi1).AU_NR,11,8);
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPSL
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPSL;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pi_tTAUP(vi1).UPOS_NR;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPWERK
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPWERK;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pi_tTAUP(vi1).ERPWERK;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save ERPPRIO  TODO
+--    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_ERPPRIO;
+--    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAUP(vi1).PRIORITY,'FIRST');
+--    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);    -- save SOIUT
+
+    -- save SLUT
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIUT;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAUP(vi1).GEWICHT_MAX,0); --* 0.01 * NVL(vPPC_SO_ITEMS.PRD_QTY,0);
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOILT
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOILT;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAUP(vi1).GEWICHT_MIN,0) * -1;-- * -0.01 * NVL(vPPC_SO_ITEMS.PRD_QTY,0);
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SLCRST
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SLCRST;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  CRST_CREATED;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SLRELST
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SLRELST;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  RELST_WAITING;
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOIVERSION
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SLVERSION;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  entL4Prj.getVersion (
+                                               pi_L4SoId      =>  vPPC_SOI_PAR_VALUES.L4_SO_ID
+                                              ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+                                              ,pi_L4SoiNo     =>  vPPC_SOI_PAR_VALUES.L4_SOI_NO
+                                            );
+    IF pi_tTAUP(vi1).SCOPE = ERP_SOI_UPDATE THEN
+      vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  TRIM(TO_CHAR(TO_NUMBER(vPPC_SOI_PAR_VALUES.LOW_VALUE) + 1));
+    END IF;
+    gloLogPrj.trace('CHANGE_INDICATOR_SL <' || pi_tTAUP(vi1).SCOPE || '> ' ||
+                    '=> Version <' || vPPC_SOI_PAR_VALUES.LOW_VALUE || '>', LOCATION);
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+    -- save SOIVERSION
+    vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_SOIVERSION;
+    vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  entL4Prj.getVersion (
+                                               pi_L4SoId      =>  vPPC_SOI_PAR_VALUES.L4_SO_ID
+                                              ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SOI
+                                              ,pi_L4SoiNo     =>  vPPC_SOI_PAR_VALUES.L4_SOI_NO
+                                              ,pi_Transaction =>  pi_TransactionNo
+                                            );
+    entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+    FOR vi2 IN 1..pi_tTAPSOI.COUNT
+    LOOP
+      IF pi_tTAPSOI(vi2).AU_NR = pi_tTAUP(vi1).AU_NR THEN
+        -- save CUSTOMER
+        vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMER;
+        vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  pi_tTAPSOI(vi2).CUSTOMERID;
+        entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+        -- select customer infor from ERP_CUSTOMER
+        SELECT * INTO vERP_CUSTOMER
+          FROM ERP_CUSTOMER
+          WHERE CUSTNO = pi_tTAPSOI(vi1).CUSTOMERID;
+/*  TODO
+        -- save CUSTOMERNAME
+        IF NOT pi_tTAPSOI(vi1).CUSTOMERNAME IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERNAME;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.CUSTNAME;
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save CUSTOMERADDR
+        IF NOT pi_tTAPSOI(vi1).CUSTOMERADDR IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERADDR;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.ADDRSTREET;
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save CUSTOMERCOUNTRY
+        IF NOT pi_tTAPSOI(vi1).CUSTOMERCOUNTRY IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERCOUNTRY;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.COUNTRYCODE;
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save CUSTOMERMAIL
+        IF NOT pi_tTAPSOI(vi1).CUSTOMERMAIL IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERMAIL;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.E_MAIL;
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save CUSTOMERPHONE
+        IF NOT pi_tTAPSOI(vi1).CUSTOMERPHONE IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_CUSTOMERPHONE;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  vERP_CUSTOMER.PHONENO;
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save RECIPIENT
+        IF NOT NVL(pi_tTAPSOI(vi2).RECIPIENT,pi_tTAPSOI(vi2).CUSTOMERID) IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENT;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi2).RECIPIENT,pi_tTAPSOI(vi2).CUSTOMERID);
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save RECIPIENTNAME
+        IF NOT NVL(pi_tTAPSOI(vi2).RECIPIENTNAME,pi_tTAPSOI(vi2).CUSTOMERNAME) IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTNAME;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi2).RECIPIENT,vERP_CUSTOMER.CUSTNAME);
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save RECIPIENTADDR
+        IF NOT NVL(pi_tTAPSOI(vi2).RECIPIENTADDR,pi_tTAPSOI(vi2).CUSTOMERADDR) IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTADDR;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi2).RECIPIENTADDR,vERP_CUSTOMER.ADDRSTREET);
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save RECIPIENTCOUNTRY
+        IF NOT NVL(pi_tTAPSOI(vi2).RECIPIENTCOUNTRY,pi_tTAPSOI(vi2).CUSTOMERCOUNTRY) IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTCOUNTRY;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi2).RECIPIENTCOUNTRY,vERP_CUSTOMER.COUNTRYCODE);
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save RECIPIENTMAIL
+        IF NOT NVL(pi_tTAPSOI(vi2).RECIPIENTMAIL,pi_tTAPSOI(vi2).CUSTOMERMAIL) IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTMAIL;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi2).RECIPIENTMAIL,vERP_CUSTOMER.E_MAIL);
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+
+        -- save RECIPIENTPHONE
+        IF NOT NVL(pi_tTAPSOI(vi2).RECIPIENTPHONE,pi_tTAPSOI(vi2).CUSTOMERPHONE) IS NULL THEN
+          vPPC_SOI_PAR_VALUES.PAR_ID          :=  entL4Prj.PARAMETER_RECIPIENTPHONE;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  NVL(pi_tTAPSOI(vi2).RECIPIENTPHONE,vERP_CUSTOMER.PHONENO);
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+        END IF;
+*/
+      END IF;
+    END LOOP;
+
+    --insert rest parameters  TODO
+    FOR vi2 IN 1..pi_tTAPPAR.COUNT
+    LOOP
+      IF pi_tTAUP(vi1).AU_NR = pi_tTAPPAR(vi2).AU_NR THEN
+        -- insert parameter
+        vPPC_SOI_PAR_VALUES.PAR_ID          :=  pi_tTAPPAR(vi2).PARAMETER;
+        vPPC_SOI_PAR_VALUES.LOW_VALUE       :=  entL4Prj.getLovalueFromSAPChar(
+                                                    pi_tTAPPAR(vi2).PARAMETER
+                                                   ,pi_tTAPPAR(vi2).SVALUETAR
+                                                );
+        entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES,TRUE);
+
+         -- special values
+        IF pi_tTAPPAR(vi2).PARAMETER = entL4Prj.PARAMETER_PROD_SPEC THEN
+
+          gloLogPrj.trace('entL4Prj.PARAMETER_PROD_SPEC <' || pi_tTAPPAR(vi2).PARAMETER || '>'
+                          , LOCATION);
+
+--          po_ExtQuality  := pi_tTAPPAR(vi2).SVALUETAR;
+
+          vPPC_SOI_PAR_VALUES.PAR_ID        :=  entL4Prj.PARAMETER_EQ_ID;
+          vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  NULL;
+--          FOR vPARAM IN
+--            (SELECT EQ_ID FROM PPC_MD_EXTERNAL_QUALITIES
+--              WHERE EQ_NAME = pi_tTAPPAR(vi2).SVALUETAR)
+--          LOOP
+--            vPPC_SOI_PAR_VALUES.LOW_VALUE   :=  vPARAM.EQ_ID;
+--            EXIT;
+--          END LOOP;
+--          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--
+--          vPPC_SOI_PAR_VALUES.PAR_ID        :=  entL4Prj.PARAMETER_IQ_ID;
+--          vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  NULL;
+--          FOR vPARAM IN
+--            (SELECT IQ_ID FROM PPC_MD_INTERNAL_QUALITIES
+--              WHERE IQ_NAME = pi_tTAPPAR(vi2).SVALUETAR)
+--          LOOP
+--            vPPC_SOI_PAR_VALUES.LOW_VALUE   :=  vPARAM.IQ_ID;
+--            EXIT;
+--          END LOOP;
+--          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--
+--          vPPC_SOI_PAR_VALUES.PAR_ID        :=  entL4Prj.PARAMETER_STS;
+--          vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  NULL;
+--          FOR vPARAM IN
+--            (SELECT SUBSTR(IQ_ID,1,5) AS STS FROM PPC_MD_INTERNAL_QUALITIES
+--              WHERE IQ_NAME = pi_tTAPPAR(vi2).SVALUETAR)
+--          LOOP
+--            vPPC_SOI_PAR_VALUES.LOW_VALUE   :=  vPARAM.STS;
+--            EXIT;
+--          END LOOP;
+--          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--
+--          vPPC_SOI_PAR_VALUES.PAR_ID        :=  entL4Prj.PARAMETER_STS_VERS;
+--          vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  NULL;
+--          FOR vPARAM IN
+--            (SELECT SUBSTR(IQ_ID,6,2) AS STS_VERS FROM PPC_MD_INTERNAL_QUALITIES
+--              WHERE IQ_NAME = pi_tTAPPAR(vi2).SVALUETAR)
+--          LOOP
+--            vPPC_SOI_PAR_VALUES.LOW_VALUE   :=  vPARAM.STS_VERS;
+--            EXIT;
+--          END LOOP;
+--          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--
+--          vPPC_SOI_PAR_VALUES.PAR_ID        :=  entL4Prj.PARAMETER_STS_EXT;
+--          vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  NULL;
+--          FOR vPARAM IN
+--            (SELECT SUBSTR(IQ_ID,13,3) AS STS_EXT FROM PPC_MD_INTERNAL_QUALITIES
+--              WHERE IQ_NAME = pi_tTAPPAR(vi2).SVALUETAR)
+--          LOOP
+--            vPPC_SOI_PAR_VALUES.LOW_VALUE   :=  vPARAM.STS_EXT;
+--            EXIT;
+--          END LOOP;
+--          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--
+--          vPPC_SOI_PAR_VALUES.PAR_ID        :=  entL4Prj.PARAMETER_STG;
+--          vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  NULL;
+--          FOR vPARAM IN
+--            (SELECT SUBSTR(IQ_ID,8,5) AS STG FROM PPC_MD_INTERNAL_QUALITIES
+--              WHERE IQ_NAME = pi_tTAPPAR(vi2).SVALUETAR)
+--          LOOP
+--            vPPC_SOI_PAR_VALUES.LOW_VALUE   :=  vPARAM.STG;
+--            EXIT;
+--          END LOOP;
+--          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+--
+--          vPPC_SOI_PAR_VALUES.PAR_ID        :=  entL4Prj.PARAMETER_STG_EXT;
+--          vPPC_SOI_PAR_VALUES.LOW_VALUE     :=  NULL;
+--          FOR vPARAM IN
+--            (SELECT SUBSTR(IQ_ID,16,4) AS STG_EXT FROM PPC_MD_INTERNAL_QUALITIES
+--              WHERE IQ_NAME = pi_tTAPPAR(vi2).SVALUETAR)
+--          LOOP
+--            vPPC_SOI_PAR_VALUES.LOW_VALUE   :=  vPARAM.STG_EXT;
+--            EXIT;
+--          END LOOP;
+          entL4Prj.insertSOIParameter(vPPC_SOI_PAR_VALUES);
+
+        END IF;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_handleSL; -- =========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    getProdFAU4AU_NR
+--
+-- DESCRIPTION:  get Prod FAU for AU_NR
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      2013-05-17 nk cretaed
+--
+-- =========================================================================
+PROCEDURE getProdFAU4AU_NR(
+  pi_AU_NR      IN      FAU.AU_NR%TYPE
+ ,po_Found      OUT     BOOLEAN
+ ,po_FAU        OUT     FAU%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getProdFAU4AU_NR';
+
+  vFound BOOLEAN := FALSE;
+  vFAU   FAU%ROWTYPE;
+  vCount NUMBER;
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'|| pi_AU_NR || '>', LOCATION);
+
+  -- get temporary order to last schedule line
+  vFound := FALSE;
+  vCount := 0;
+  FOR viFAU IN (
+    SELECT *
+      FROM FAU
+     WHERE AU_NR = pi_AU_NR
+       AND FA_TYP = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG
+       -- mk 2013-06-20 commented, don't know why, the hope dies at last ...
+       -- AND AUFTRAGSART = entPOLDefPrj.AUFTRAGSART_MTO --???
+       AND SYS_KZ = gloDef.SYS_KZ_AKTIV
+     ORDER BY
+           ERSTELLDATUM DESC
+  )
+  LOOP
+    IF NOT vFound
+    THEN
+      vFAU    := viFAU;
+      vFound  := TRUE;
+    END IF;
+    vCount := vCount + 1;
+  END LOOP;
+
+  po_Found := vFound;
+  po_FAU := vFAU;
+
+  gloLogPrj.traceOut('Found <'|| glo.TO_VARCHAR(po_Found) || '> ' ||
+                     '# <'|| vCount || '> ' ||
+                     'FA_NR <'|| po_FAU.FA_NR || '>', LOCATION);
+END getProdFAU4AU_NR; -- ===================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookOrderToODL4
+--
+-- DESCRIPTION: books sales orders in the PPC oder dressing scheme
+--
+-- @param       pi_tTAPSOI  list of sales order items
+-- @param       pi_tTAPPAR  list of sales order item chars
+-- @param       pi_tTAUP    list of schedule lines
+-- @param       po_tTransactionNo transaction number in OD
+--
+-- @throws      none
+--
+-- HISTORY:     CLU 2013-11-15 created
+--
+-- =========================================================================
+PROCEDURE bookOrderToODL4 (
+  pi_tTAPSOI        IN kmpERPDefPrj.typTabTAPSOI
+ ,pi_tTAPPAR        IN kmpERPDefPrj.typTabTAPPAR
+ ,pi_tTAUP          IN kmpERPDefPrj.typTabTAUP
+ ,po_TransactionNo  OUT NUMBER
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'bookOrderToODL4';
+  vTransactionNo        PPC_SALES_ORDERS.TRANSAKTION_NO%TYPE;
+  vPPC_END_TELEGRAM     PPC_END_TELEGRAM%ROWTYPE;
+  vPTY                  PPC_MD_PARTIES_L4%ROWTYPE;
+
+  vIdx                  NUMBER;
+--  vTAPELEMCHAR          kmpERPDefPrj.typrTAPELEM;
+--  vtTAPELEMCHAR         kmpERPDefPrj.typTabTAPELEMCHAR;
+--  vExtQuality           FAU.PRODUCTSPECIFICATION%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  -- break, if no item in the item table
+  IF pi_tTAPSOI.COUNT = 0 THEN
+      gloLogPrj.traceOut('Nothing to book', LOCATION);
+      RETURN;
+  END IF;
+
+  -- clean up old invalid transfers
+  L_CleanUpSO (
+     pi_TapSoi  => pi_tTAPSOI(1)
+  );
+
+  -- handle customer master data
+  L_handlePTY (
+     pi_TapSoi  => pi_tTAPSOI(1)
+  );
+
+  -- get new transaction number
+  SELECT l4_SEQ.NEXTVAL INTO vTransactionNo FROM DUAL;
+  po_TransactionNo := vTransactionNo;
+
+  -- handle sales order header; only one per call
+  L_handleSO(
+     pi_TapSoi          =>  pi_tTAPSOI(1)
+    ,pi_TransactionNo   =>  vTransactionNo
+  );
+
+  -- handle sales order items TODO
+--  L_handleSOI(
+--     pio_tTAPSOI         =>  pi_tTAPSOI
+--    ,pi_TransactionNo   =>  vTransactionNo
+--  );
+
+  -- handle schedule lines  --TODO
+--  L_handleSL(
+--     pi_TapSoi          =>  pi_tTAPSOI
+--    ,pi_tTAUP           =>  pi_tTAUP
+--    ,pi_tTAPPAR         =>  pi_tTAPPAR
+--    ,pi_TransactionNo   =>  vTransactionNo
+----    ,po_ExtQuality      =>  vExtQuality
+--  );
+
+  -- insert end telegram
+  vPPC_END_TELEGRAM.TELEGRAMM_KZ    :=  TELEGRAMM_KZ_SAP;
+  vPPC_END_TELEGRAM.SEND_ZP         :=  NVL(pi_tTAPSOI(1).DTORDERUPDATE,SYSDATE);
+  vPPC_END_TELEGRAM.TRANSAKTION_NO  :=  vTransactionNo;
+  vPPC_END_TELEGRAM.STATUS          :=  SOI_STATUS_CREATED;
+
+  INSERT INTO PPC_END_TELEGRAM VALUES vPPC_END_TELEGRAM;
+
+  --PPC_L4_TRANSFER_PCK.pTransferOrders
+  L_CallTransfer('PPC_L4_TRANSFER_PCK.pTransferOrders',vTransactionNo);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END bookOrderToODL4; -- ====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_releaseOrMergeFAU
+--
+-- DESCRIPTION: releases FAU or merge with active FAU
+--
+-- @param       pio_FAU  temporary order
+-- @param       pi0_Ek   event context
+--
+-- @throws      none
+--
+-- HISTORY:     clu 2013-11-13 created
+--
+-- =========================================================================
+PROCEDURE L_releaseOrMergeFAU (
+  pio_FAU IN  OUT FAU%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'L_releaseOrMergeFAU';
+  vCount        NUMBER;
+  vFAUPrj       gloDefPrj.typFAUPrjRec;
+  vFAU_PR       FAU%ROWTYPE;
+  vMergeResult  VARCHAR2(200);
+
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pio_FAU.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pio_FAU.UPOS_NR  || '>'
+                , LOCATION);
+
+  SELECT COUNT(*) INTO vCount
+    FROM FAU
+    WHERE AU_NR   = pio_FAU.AU_NR
+    AND   UPOS_NR = pio_FAU.UPOS_NR
+    AND   FA_TYP  = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG --PR
+    AND   SYS_KZ  = gloDef.SYS_KZ_AKTIV;
+
+  gloLogPrj.trace('vCount='||vCount, LOCATION);
+
+  IF vCount > 0
+  THEN         --TODO
+--    kmpODxPESPrj.mergeIfNeeded (
+--      pi_FA_Nr       => pio_FAU.FA_Nr
+--     ,pi_CalledBySAP => TRUE
+--     ,pi_CRST        => kmpERPxODPrj.CRST_OKAUTO
+--     ,pi_ForceMerge  => FALSE
+--     ,pio_EK         => pio_EK
+--     ,po_MergeResult => vMergeResult);
+  NULL;
+  ELSE
+    pio_FAU.FA_TYP   :=  entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG;
+
+    tabFAU.upd(pio_FAU);
+    -- TODO
+--    kmpODxPESPrj.replicateOrderData (
+--       pio_FAU => pio_FAU
+--      ,pi_EK   => pio_EK
+--    );
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_releaseOrMergeFAU; -- ================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_rejectSL
+--
+-- DESCRIPTION: books reject status in L4 scheme and POL for single Sl
+--
+-- @param       pi_TAUP TAUP sales order data to update
+-- @param       pio_Ek   event context
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-06 created
+--
+-- =========================================================================
+PROCEDURE L_rejectSL (
+  pi_TAUP IN      TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_rejectSL';
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+  vEK           gloDefPrj.typEreigniskontextPrj;
+  vFound        BOOLEAN := FALSE;
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                , LOCATION);
+
+  -- find open orders, update or merge
+  FOR viFAU IN
+    (SELECT * FROM FAU
+      WHERE AU_NR   = pi_TAUP.AU_NR
+      AND   UPOS_NR = pi_TAUP.UPOS_NR
+      AND   FA_TYP  = entPOLDefPrj.FA_TYP_ANFRAGE
+      AND   SYS_KZ  = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+    vFound := TRUE;
+
+    -- update L4 data   TODO
+--    vTransaction := entL4Prj.getTransaction (
+--       pi_L4SoId      =>  viFAU.ODSOID
+--      ,pi_L4SoiNo     =>  viFAU.ODSOINO
+--      ,pi_SoiVersion  =>  viFAU.SOIVERSION
+--      ,pi_SlVersion   =>  viFAU.SLVERSION
+--      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+--    );
+
+--    UPDATE PPC_SOI_PAR_VALUES
+--      SET LOW_VALUE = kmpERPxODPrj.RELST_CANCELED
+--      WHERE TRANSAKTION_NO  = vTransaction
+--      AND   L4_SO_ID        = L4_SO_ID
+--      AND   L4_SOI_NO       = L4_SOI_NO
+--      AND   VALUE_GROUP_POS = 0
+--      AND   PAR_ID          = entL4Prj.PARAMETER_SLRELST;
+   --TODO
+--    entL4Prj.setSLRELST (
+--       pi_L4SoId      => viFAU.ODSOID
+--      ,pi_L4SoiNo     => viFAU.ODSOINO
+--      ,pi_Transaction => vTransaction
+--      ,pi_Value       => RELST_CANCELED
+--    );
+
+    L_deletePO (viFAU, vEK);
+
+  END LOOP;
+
+  IF (NOT vFound) THEN
+    gloErr4GLO.RaiseOperationNotApplicable(
+      pi_Operation => LOCATION,
+      pi_Reason    => 'no PO found in status AF');
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_rejectSL; -- ===========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_rejectSOI
+--
+-- DESCRIPTION: books reject status in L4 scheme and POL for SOI and all Sl
+--
+-- @param       pi_TAUP TAUP sales order data to update
+-- @param       pio_Ek   event context
+--
+-- @throws      none
+--
+-- HISTORY:     clu 2013-11-14 created
+--
+-- =========================================================================
+PROCEDURE L_rejectSOI (
+  pi_TAUP IN      TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_rejectSOI';
+  vSOI          PPC_SO_ITEMS%ROWTYPE;
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+  vEK           gloDefPrj.typEreigniskontextPrj;
+  vFound        BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                , LOCATION);
+
+  -- find open orders, update or merge
+  FOR viFAU IN
+    (SELECT * FROM FAU
+      WHERE AU_NR   = pi_TAUP.AU_NR
+      AND   FA_TYP  = entPOLDefPrj.FA_TYP_ANFRAGE
+      AND   SYS_KZ  = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+    vFound := TRUE;
+
+    -- update L4 data  TODO
+--    vTransaction := entL4Prj.getTransaction (
+--       pi_L4SoId      =>  viFAU.ODSOID
+--      ,pi_L4SoiNo     =>  viFAU.ODSOINO
+--      ,pi_SoiVersion  =>  viFAU.SOIVERSION
+--      ,pi_SlVersion   =>  viFAU.SLVERSION
+--      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+--    );
+  --TODO
+--   entL4Prj.setSLRELST (
+--       pi_L4SoId      => viFAU.ODSOID
+--      ,pi_L4SoiNo     => viFAU.ODSOINO
+--      ,pi_Transaction => vTransaction
+--      ,pi_Value       => RELST_CANCELED
+--    );
+
+    -- reject SOI  TODO
+--    vSOI := entL4Prj.getL4Soi(
+--              pi_SoId         => viFAU.ODSOID
+--             ,pi_SoiNo        => viFAU.ODSOINO
+--             ,pi_Transaction  => vTransaction
+--          );
+--
+--    entL4Prj.setSOIRELST (
+--       pi_L4SoId      => viFAU.ODSOID
+--      ,pi_L4SoiNo     => vSOI.L4_SOI_NO
+--      ,pi_Transaction => vTransaction
+--      ,pi_Value       => RELST_CANCELED
+--    );
+
+    L_deletePO (viFAU, vEK);
+
+  END LOOP;
+
+  IF (NOT vFound) THEN
+    gloErr4GLO.RaiseOperationNotApplicable(
+      pi_Operation => LOCATION,
+      pi_Reason    => 'no PO found in status AF');
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_rejectSOI; -- =======================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_releaseSL
+--
+-- DESCRIPTION: books release status in L4 scheme and POL for single Sl
+--
+-- @param       pi_TAUP TAUP sales order data to update
+-- @param       pio_Ek   event context
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-06 created
+--
+-- =========================================================================
+PROCEDURE L_releaseSL (
+  pi_TAUP IN      TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_releaseSL';
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                , LOCATION);
+
+  -- find open orders, update or merge
+  FOR vFAU IN
+    (SELECT * FROM FAU
+      WHERE AU_NR   = pi_TAUP.AU_NR
+      AND   UPOS_NR = pi_TAUP.UPOS_NR
+      AND   FA_TYP  = entPOLDefPrj.FA_TYP_ANFRAGE
+      AND   SYS_KZ  = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+    gloLogPrj.trace('FA_NR <' || vFAU.FA_NR || '>'
+                , LOCATION);
+
+    -- update L4 data  TODO
+--    vTransaction := entL4Prj.getTransaction (
+--       pi_L4SoId      =>  vFAU.ODSOID
+--      ,pi_L4SoiNo     =>  vFAU.ODSOINO
+--      ,pi_SoiVersion  =>  vFAU.SOIVERSION
+--      ,pi_SlVersion   =>  vFAU.SLVERSION
+--      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+--    );
+    gloLogPrj.trace('vTransaction <' || vTransaction || '>'
+                , LOCATION);
+ --TODO
+--    entL4Prj.setSLRELST (
+--       pi_L4SoId      => vFAU.ODSOID
+--      ,pi_L4SoiNo     => vFAU.ODSOINO
+--      ,pi_Transaction => vTransaction
+--      ,pi_Value       => RELST_RELEASED
+--    );
+
+    -- release FAU
+    L_releaseOrMergeFAU (
+      pio_FAU => vFAU
+     ,pio_EK  => pio_EK
+    );
+
+    EXIT;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_releaseSL; -- ==========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_releaseSOI
+--
+-- DESCRIPTION: books release status in L4 scheme and POL for SOI and all Sl
+--
+-- @param       pi_TAUP TAUP sales order data to update
+-- @param       pio_Ek   event context
+--
+-- @throws      none
+--
+-- HISTORY:     clu 2013-11-15 created
+--
+-- =========================================================================
+PROCEDURE L_releaseSOI (
+  pi_TAUP IN      TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_releaseSOI';
+
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+  vSOI          PPC_SO_ITEMS%ROWTYPE;
+  vTAP          TAP%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                , LOCATION);
+
+  -- find open orders, update or merge
+  FOR vFAU IN
+    (SELECT * FROM FAU
+      WHERE AU_NR   = pi_TAUP.AU_NR
+      AND   FA_TYP  = entPOLDefPrj.FA_TYP_ANFRAGE --temp PO
+      AND   SYS_KZ  = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+
+    SELECT * INTO vTAP FROM TAP WHERE AU_NR = pi_TAUP.AU_NR AND ROWNUM =1;
+    -- update L4 data  TODO
+--    vTransaction := entL4Prj.getTransaction (
+--       pi_L4SoId      =>  vTAP.ORDERID
+--      ,pi_L4SoiNo     =>  vFAU.ORDERITEMID
+--      ,pi_SoiVersion  =>  NVL(vFAU.TAPVERSION,0)
+--      ,pi_SlVersion   =>  NVL(vFAU.SLVERSION,0)
+--      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+--    );
+    gloLogPrj.trace('vTransaction <' || vTransaction  || '>'
+                , LOCATION);
+ --TODO
+--    entL4Prj.setSLRELST (
+--       pi_L4SoId      => vFAU.ODSOID
+--      ,pi_L4SoiNo     => vFAU.ODSOINO
+--      ,pi_Transaction => vTransaction
+--      ,pi_Value       => RELST_RELEASED
+--    );
+
+    -- release SOI TODO
+--    vSOI := entL4Prj.getL4Soi(
+--              pi_SoId         => vFAU.ODSOID
+--             ,pi_SoiNo        => vFAU.ODSOINO
+--             ,pi_Transaction  => vTransaction
+--          );
+    gloLogPrj.trace('vSOI.L4_SOI_NO <' || vSOI.L4_SOI_NO  || '>'
+                , LOCATION);
+   --TODO
+--    entL4Prj.setSOIRELST (
+--       pi_L4SoId      => vFAU.ODSOID
+--      ,pi_L4SoiNo     => vSOI.L4_SOI_NO
+--      ,pi_Transaction => vTransaction
+--      ,pi_Value       => RELST_RELEASED
+--    );
+
+    -- release FAU
+    L_releaseOrMergeFAU (
+      pio_FAU => vFAU
+     ,pio_EK  => pio_EK
+    );
+
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_releaseSOI; -- =======================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   releaseOrderItem
+--
+-- DESCRIPTION: books release status in L4 scheme and POL
+--
+-- @param       pi_TAUP TAUP to update & replicate
+-- @param       pio_Ek   event context
+--
+-- @throws      none
+--
+-- HISTORY:     clu 2013-11-13 created
+--
+-- =========================================================================
+PROCEDURE releaseOrderItem (
+  pi_TAUP IN  TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'releaseOrderItem';
+
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                ,LOCATION);
+
+  -- update release status
+  IF NVL(pi_TAUP.UPOS_NR,'0000') = '0000' THEN
+    L_releaseSOI (
+       pi_TAUP  =>  pi_TAUP
+      ,pio_EK   =>  pio_EK
+    );
+  ELSE
+    L_releaseSL (
+       pi_TAUP  =>  pi_TAUP
+      ,pio_EK   =>  pio_EK
+    );
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END releaseOrderItem; -- ===================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   rejectOrderItem
+--
+-- DESCRIPTION: reject order item or schedule line in L4 scheme and POL
+--
+-- @param       pi_TAUP TAUP to update & replicate
+-- @param       pio_Ek  event context
+--
+-- @throws      none
+--
+-- HISTORY:     clu 2013-11-14 created
+--
+-- =========================================================================
+PROCEDURE rejectOrderItem(
+  pi_TAUP IN  TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'rejectOrderItem';
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                ,LOCATION);
+
+  -- update release status
+  IF NVL(pi_TAUP.UPOS_NR,'0000') = '0000' THEN
+    L_rejectSOI (
+       pi_TAUP  =>  pi_TAUP
+      ,pio_EK   =>  pio_EK
+    );
+  ELSE
+    L_rejectSL (
+       pi_TAUP  =>  pi_TAUP
+      ,pio_EK   =>  pio_EK
+    );
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END rejectOrderItem; -- ====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   interruptOrderItem
+--
+-- DESCRIPTION: interup order item in L4 scheme and POL
+--
+-- @param       pi_TAUP TAUP to update & replicate
+-- @param       pio_Ek  event context
+--
+-- @throws      none
+--
+-- HISTORY:     clu 2013-11-15 created
+--
+-- =========================================================================
+PROCEDURE interruptOrderItem (
+  pi_TAUP IN  TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'interruptOrderItem';
+
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+  vEK           gloDefPrj.typEreigniskontextPrj;
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                ,LOCATION);
+
+  -- clu: for vama,SAP can block SL, so the following is commented
+  -- update release status
+  -- IF NVL(pi_TAUP.UPOS_NR,'0000') != '0000' THEN
+  -- gloErr4GLO.RaiseOperationNotApplicable(
+  -- pi_Operation => LOCATION,
+  -- pi_Reason    => 'interrupt only allowed for SOI not for SL (UPOS_NR <'||
+  -- pi_TAUP.UPOS_NR||'>)');
+  -- END IF;
+
+  -- find open orders, close if possible
+  FOR viFAU IN
+    (SELECT * FROM FAU
+      WHERE AU_NR  = pi_TAUP.AU_NR
+        AND SYS_KZ = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+    gloLogPrj.trace('processing FA_Nr <'||viFAU.FA_Nr, LOCATION);
+
+    -- update L4 data  TODO
+--    vTransaction := entL4Prj.getTransaction (
+--       pi_L4SoId      =>  viFAU.ODSOID
+--      ,pi_L4SoiNo     =>  viFAU.ODSOINO
+--      ,pi_SoiVersion  =>  viFAU.SOIVERSION
+--      ,pi_SlVersion   =>  viFAU.SLVERSION
+--      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+--    );
+
+    -- set release state to interrupted TODO
+--    IF NVL(viFAU.UPOS_NR,'0000') = '0000' THEN
+--      entL4Prj.setSOIRELST (
+--         pi_L4SoId      => viFAU.ODSOID
+--        ,pi_L4SoiNo     => viFAU.ODSOINO
+--        ,pi_Transaction => vTransaction
+--        ,pi_Value       => RELST_INTERRUPTED
+--      );
+--    ELSE
+--      entL4Prj.setSLRELST (
+--         pi_L4SoId      => viFAU.ODSOID
+--        ,pi_L4SoiNo     => viFAU.ODSOINO
+--        ,pi_Transaction => vTransaction
+--        ,pi_Value       => RELST_INTERRUPTED
+--      );
+--    END IF;
+
+    -- AF orders will be deleted
+    IF (viFAU.FA_TYP = entPOLDefPrj.FA_TYP_ANFRAGE)
+    THEN
+      gloLogPrj.trace('AF order, deleting', LOCATION);
+
+      L_deletePO (viFAU, vEK);
+
+    ELSE -- FA_TYP = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG
+
+      -- mark PO as in open changerequest  TODO
+--      UPDATE FAU SET FlagInCR = glo.FLAG_YES
+--       WHERE FA_Nr = viFAU.FA_Nr;
+    NULL;
+    END IF;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END interruptOrderItem; -- ==================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   cancelOrderItem
+--
+-- DESCRIPTION: cancel order item or schedule line in L4 scheme and POL
+--
+-- @param       pi_TAUP TAUP to update & replicate
+-- @param       pio_Ek  event context
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-06-11 created
+--
+-- =========================================================================
+PROCEDURE cancelOrderItem (
+  pi_TAUP IN  TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'cancelOrderItem';
+-- TODO
+--  TYPE typRSLKey IS RECORD (
+--    vODSOID       FAU.ODSOID%TYPE
+--   ,vODSOINO      FAU.ODSOINO%TYPE
+--   ,vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE
+--  );
+--  TYPE typTSLKey IS TABLE OF typRSLKey INDEX BY BINARY_INTEGER;
+
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+  vEK           gloDefPrj.typEreigniskontextPrj;
+  vAllOk        BOOLEAN := TRUE;
+
+  vMatPrjRec    gloDefPrj.typMatPrjRec;
+  vLO           gloDefPES.typLagerort;
+
+--  vtSLKey       typTSLKey;
+  vIsSOI        VARCHAR2(1);
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                , LOCATION);
+/*
+  -- determine if SOI or SL related processing
+  IF NVL(pi_TAUP.UPOS_NR,'0000') = '0000' THEN
+    -- SOI
+    vIsSOI := glo.FLAG_YES;
+  ELSE
+    -- SL
+    vIsSOI := glo.FLAG_NO;
+  END IF;
+
+  -- find open orders, close if possible
+  FOR viFAU IN
+    (SELECT * FROM FAU
+      WHERE AU_NR   = pi_TAUP.AU_NR
+        AND UPOS_NR = DECODE(vIsSOI, glo.FLAG_YES, UPOS_NR, pi_TAUP.UPOS_NR) --ignore in case of SOI
+        AND SYS_KZ  = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+    gloLogPrj.trace('processing FA_Nr <'||viFAU.FA_Nr, LOCATION);
+
+    -- update L4 data
+    vTransaction := entL4Prj.getTransaction (
+       pi_L4SoId      =>  viFAU.ODSOID
+      ,pi_L4SoiNo     =>  viFAU.ODSOINO
+      ,pi_SoiVersion  =>  viFAU.SOIVERSION
+      ,pi_SlVersion   =>  viFAU.SLVERSION
+      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+    );
+
+    -- record SL Key for later usage
+    vtSLKey(vtSLKey.COUNT+1).vODSOID      := viFAU.ODSOID;
+    vtSLKey(vtSLKey.COUNT  ).vODSOINO     := viFAU.ODSOINO;
+    vtSLKey(vtSLKey.COUNT  ).vTransaction := vTransaction;
+
+    -- set release state to canceled  TODO
+--    IF NVL(viFAU.UPOS_NR,'0000') = '0000' THEN
+--      entL4Prj.setSOIRELST (
+--         pi_L4SoId      => viFAU.ODSOID
+--        ,pi_L4SoiNo     => viFAU.ODSOINO
+--        ,pi_Transaction => vTransaction
+--        ,pi_Value       => RELST_CANCELED
+--      );
+--    ELSE
+--      entL4Prj.setSLRELST (
+--         pi_L4SoId      => viFAU.ODSOID
+--        ,pi_L4SoiNo     => viFAU.ODSOINO
+--        ,pi_Transaction => vTransaction
+--        ,pi_Value       => RELST_CANCELED
+--      );
+--    END IF;
+
+    -- AF orders will be deleted
+    IF (viFAU.FA_TYP = entPOLDefPrj.FA_TYP_ANFRAGE)
+    THEN
+      gloLogPrj.trace('AF order, deleting', LOCATION);
+
+      L_deletePO (viFAU, vEK);
+
+    ELSE -- FA_TYP = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG
+
+      -- check current state
+      IF (viFAU.F_Status IN (entPOLDefPrj.F_STATUS_UNSCHEDULED,
+                             entPOLDefPrj.F_STATUS_UNSCHEDULEDMAT,
+                             entPOLDefPrj.F_STATUS_APPROVED,
+                             entPOLDefPrj.F_STATUS_MATALLOCATED))
+      THEN
+        gloLogPrj.trace('PR order < BS, deallocating and closing', LOCATION);
+
+        -- deallocate material
+        FOR viMat IN (
+          SELECT * FROM Mat
+           WHERE FA_Nr  = viFAU.FA_Nr
+             AND SYS_KZ = gloDef.SYS_KZ_AKTIV)
+        LOOP
+          vMatPrjRec.vMat := viMat;
+          vEK.FA_NR       := vMatPrjRec.vMat.FA_NR;
+          vEK.AG_ID       := vMatPrjRec.vMat.AG_ID;
+
+          kmpPES.MatAbbinden(vMatPrjRec, vEK, vLO);
+        END LOOP;
+
+        -- set changerequest state to OkAuto and close PO   TODO
+--        entL4Prj.setSLCRST (
+--           pi_L4SoId      => viFAU.ODSOID
+--          ,pi_L4SoiNo     => viFAU.ODSOINO
+--          ,pi_Transaction => vTransaction
+--          ,pi_Value       => CRST_OKAUTO
+--        );
+
+        kmpPOL.closePO (viFAU.FA_Nr, vEK);
+
+      ELSE -- PO was already sequenced or started
+
+        gloLogPrj.trace('PR order >= BS', LOCATION);
+
+        -- set changerequest state to NOk   TODO
+--        entL4Prj.setSLCRST (
+--           pi_L4SoId      => viFAU.ODSOID
+--          ,pi_L4SoiNo     => viFAU.ODSOINO
+--          ,pi_Transaction => vTransaction
+--          ,pi_Value       => CRST_NOK
+--        );
+
+--        -- mark PO as in open changerequest
+--        UPDATE FAU SET FlagInCR = glo.FLAG_YES
+--         WHERE FA_Nr = viFAU.FA_Nr;
+
+        -- set flag that at least one PO could not be closed
+        vAllOk := FALSE;
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- In case of accepting of all schedule lines, the change request status
+  -- of the schedule lines SLCRST will be updated to Finished.
+  gloLogPrj.trace('vAllOk = '||glo.TO_VARCHAR(vAllOk), LOCATION);
+  gloLogPrj.trace('vtSLKey.COUNT = '||vtSLKey.COUNT, LOCATION);
+
+  IF (vAllOk) THEN
+    FOR vIdx IN 1..vtSLKey.COUNT
+    LOOP
+      -- set changerequest state to FINISHED
+      entL4Prj.setSLCRST (
+         pi_L4SoId      => vtSLKey(vIdx).vODSOID
+        ,pi_L4SoiNo     => vtSLKey(vIdx).vODSOINO
+        ,pi_Transaction => vtSLKey(vIdx).vTransaction
+        ,pi_Value       => CRST_FINISHED
+      );
+    END LOOP;
+
+    -- kmpERPcallCheckPrj.sendForCoConfirm **TODO**
+
+  ELSE
+    -- at least one SL was not OK
+
+    -- The change request status of the whole sales order item SIOCRST will
+    -- be set to the worst. **TODO**
+    -- kmpERPcallCheckPrj.sendForCoConfirm **TODO**
+    NULL;
+  END IF;
+*/
+  gloLogPrj.traceOut(' ', LOCATION);
+END cancelOrderItem; -- ====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   closeOrderItem
+--
+-- DESCRIPTION: close order item or schedule line in L4 scheme and POL
+--
+-- @param       pi_TAUP TAUP to update & replicate
+-- @param       pio_Ek  event context
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-06-11 created
+--
+-- =========================================================================
+PROCEDURE closeOrderItem (
+  pi_TAUP IN  TAUP%ROWTYPE
+ ,pio_EK  IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'closeOrderItem';
+
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+  vEK           gloDefPrj.typEreigniskontextPrj;
+  vIsSOI        VARCHAR2(1);
+BEGIN
+  gloLogPrj.traceIn('AU_NR <'     || pi_TAUP.AU_NR    || '>'
+                ||  ' UPOS_NR <'  || pi_TAUP.UPOS_NR  || '>'
+                ,LOCATION);
+
+  -- determine if SOI or SL related processing
+  IF NVL(pi_TAUP.UPOS_NR,'0000') = '0000' THEN
+    -- SOI
+    vIsSOI := glo.FLAG_YES;
+  ELSE
+    -- SL
+    vIsSOI := glo.FLAG_NO;
+  END IF;
+
+  -- find open orders, close if possible
+  FOR viFAU IN
+    (SELECT * FROM FAU
+      WHERE AU_NR   = pi_TAUP.AU_NR
+        AND UPOS_NR = DECODE(vIsSOI, glo.FLAG_YES, UPOS_NR, pi_TAUP.UPOS_NR) --ignore in case of SOI
+        AND SYS_KZ  = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+    gloLogPrj.trace('processing FA_Nr <'||viFAU.FA_Nr, LOCATION);
+
+    -- update L4 data  TODO
+--    vTransaction := entL4Prj.getTransaction (
+--       pi_L4SoId      =>  viFAU.ODSOID
+--      ,pi_L4SoiNo     =>  viFAU.ODSOINO
+--      ,pi_SoiVersion  =>  viFAU.SOIVERSION
+--      ,pi_SlVersion   =>  viFAU.SLVERSION
+--      ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+--    );
+--
+--    -- set release state to canceled
+--    IF NVL(viFAU.UPOS_NR,'0000') = '0000' THEN
+--      entL4Prj.setSOIRELST (
+--         pi_L4SoId      => viFAU.ODSOID
+--        ,pi_L4SoiNo     => viFAU.ODSOINO
+--        ,pi_Transaction => vTransaction
+--        ,pi_Value       => RELST_CLOSED
+--      );
+--    ELSE
+--      entL4Prj.setSLRELST (
+--         pi_L4SoId      => viFAU.ODSOID
+--        ,pi_L4SoiNo     => viFAU.ODSOINO
+--        ,pi_Transaction => vTransaction
+--        ,pi_Value       => RELST_CLOSED
+--      );
+--    END IF;
+
+    -- AF orders will be deleted
+    IF (viFAU.FA_TYP = entPOLDefPrj.FA_TYP_ANFRAGE)
+    THEN
+      gloLogPrj.trace('AF order, deleting', LOCATION);
+
+      L_deletePO (viFAU, vEK);
+
+    ELSE -- FA_TYP = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG
+
+      kmpPOL.closePO (viFAU.FA_Nr, vEK);
+
+    END IF;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END closeOrderItem; -- =====================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    check4ODError
+--
+-- DESCRIPTION: check for errors in OD
+--
+-- @param       pi_Transaction  transaction number
+--
+-- @throws      none
+--
+-- HISTORY:     nk 2013-02-21 created
+--
+-- =========================================================================
+FUNCTION check4ODError (
+  pi_Transaction IN  PPC_SO_ITEMS.TRANSAKTION_NO%TYPE
+)
+RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'check4ODError';
+
+  vHasErrors  BOOLEAN := FALSE;
+BEGIN
+  gloLogPrj.traceIn('Transaction <' || pi_Transaction || '>', LOCATION);
+
+  FOR vSOI IN (
+    SELECT M.L4_SO_ID, M.L4_SOI_NO, M.MSG_TEXT, M.FDBCK_DATE
+      FROM PPC_SO_FEEDBACK_MSG M
+     WHERE M.TRANSAKTION_NO = pi_Transaction
+  )
+  LOOP
+    gloLogPRJ.Trace('Fault detected => ' || vSOI.MSG_TEXT, LOCATION);
+    vHasErrors := TRUE;
+  END LOOP;
+
+  gloLogPrj.traceOut('HasErrors <' || glo.TO_VARCHAR(vHasErrors) || '>', LOCATION);
+  RETURN(vHasErrors);
+END check4ODError; -- ======================================================
+
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendError2ERP
+--
+-- DESCRIPTION: update chenge request status to Error
+--              and send change request status to ERP
+--
+-- @param       pi_SoId         L4_SO_ID of the schedule line
+-- @param       pi_SoiNo        L4_SOI_NO of the schedule line
+-- @param       pi_Transaction  transaction number
+-- @param       pio_EK          event context
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-17 created
+--
+-- =========================================================================
+PROCEDURE sendError2ERP (
+   pi_SoId        IN  PPC_SO_ITEMS.L4_SO_ID%TYPE
+  ,pi_SoiNo       IN  PPC_SO_ITEMS.L4_SOI_NO%TYPE
+  ,pi_Transaction IN  PPC_SO_ITEMS.TRANSAKTION_NO%TYPE
+  ,pio_EK         IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'sendError2ERP';
+
+  vSoiVersion  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE := '0';
+  vSLVersion   PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE := '0';
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+--  UPDATE PPC_SOI_PAR_VALUES
+--    SET   LOW_VALUE = CRST_ERROR
+--    WHERE PAR_ID          = entL4Prj.PARAMETER_SLCRST
+--    AND   TRANSAKTION_NO  = pi_Transaction
+--    AND   VALUE_GROUP_POS = 0
+--    AND   L4_SO_ID        = pi_SoId
+--    AND   L4_SOI_NO       = pi_SoiNo;
+--
+  -- update schedule line
+  entL4Prj.setSLCRST (
+     pi_L4SoId      => pi_SoId
+    ,pi_L4SoiNo     => pi_SoiNo
+    ,pi_Transaction => pi_Transaction
+    ,pi_Value       => CRST_ERROR
+  );
+
+--  FOR vPar IN
+--    (SELECT LOW_VALUE
+--      FROM PPC_SOI_PAR_VALUES
+--      WHERE PAR_ID          = entL4Prj.PARAMETER_SOIVERSION
+--      AND   TRANSAKTION_NO  = pi_Transaction
+--      AND   VALUE_GROUP_POS = 0
+--      AND   L4_SO_ID        = pi_SoId
+--      AND   L4_SOI_NO       = pi_SoiNo
+--    )
+--  LOOP
+--    vSoiVersion := vPar.LOW_VALUE;
+--    EXIT;
+--  END LOOP;
+--
+  -- get versions
+  vSoiVersion := entL4Prj.getVersion (
+     pi_L4SoId      => pi_SoId
+    ,pi_L4SoiNo     => pi_SoiNo
+    ,pi_ErpSoiType  => entL4Prj.ERPSOITYPE_SOI
+    ,pi_Transaction => pi_Transaction
+  );
+
+--  FOR vPar IN
+--    (SELECT LOW_VALUE
+--      FROM PPC_SOI_PAR_VALUES
+--      WHERE PAR_ID          = entL4Prj.PARAMETER_SLVERSION
+--      AND   TRANSAKTION_NO  = pi_Transaction
+--      AND   VALUE_GROUP_POS = 0
+--      AND   L4_SO_ID        = pi_SoId
+--      AND   L4_SOI_NO       = pi_SoiNo
+--    )
+--  LOOP
+--    vSlVersion := vPar.LOW_VALUE;
+--    EXIT;
+--  END LOOP;
+--
+  vSlVersion := entL4Prj.getVersion (
+     pi_L4SoId      => pi_SoId
+    ,pi_L4SoiNo     => pi_SoiNo
+    ,pi_ErpSoiType  => entL4Prj.ERPSOITYPE_SL
+    ,pi_Transaction => pi_Transaction
+  );
+
+  --send negative confirmation to SAP  TODO
+--  kmpERPcallCheckPrj.sendForCOChange(
+--     pi_ODSOID     => pi_SoId
+--    ,pi_ODSOINO    => pi_SoiNo
+--    ,pi_SOIVERSION => vSoiVersion
+--    ,pi_SLVERSION  => vSlVersion
+--    ,pio_EK        => pio_EK
+--  );
+
+  -- check other schedule lines
+
+  -- update item
+
+  -- Send to ERP
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendError2ERP; -- ======================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendSuccess2ERP
+--
+-- DESCRIPTION: update chenge request status to OkAuto
+--              and send change request status to ERP
+--
+-- @param       pi_SoId         L4_SO_ID of the schedule line
+-- @param       pi_SoiNo        L4_SOI_NO of the schedule line
+-- @param       pi_SoiVersion   sales order item version
+-- @param       pi_SlVersion    schedule line version
+-- @param       pio_EK          event context
+-- @param       pi_CRST         CRST stae value
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-17 created
+--
+-- =========================================================================
+PROCEDURE sendSuccess2ERP (
+   pi_SoId        IN  PPC_SO_ITEMS.L4_SO_ID%TYPE
+  ,pi_SoiNo       IN  PPC_SO_ITEMS.L4_SOI_NO%TYPE
+  ,pi_SoiVersion  IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pi_SlVersion   IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pio_EK         IN  OUT gloDefPrj.typEreigniskontextPrj
+  ,pi_CRST        IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendSuccess2ERP';
+
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE;
+  vCRST         PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE := NVL(pi_CRST, CRST_OKMAN);   --???
+  vSOI          PPC_SO_ITEMS%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('pi_SoId <'       || pi_SoId        || '>'
+               || ' pi_SoiNo <'       || pi_SoiNo       || '>'
+               || ' pi_SoiVersion <'  || pi_SoiVersion  || '>'
+               || ' pi_SlVersion <'   || pi_SlVersion   || '>'
+               || ' pi_CRST <'        || pi_CRST        || '>'
+                    , LOCATION);
+
+  vTransaction  := entL4Prj.getTransaction (
+     pi_L4SoId      =>  pi_SoId
+    ,pi_L4SoiNo     =>  pi_SoiNo
+    ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+    ,pi_SoiVersion  =>  NVL(pi_SoiVersion,0) -- test
+    ,pi_SlVersion   =>  NVL(pi_SlVersion,0) -- test
+  );
+
+  gloLogPrj.trace('vTransaction <' || vTransaction || '>', LOCATION);
+
+  -- update schedule line
+  entL4Prj.setSLCRST (
+     pi_L4SoId      => pi_SoId
+    ,pi_L4SoiNo     => pi_SoiNo
+    ,pi_Transaction => vTransaction
+    ,pi_Value       => vCRST
+  );
+
+  vSOI := entL4Prj.getL4Soi (
+     pi_SoId        => pi_SoId
+    ,pi_SoiNo       => pi_SoiNo
+    ,pi_Transaction => vTransaction
+  );
+
+  -- to do: check other schedule lines
+  entL4Prj.setSOICRST (
+     pi_L4SoId      => pi_SoId
+    ,pi_L4SoiNo     => vSOI.L4_SOI_NO
+    ,pi_Transaction => vTransaction
+    ,pi_Value       => vCRST
+  );
+
+  --send positive confirmation to SAP  TODO
+--  IF pi_CRST <> CRST_FINISHED THEN
+--    kmpERPcallCheckPrj.sendForCOChange(
+--       pi_ODSOID     => pi_SoId
+--      ,pi_ODSOINO    => pi_SoiNo
+--      ,pi_SOIVERSION => NVL(pi_SoiVersion,0) -- test
+--      ,pi_SLVERSION  => nvl(pi_SlVersion,0) -- test
+--      ,pio_EK        => pio_EK
+--    );
+--  END IF;
+
+  gloLogPrj.traceOut('vCRST <' || vCRST || '>', LOCATION);
+END sendSuccess2ERP; -- ====================================================
+
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendSuccess2ERP
+--
+-- DESCRIPTION: update chenge request status to OkAuto
+--              and send change request status to ERP
+--
+-- @param       pi_FAU          FAU
+-- @param       pio_EK          event context
+-- @param       pi_CRST         CRST stae value
+--
+-- @throws      none
+--
+-- HISTORY:     nk 2013-01-30 created
+--
+-- =========================================================================
+PROCEDURE sendSuccess2ERP (
+   pi_FAU         IN  FAU%ROWTYPE
+  ,pio_EK         IN  OUT gloDefPrj.typEreigniskontextPrj
+  ,pi_CRST        IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendSuccess2ERP';
+BEGIN
+-- TODO
+--  sendSuccess2ERP(pi_SoId       => pi_FAU.ODSOID
+--                 ,pi_SoiNo      => pi_FAU.ODSOINO
+--                 ,pi_SoiVersion => pi_FAU.SOIVERSION
+--                 ,pi_SlVersion  => pi_FAU.SLVERSION
+--                 ,pio_EK        => pio_EK
+--                 ,pi_CRST       => pi_CRST);
+NULL;
+END sendSuccess2ERP; -- ====================================================
+
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendFail2ERP
+--
+-- DESCRIPTION: update chenge request status to OkAuto
+--              and send change request status to ERP
+--
+-- @param       pi_SoId         L4_SO_ID of the schedule line
+-- @param       pi_SoiNo        L4_SOI_NO of the schedule line
+-- @param       pi_SoiVersion   sales order item version
+-- @param       pi_SlVersion    schedule line version
+-- @param       pio_EK          event context
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-17 created
+--
+-- =========================================================================
+PROCEDURE sendFail2ERP (
+   pi_SoId        IN  PPC_SO_ITEMS.L4_SO_ID%TYPE
+  ,pi_SoiNo       IN  PPC_SO_ITEMS.L4_SOI_NO%TYPE
+  ,pi_SoiVersion  IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pi_SlVersion   IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pio_EK         IN  OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendFail2ERP';
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE;
+  vSOI          PPC_SO_ITEMS%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  vTransaction  := entL4Prj.getTransaction (
+     pi_L4SoId      =>  pi_SoId
+    ,pi_L4SoiNo     =>  pi_SoiNo
+    ,pi_ErpSoiType  =>  entL4Prj.ERPSOITYPE_SL
+    ,pi_SoiVersion  =>  NVL(pi_SoiVersion,0) -- test
+    ,pi_SlVersion   =>  NVL(pi_SlVersion,0) -- test
+  );
+
+  -- update schedule line
+  entL4Prj.setSLCRST (
+     pi_L4SoId      => pi_SoId
+    ,pi_L4SoiNo     => pi_SoiNo
+    ,pi_Transaction => vTransaction
+    ,pi_Value       => CRST_NOK
+  );
+
+    vSOI := entL4Prj.getL4Soi (
+     pi_SoId        => pi_SoId
+    ,pi_SoiNo       => pi_SoiNo
+    ,pi_Transaction => vTransaction
+  );
+
+  -- update Soi
+  entL4Prj.setSOICRST (
+     pi_L4SoId      => pi_SoId
+    ,pi_L4SoiNo     => vSOI.L4_SOI_NO
+    ,pi_Transaction => vTransaction
+    ,pi_Value       => CRST_NOK
+  );
+
+
+--  --send negative confirmation to SAP
+--  kmpERPcallCheckPrj.sendForCOChange(
+--     pi_ODSOID     => pi_SoId
+--    ,pi_ODSOINO    => pi_SoiNo
+--    ,pi_SOIVERSION => NVL(pi_SoiVersion,0) -- test
+--    ,pi_SLVERSION  => nvl(pi_SlVersion,0) -- test
+--    ,pio_EK        => pio_EK
+--  );
+
+  -- check other schedule lines
+
+  -- update item
+
+  -- Send to ERP
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendFail2ERP; -- ====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   createSOStructure4SAP
+--
+-- DESCRIPTION: read L4 tables and creates SO structure
+--
+-- @param       pi_AU_NR        sales order number + sales order item number
+-- @param       pi_UPOS_NR      schedule line
+-- @param       pio_EK          event context
+-- @param       po_tTAPSOI      list of sales order items
+-- @param       po_tTAPPAR      list of sales order item chars
+-- @param       po_tTAUP        list of schedule lines
+-- @param       po_tTAPTEXT     list of sales order item texts
+-- @param       po_tTAPCHEMELEM
+-- @param       po_tTAPELEMCHAR
+--
+-- @throws      none
+--
+-- HISTORY:     NK 2012-09-27 created
+--
+-- =========================================================================
+--PROCEDURE createSOStructure4SAP (
+--  pi_AU_NR          IN      TAUP.AU_NR%TYPE
+-- ,pi_UPOS_NR        IN      TAUP.UPOS_NR%TYPE
+-- ,pi_TAUP_VERSION   IN      TAUP.TAUP_VERSION%TYPE
+-- ,po_tTAPSOI        OUT     kmpERPDefPrj.typTabTAPSOI
+-- ,po_tTAPPAR        OUT     kmpERPDefPrj.typTabTAPPAR
+-- ,po_tTAUP          OUT     kmpERPDefPrj.typTabTAUP
+-- ,po_tTAPTEXT       OUT     kmpERPDefPrj.typTabTAPTEXT
+-- ,po_tTAPCHEMELEM   OUT     kmpERPDefPrj.typTabTAPCHEMELEM
+-- ,po_tTAPELEMCHAR   OUT     kmpERPDefPrj.typTabTAPELEMCHAR
+--)
+--IS
+--  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'createSOStructure4SAP';
+--  vtSAP_BOM_CHAR  kmpERPDefPrj.typTabSAP_BOM_CHAR;
+--
+--BEGIN
+--  gloLogPrj.traceIn('TAUP <' || pi_AU_NR || '/' || pi_UPOS_NR || '/' ||
+--                    pi_TAUP_VERSION || '>', LOCATION);
+--
+--  po_tTAPSOI.DELETE;
+--  po_tTAPPAR.DELETE;
+--  po_tTAUP.DELETE;
+--  po_tTAPTEXT.DELETE;
+--  po_tTAPCHEMELEM.DELETE;
+--  po_tTAPELEMCHAR.DELETE;
+--
+--  FOR viFAU IN
+--    (SELECT * FROM FAU
+--      WHERE AUFTRAGSART = entPOLDefPrj.AUFTRAGSART_MTS
+--      AND   FA_TYP      = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG
+--      AND   SYS_KZ      = gloDef.SYS_KZ_AKTIV
+--      AND   AU_NR       = pi_AU_NR
+--      AND   UPOS_NR     = pi_UPOS_NR
+--      ORDER BY ERSTELLDATUM
+--    )
+--  LOOP
+--    -- fill L4 structures
+--    po_tTAPSOI(1).SCOPE        := kmpERPxODPrj.CHANGE_INDICATOR_SOI_INSERT;
+--    po_tTAPSOI(1).AU_NR        := viFAU.AU_NR;
+--    po_tTAPSOI(1).UPOS_NR      := viFAU.UPOS_NR;
+--    po_tTAPSOI(1).TERMIN_SOLL  := NVL(viFAU.TERMIN_FL_SOLL,SYSDATE + 7);
+--    po_tTAPSOI(1).ERPWERK      := viFAU.ERPWERK;
+--    po_tTAPSOI(1).ERSTELLDATUM := viFAU.ERSTELLDATUM;
+--    po_tTAPSOI(1).ERSTELLER    := SUBSTR(viFAU.ERSTELLER,12);
+--    po_tTAPSOI(1).KUNDENNR     := viFAU.KUNDENNR;
+--    po_tTAPSOI(1).RECIPIENT    := viFAU.RECIPIENT;
+--    po_tTAPSOI(1).KVGR2        := viFAU.KVGR2;
+--    po_tTAPSOI(1).PRIORITY     := 'FIRST';
+--    po_tTAPSOI(1).PRODUCTID    := viFAU.PRODUCTID;
+--    po_tTAPSOI(1).PRODUCTTEXT  := viFAU.PRODUCTSPECIFICATION;
+--    po_tTAPSOI(1).ERPSOTYPE    := 'ZKEK';
+--    po_tTAPSOI(1).SOIVERSION   := viFAU.SOIVERSION;
+--    po_tTAPSOI(1).SOIUNIT      := viFAU.ERPUNIT;
+--    po_tTAPSOI(1).SOIQUNATITY  := viFAU.ERPAGEW_SOLL;
+--    po_tTAPSOI(1).SOIUT        := 0;
+--    po_tTAPSOI(1).SOILT        := 0;
+--    --
+--    po_tTAUP(1).SCOPE        := kmpERPxODPrj.CHANGE_INDICATOR_SOI_INSERT;
+--    po_tTAUP(1).AU_NR        := viFAU.AU_NR;
+--    po_tTAUP(1).UPOS_NR      := viFAU.UPOS_NR;
+--    po_tTAUP(1).TERMIN_SOLL  := NVL(viFAU.TERMIN_FL_SOLL,SYSDATE + 7);
+--    po_tTAUP(1).ERPWERK      := viFAU.ERPWERK;
+--    po_tTAUP(1).ERSTELLDATUM := viFAU.ERSTELLDATUM;
+--    po_tTAUP(1).ERSTELLER    := SUBSTR(viFAU.ERSTELLER,12);
+--    po_tTAUP(1).KUNDENNR     := viFAU.KUNDENNR;
+--    po_tTAUP(1).RECIPIENT    := viFAU.RECIPIENT;
+--    po_tTAUP(1).KVGR2        := viFAU.KVGR2;
+--    po_tTAUP(1).PRIORITY     := 'FIRST';
+--    po_tTAUP(1).PRODUCTID    := viFAU.PRODUCTID;
+--    po_tTAUP(1).PRODUCTTEXT  := viFAU.PRODUCTSPECIFICATION;
+--    po_tTAUP(1).ERPSOTYPE    := 'ZKEK';
+--    po_tTAUP(1).SOIVERSION   := viFAU.SOIVERSION;
+--    po_tTAUP(1).SOIUNIT      := viFAU.ERPUNIT;
+--    po_tTAUP(1).SOIQUNATITY  := viFAU.ERPAGEW_SOLL;
+--    po_tTAUP(1).SOIUT        := 0;
+--    po_tTAUP(1).SOILT        := 0;
+--    po_tTAUP(1).SLVERSION    := viFAU.SLVERSION;
+--    po_tTAUP(1).SLQUNATITY   := viFAU.ERPAGEW_SOLL;
+--    po_tTAUP(1).SLUT         := 0;
+--    po_tTAUP(1).SLLT         := 0;
+--
+--    -- characters
+--    kmpERPPPPrj.fillBOMCharacteristics (
+--      pi_FAU                => viFAU
+--     ,pi_ErpMaterialnr      => viFAU.ERPMATERIALNR
+--     ,pio_tSAP_BOM_CHAR     => vtSAP_BOM_CHAR
+--    );
+--
+--    FOR vi IN 1..vtSAP_BOM_CHAR.COUNT
+--    LOOP
+--      po_tTAPPAR(vi).AU_NR := viFAU.AU_NR;
+--      po_tTAPPAR(vi).PARAMETER := vtSAP_BOM_CHAR(vi).SAPNAME;
+--      po_tTAPPAR(vi).SVALUETAR := NVL(NVL(vtSAP_BOM_CHAR(vi).SVALUETAR,vtSAP_BOM_CHAR(vi).VALUETAR),vtSAP_BOM_CHAR(vi).VALUEMIN);
+--    END LOOP;
+--
+--  END LOOP;
+--
+--  gloLogPrj.traceOut('# <' || po_tTAPSOI.COUNT ||
+--                     '/'   || po_tTAPPAR.COUNT ||
+--                     '/'   || po_tTAUP.COUNT ||
+--                     '/'   || po_tTAPTEXT.COUNT ||
+--                     '/'   || po_tTAPCHEMELEM.COUNT ||
+--                     '/'   || po_tTAPELEMCHAR.COUNT || '>', LOCATION);
+--END createSOStructure4SAP; --===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   informSAP
+--
+-- DESCRIPTION: sends a positive (SUCCESS) or negative (FAIL) message to
+--              SAP if needed.
+--
+--              Message in general is only send when pi_InformSAP is TRUE.
+--              If pi_Mode = SUCCESS then sendSuccess2ERP is used.
+--              If pi_Mode = FAIL    then sendFail2ERP    is used.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-11-15 created
+--
+-- @param       pi_SoId         L4_SO_ID of the schedule line
+-- @param       pi_SoiNo        L4_SOI_NO of the schedule line
+-- @param       pi_SoiVersion   sales order item version
+-- @param       pi_SlVersion    schedule line version
+-- @param       pi_Mode         SUCCESS, FAIL (package constants)
+-- @param       pi_InformSAP    TRUE if message should be send
+-- @param       pio_EK          event context
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE informSAP (
+  pi_SoId        IN      PPC_SO_ITEMS.L4_SO_ID%TYPE
+ ,pi_SoiNo       IN      PPC_SO_ITEMS.L4_SOI_NO%TYPE
+ ,pi_SoiVersion  IN      PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+ ,pi_SlVersion   IN      PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+ ,pi_Mode        IN      VARCHAR2 -- SUCCESS, FAIL
+ ,pi_CalledBySAP IN      BOOLEAN
+ ,pio_EK         IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,pi_CRST        IN      PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'informSAP';
+BEGIN
+  gloLogPrj.traceIn ('pi_SoId='       ||pi_SoId||
+                   ', pi_SoiNo='      ||pi_SoiNo||
+                   ', pi_SoiVersion=' ||pi_SoiVersion||
+                   ', pi_SlVersion='  ||pi_SlVersion||
+                   ', pi_Mode='       ||pi_Mode||
+                   ', pi_CalledBySAP='||glo.TO_VARCHAR(pi_CalledBySAP), LOCATION);
+
+  -- send only when requested
+  IF (pi_CalledBySAP) THEN
+    RETURN; -- nothing to do
+  END IF;
+
+  -- check mode and send corresponding telegram
+  CASE (pi_Mode)
+    WHEN MODE_SUCCESS THEN
+      -- send positive confirmation to SAP
+     kmpERPxODPrj.sendSuccess2ERP (
+         pi_SoId        =>  pi_SoId
+        ,pi_SoiNo       =>  pi_SoiNo
+        ,pi_SoiVersion  =>  pi_SoiVersion
+        ,pi_SlVersion   =>  pi_SlVersion
+        ,pio_EK         =>  pio_EK
+        ,pi_CRST        =>  pi_CRST);
+    WHEN MODE_FAIL THEN
+      -- send negative confirmation to SAP
+      kmpERPxODPrj.sendFail2ERP (
+         pi_SoId        =>  pi_SoId
+        ,pi_SoiNo       =>  pi_SoiNo
+        ,pi_SoiVersion  =>  pi_SoiVersion
+        ,pi_SlVersion   =>  pi_SlVersion
+        ,pio_EK         =>  pio_EK);
+    ELSE
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'wrong mode given'||pi_Mode);
+  END CASE;
+END;
+
+-- =========================================================================
+END kmpERPxODPrj;

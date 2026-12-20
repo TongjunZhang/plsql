@@ -1,0 +1,439 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+kmpFinishedGoodsPESPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     kmpFinishedGoodsPESPrj
+--
+-- DESCRIPTION: see package specification.
+--
+-- HISTORY:     cw 2013-09-09 created
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'kmpFinishedGoodsPESPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+
+-- =========================================================================
+--
+-- FUNCTION:    isFinishedGood
+--
+-- DESCRIPTION: see package specification.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2013-09-09 created
+--
+-- @param pi_Mat  Material which should be checked
+-- @param pio_EK  Eventcontext
+-- @return        TRUE/FALSE
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION isFinishedGood (
+  pi_Mat    IN      Mat%ROWTYPE
+ ,pio_EK    IN OUT  gloDefPrj.typEreigniskontextPrj
+ )
+ RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'isFinishedGood';
+BEGIN
+  RETURN (pi_Mat.ERPMaterialNr NOT LIKE 'I%');
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   deallocate
+--
+-- DESCRIPTION: see package specification.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2013-09-09 created
+--
+-- @param pi_ME_ID   ME_ID of the material which should be deallocated
+-- @param pio_EK     Eventcontext
+--
+-- @throws gloErr4GLO.RaiseOperationNotApplicable
+--
+-- =========================================================================
+PROCEDURE deallocate (
+  pi_ME_ID  IN      Mat.ME_ID%TYPE
+ ,pio_EK    IN OUT  gloDefPrj.typEreigniskontextPrj
+ )
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'deallocate';
+
+  vMatPrjRec     gloDefPrj.typMatPrjRec;
+
+  vFAU           FAU%ROWTYPE;
+  vFAG           FAG%ROWTYPE;
+  vMatOutput2PO  MatOutput2PO%ROWTYPE;
+
+  vInspectionLotId    InspectionLot.InspectionLotId%TYPE;
+  vQDStatus           InspectionLot.QDStatus%TYPE;
+  vRefKey             InspectionLot.RefKey%TYPE;
+  vTestInstructionId  QMTestLot.TestInstructionId%TYPE;
+  vEventId            gloDefPES.typEventId;
+BEGIN
+  gloLogPrj.traceIn('ME_ID: '||pi_ME_ID, LOCATION);
+
+  -- Case 1: Mat is allocated at FUD step of the PR-PO
+  tabMat.sel (pi_ME_ID, vMatPrjRec.vMat);
+
+  -- procedure is only valid for finished goods
+  IF (NOT isFinishedGood (vMatPrjRec.vMat, pio_EK))
+  THEN
+    gloErr4GLO.RaiseOperationNotApplicable(
+      pi_Operation => LOCATION,
+      pi_Reason    => 'Material is no finished good');
+  END IF;
+
+  tabFAU.sel (vMatPrjRec.vMat.FA_Nr,                        vFAU, pi_Raise=>FALSE);
+  tabFAG.sel (vMatPrjRec.vMat.FA_Nr, vMatPrjRec.vMat.AG_Id, vFAG, pi_Raise=>FALSE);
+
+  -- simple case: material is still allocated to FUD (QM) step
+  IF (vFAU.FA_Nr IS NOT NULL) AND (vFAU.FA_Typ != entPOLDefPrj.FA_TYP_LOADING)
+  THEN
+    -- check if material is allocated to FUD (QM) step
+    IF (glo.FLAG_NO = gloCategory.isClassified(
+          pi_Key         =>  vFAG.AGTyp
+         ,pi_Table       => 'AG_STAMMDATEN'
+         ,pi_Category    => 'QDPOStepType'))
+    THEN
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'Material is not allocated to FUD step');
+    END IF;
+
+    -- deallocate the material using normal functionality
+    pio_EK.FA_Nr := vMatPrjRec.vMat.FA_Nr;
+    pio_EK.AG_Id := vMatPrjRec.vMat.AG_Id;
+
+    kmpPES.MatAbbinden(
+      pio_MatPrjRec => vMatPrjRec
+     ,pio_EK        => pio_EK
+     ,pi_LO         => entLagerPES.getLagerort(pi_ME_ID));
+
+    gloLogPrj.traceOut('ME_ID: '||pi_ME_ID, LOCATION);
+    RETURN; -- thats it
+  END IF;
+
+  -- if material is allocated to a loading PO it has to be deallocated from there
+  -- first before further processing is done
+  IF (vFAU.FA_Nr IS NOT NULL) AND (vFAU.FA_Typ = entPOLDefPrj.FA_TYP_LOADING)
+  THEN
+    -- deallocate the material using normal functionality
+    pio_EK.FA_Nr := vMatPrjRec.vMat.FA_Nr;
+    pio_EK.AG_Id := vMatPrjRec.vMat.AG_Id;
+
+    kmpPES.MatAbbinden(
+      pio_MatPrjRec => vMatPrjRec
+     ,pio_EK        => pio_EK
+     ,pi_LO         => entLagerPES.getLagerort(pi_ME_ID));
+  END IF;
+
+  -- check and do ERP action if necessary
+  gloLogPrj.trace('AU_NRIST: ' || vMatPrjRec.vMat.AU_NRIST, LOCATION);
+  IF NOT vMatPrjRec.vMat.AU_NRIST IS NULL
+  THEN -- not allocated to a PO; allocated to a sales order
+    kmpERPcallCheckPrj.sendForMatDisconnect(vMatPrjRec, pio_EK, vEventId);
+  END IF;
+
+  -- now the material is not allocated at all, search for the FUD data
+  gloLogPrj.trace('looking for FUD data', LOCATION);
+
+  SELECT MAX(ILot.InspectionLotId)
+    INTO vInspectionLotId
+    FROM InspectionLot ILot, QMTestLot QLot, TestInstructionHead TInstr
+   WHERE ILot.InspecLotType     = entInspectionLotPES.ILOTTYPE_QD
+     AND ILot.Usage             = gloDefPESPrj.USAGE_FINISHED_GOODS
+     AND ILot.SYS_KZ            = gloDef.SYS_KZ_AKTIV
+     AND ILot.InspectionLotId   = QLot.InspectionLotId
+     AND QLot.Serno             = 1
+     AND QLot.TestInstructionId = TInstr.TestInstructionId
+     AND TInstr.MatId           = vMatPrjRec.vMat.ME_ID;
+
+  IF (vInspectionLotId IS NOT NULL)
+  THEN
+    SELECT ILot.QDStatus, ILot.RefKey, QLot.TestInstructionId
+      INTO vQDStatus, vRefKey, vTestInstructionId
+      FROM InspectionLot ILot, QMTestLot QLot
+     WHERE ILot.InspectionLotId = vInspectionLotId
+       AND ILot.InspectionLotId = QLot.InspectionLotId
+       AND QLot.Serno           = 1;
+  END IF;
+
+  gloLogPrj.trace('found InspectionLotId/QDStatus/POId/TestInstructionId:'||
+    vInspectionLotId||'/'||vQDStatus||'/'||vRefKey||'/'||vTestInstructionId, LOCATION);
+
+  -- in the case that there was a FUD, delete them
+  IF (vTestInstructionId IS NOT NULL)
+  THEN
+    gloLogPrj.trace('logical deleting FUD for TestInstructionId '||vTestInstructionId, LOCATION);
+    kmpTestInstructionPes.deleteTestInstruction(vTestInstructionId, glo.FLAG_NO);
+  END IF;
+
+  -- now handle PO balancing
+  tabFAU.sel (vRefKey, vFAU, pi_Raise=>FALSE);
+
+  IF (vFAU.FA_Nr IS NOT NULL) -- only if PO exists
+  THEN
+    gloLogPrj.trace ('found PO '||vFAU.FA_Nr||' with counters (AGew_Ist/OutNoPcsAct/OutLengthAct): '||
+      vFAU.AGew_Ist||'/'||vFAU.OutNoPcsAct||'/'||vFAU.OutLengthAct, LOCATION);
+
+    IF (vFAU.SYS_KZ = gloDef.SYS_KZ_AKTIV) -- only if PO is still active
+    THEN
+      gloLogPrj.trace ('PO is still active, retrieve MatOutput2PO entry', LOCATION);
+
+      tabMatOutput2PO.sel (pi_ME_Id, vFAU.FA_Nr, vMatOutput2PO, pi_Raise=>FALSE);
+
+      gloLogPrj.trace('MatOutput2PO (ME_ID/MatWeight/OutNoPcsAct/OutLengthAct):'||
+        vMatOutput2PO.ME_ID||'/'||vMatOutput2PO.MatWeight||'/'||
+        vMatOutput2PO.OutNoPcsAct||'/'||vMatOutput2PO.OutLengthAct, LOCATION);
+
+      IF (vMatOutput2PO.ME_ID IS NOT NULL)
+      THEN
+        -- the standard balancing routines could not be used here for internal reasons
+        UPDATE FAU
+           SET AGew_Ist     = NVL(AGew_Ist,     0) - NVL(vMatOutput2PO.MatWeight,    0),
+               OutNoPcsAct  = NVL(OutNoPcsAct,  0) - NVL(vMatOutput2PO.OutNoPcsAct,  0),
+               OutLengthAct = NVL(OutLengthAct, 0) - NVL(vMatOutput2PO.OutLengthAct, 0),
+               EGew_Soll    = NVL(EGew_Soll,    0) +(kmpFAUFAGPES.getReferenzEinsatz(vFAU.FA_Nr)
+                                                   * NVL(vMatOutput2PO.MatWeight,    0)),
+               Version      = NVL(Version,      0) + 1
+         WHERE FA_Nr = vFAU.FA_Nr;
+
+        -- log changed values
+        tabFAU.sel (vFAU.FA_Nr, vFAU);
+
+        gloLogPrj.trace ('changed PO '||vFAU.FA_Nr||' with counters (AGew_Ist/OutNoPcsAct/OutLengthAct): '||
+          vFAU.AGew_Ist||'/'||vFAU.OutNoPcsAct||'/'||vFAU.OutLengthAct, LOCATION);
+
+        -- delete MatOutput2PO entry
+        tabMatOutput2PO.del (pi_ME_Id, vFAU.FA_Nr);
+      END IF;
+    END IF;
+  ELSE
+    gloLogPrj.trace ('PO '||vRefKey||' does not exist. Nothing to do.', LOCATION);
+  END IF;
+
+  -- reset AU_NRIst/UPOS_NRIST in material
+  UPDATE MAT SET AU_NrIst = NULL, UPos_NrIst = NULL
+   WHERE ME_ID = vMatPrjRec.vMat.ME_ID;
+
+  gloLogPrj.traceOut('ME_ID: '||pi_ME_ID, LOCATION);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   reallocate
+--
+-- DESCRIPTION: see package specification.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2013-09-09 created
+--
+-- @param pi_ME_ID    ME_ID of the material which should be deallocated
+-- @param pi_AU_Nr    AU_NR of the SOI where the material should be allocated to
+-- @param pi_Upos_Nr  UPos_Nr of the SOI where the material should be allocated to
+-- @param pio_EK      Eventcontext
+--
+-- @throws gloErr4GLO.RaiseOperationNotApplicable
+--
+-- =========================================================================
+PROCEDURE reallocate (
+  pi_ME_ID    IN      Mat.ME_ID%TYPE
+ ,pi_AU_Nr    IN      FAU.AU_Nr%TYPE
+ ,pi_Upos_Nr  IN      FAU.Upos_Nr%TYPE
+ ,pio_EK      IN OUT  gloDefPrj.typEreigniskontextPrj
+ )
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'reallocate';
+
+  vMatPrjRec     gloDefPrj.typMatPrjRec;
+
+  vFA_Nr         FAU.FA_Nr%TYPE;
+  vFAU           FAU%ROWTYPE;
+  vFAG           FAG%ROWTYPE;
+  vMatGew        NUMBER;
+  vFauzGew       NUMBER;
+BEGIN
+  gloLogPrj.traceIn('ME_ID/AU_NR/UPOS_NR: '||pi_ME_ID||'/'||pi_AU_Nr||'/'||pi_Upos_Nr, LOCATION);
+
+  -- procedure is only valid for non blocked material
+  IF (NVL(vMatPrjRec.vMat.KZGesperrt, glo.FLAG_NO) = glo.FLAG_YES)
+  THEN
+    gloErr4GLO.RaiseOperationNotApplicable(
+      pi_Operation => LOCATION,
+      pi_Reason    => 'Material is blocked');
+  END IF;
+
+  -- first of all ... deallocate the material from the PO and do what has to be done
+  deallocate (pi_ME_ID, pio_EK);
+
+  -- read material for further processing
+  tabMat.sel (pi_ME_Id, vMatPrjRec.vMat);
+
+  -- now find the target PO
+  -- consider that the UPOS_NR might not be given
+  FOR viFAU IN (
+    SELECT * FROM FAU
+     WHERE AU_Nr       = pi_AU_Nr
+       AND UPos_Nr     = NVL(pi_Upos_Nr, UPos_Nr)
+       AND Sys_Kz      = gloDef.SYS_KZ_AKTIV
+       AND Auftragsart = entPOLDefPrj.AUFTRAGSART_MTO
+       AND FA_Typ      = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG
+     ORDER BY Upos_Nr ASC)
+  LOOP
+    gloLogPrj.trace('found FAU '||viFAU.FA_Nr||' with AGew_Soll/AGew_Ist='||
+      viFAU.AGew_Soll||'/'||viFAU.AGew_Ist||' for AU_NR/UPOS_NR:'||
+      viFAU.AU_Nr||'/'||viFAU.Upos_Nr, LOCATION);
+
+    -- check allocated materials and determine the expected output weight
+    gloLogPrj.trace('checking allocated materials', LOCATION);
+
+    FOR viMat IN (
+      SELECT * FROM Mat
+       WHERE FA_Nr    = viFAU.FA_Nr
+         AND Sys_Kz   = gloDef.SYS_KZ_AKTIV
+         AND P_status = entMatPES.P_STATUS_PRODUKTION
+       ORDER BY ME_ID)
+    LOOP
+      gloLogPrj.trace('found MAT '||viMat.ME_ID||' with weight '||viMat.Gew||
+        ' at POStep '||viMat.FA_Nr||'/'||viMat.AG_ID, LOCATION);
+
+      vMatGew := viMat.Gew *
+                 kmpFAUFAGPES.getReferenzAusbringen(
+                   pi_FA_NR => viMat.FA_Nr
+                  ,pi_AG_ID => viMat.AG_Id);
+
+      gloLogPrj.trace('expected Gew at the end: '||vMatGew, LOCATION);
+
+      viFAU.AGew_Ist := NVL(viFAU.AGew_Ist, 0) + NVL(vMatGew, 0);
+    END LOOP;
+
+    -- check incoming FAUZ
+    gloLogPrj.trace('checking incoming FAUZ', LOCATION);
+
+    FOR viFAUZ IN (
+      SELECT * FROM FAUZ
+       WHERE FA_NR_Ref = viFAU.FA_NR
+         AND SYS_KZ    = gloDef.SYS_KZ_AKTIV
+         AND NVL(AGew_Ist, 0) < NVL(Gew, 0))
+    LOOP
+      gloLogPrj.trace('found FAUZ '||tabFAUZ.toString(viFAUZ)||
+        'with Gew/AGew_Ist='||viFAUZ.Gew||'/'||viFAUZ.AGew_Ist, LOCATION);
+
+      vFauzGew := (NVL(viFAUZ.Gew, 0) - NVL(viFAUZ.AGew_Ist, 0)) *
+                  kmpFAUFAGPES.getReferenzAusbringen(
+                    pi_FA_NR => viFAUZ.FA_Nr_Ref
+                   ,pi_AG_ID => viFAUZ.AG_Id_Ref);
+
+      gloLogPrj.trace('expected Gew at the end: '||vFauzGew, LOCATION);
+
+      viFAU.AGew_Ist := NVL(viFAU.AGew_Ist, 0) + NVL(vFauzGew, 0);
+    END LOOP;
+
+    -- check if there is there is enough open demand to allocated the
+    -- current material to the PO
+    gloLogPrj.trace('checking AGew_Soll/OutWeightMax/AGew_IstCalc/MatGew2Allocate='||
+      viFAU.AGew_Soll||'/'||viFAU.OutWeightMax||'/'||viFAU.AGew_Ist||'/'||vMatPrjRec.vMat.Gew, LOCATION);
+
+    -- save this PO for further processing because in the case that there
+    -- is no other PO to check, the last found one has to be used even if
+    -- the allocation will over fulfill the demand.
+    vFA_Nr := viFAU.FA_Nr;
+
+    IF ((viFAU.AGew_Ist + vMatPrjRec.vMat.Gew) <= NVL(viFAU.OutWeightMax, viFAU.AGew_Soll))
+    THEN
+      -- material is allowed to allocated to the PO because there is still
+      -- enough open demand.
+      EXIT; -- found, no other PO's to consider
+    ELSE
+      NULL; -- go on searching
+    END IF;
+  END LOOP;
+
+  -- check if a PO could be found
+  IF (vFA_Nr IS NULL)
+  THEN
+    gloErr4GLO.RaiseOperationNotApplicable(
+      pi_Operation => LOCATION,
+      pi_Reason    => 'No active PO found for Key '||pi_AU_Nr||'/'||pi_Upos_Nr);
+  END IF;
+
+  -- read PO
+  tabFAU.sel (vFA_Nr, vFAU);
+
+  gloLogPrj.trace ('using PO '||vFAU.FA_Nr||' with counters (EGew_Ist/InNoPcsAct/InLengthAct): '||
+    vFAU.EGew_Ist||'/'||vFAU.InNoPcsAct||'/'||vFAU.InLengthAct, LOCATION);
+
+  -- find the FUD (QM) step
+  FOR viFAG IN (
+    SELECT * FROM FAG
+      WHERE FA_Nr = vFAU.FA_Nr
+        AND SYS_KZ = gloDef.SYS_KZ_AKTIV
+      ORDER BY AG_LfdNr DESC)
+  LOOP
+    -- check if current step is FUD (QM) step
+    IF (glo.FLAG_YES = gloCategory.isClassified(
+          pi_Key         =>  viFAG.AGTyp
+         ,pi_Table       => 'AG_STAMMDATEN'
+         ,pi_Category    => 'QDPOStepType'))
+    THEN
+      gloLogPrj.trace ('found FUD (QM) step '||tabFAG.toString(viFAG), LOCATION);
+
+      vFAG := viFAG;
+      EXIT;
+    END IF;
+  END LOOP;
+
+  -- raise exception if no FUD (QM) step could be found
+  IF (vFAG.FA_Nr IS NULL)
+  THEN
+    gloErr4GLO.RaiseOperationNotApplicable(
+      pi_Operation => LOCATION,
+      pi_Reason    => 'no FUD (QM) step found for PO '||vFAU.FA_Nr);
+  END IF;
+
+  -- allocate the material to this step
+  gloLogPrj.trace ('Mat Gew = '||vMatPrjRec.vMat.Gew, LOCATION);
+
+  pio_EK.FA_Nr := vFAG.FA_Nr;
+  pio_EK.AG_Id := vFAG.AG_Id;
+
+  kmpPES.MatAnbinden(
+    pio_MatPrjRec => vMatPrjRec
+   ,pio_EK        => pio_EK);
+
+  -- log changed values
+  tabFAU.sel (pio_EK.FA_Nr, vFAU);
+
+  gloLogPrj.trace ('changed PO '||vFAU.FA_Nr||' with counters (EGew_Ist/InNoPcsAct/InLengthAct): '||
+    vFAU.EGew_Ist||'/'||vFAU.InNoPcsAct||'/'||vFAU.InLengthAct, LOCATION);
+
+  gloLogPrj.traceOut('ME_ID/AU_NR/UPOS_NR: '||pi_ME_ID||'/'||pi_AU_Nr||'/'||pi_Upos_Nr, LOCATION);
+END;
+
+-- =========================================================================
+END kmpFinishedGoodsPESPrj;
+

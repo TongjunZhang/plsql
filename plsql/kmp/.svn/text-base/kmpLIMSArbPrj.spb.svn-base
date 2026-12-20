@@ -1,0 +1,134 @@
+CREATE OR REPLACE PACKAGE BODY kmpLIMSArbPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpLIMSArbPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+
+-- local constants
+PACK_NAME CONSTANT VARCHAR2(32) := 'kmpLIMSArbPrj.';
+-- ===========================================================================
+-- PROCEDURE:   processTlgSampleReceipt2MES
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgSampleReceipt2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION              CONSTANT gloLog.typLocation := PACK_NAME||'processTlgSampleReceipt2MES';
+  vTlg                  tlgMESxLIMS.TSampleReceipt2MES;
+  vTlgData              gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo              gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vAcceptFlag           VARCHAR2(1);
+  vREPLACEMENTREFTYPE   SAMP_MAT.REFTYPE%TYPE;
+  vREPLACEMENTREFKEY    SAMP_MAT.REFKEY%TYPE;
+  vREPLSAMPMATID        SAMP_MAT.SAMPMATID%TYPE;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgSampleReceipt2MES ...', LOCATION);
+  tlgMESxLIMS.load(vTlgData, vTlg);
+  vTlgInfo.Attr1 := 'Sample '||vTlg.SampleId||' is ';
+  IF vTlg.Flag = 1 THEN
+    vTlgInfo.Attr1 := vTlgInfo.Attr1||'receipt!';
+    vAcceptFlag := 'Y';
+  ELSE
+    vTlgInfo.Attr1 := vTlgInfo.Attr1||'reject!';
+    vAcceptFlag := 'N';
+  END IF;
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  kmpSampPES.RECEIVEINLAB(
+        PI_SAMPMATID           => vTlg.SampleId,
+        PI_ACCEPTED            => vAcceptFlag,
+        PI_REASONCODE          => vTlg.ReasonCode,
+        PI_SAMPLEREPLACEMENT   => 'N',
+        PI_REPLACEMENTREFTYPE  => vREPLACEMENTREFTYPE,
+        PI_REPLACEMENTREFKEY   => vREPLACEMENTREFKEY,
+        PO_REPLSAMPMATID       => vREPLSAMPMATID);
+
+  gloLogPrj.TraceOut('<---Exit processTlgSampleReceipt2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgTestResults2MES
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgTestResults2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgTestResults2MES';
+  vTlg tlgMESxLIMS.TTestResults2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgTestResults2MES ...', LOCATION);
+  tlgMESxLIMS.load(vTlgData, vTlg);
+
+  gloTlg.setTlgInfo(vTlgInfo);
+  gloLogPrj.TraceOut('<---Exit processTlgTestResults2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgHeaderTlg
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgHeaderTlg(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg tlgMESxLIMS.THeaderTlg;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  tlgMESxLIMS.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+BEGIN
+  gloLogPRJ.err('Fehler <'||pi_SQLCode||'> bei Verarb. von TlgType <' || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Fehlermeldung: '|| pi_ErrMesg ||'>.', LOCATION);
+END;
+
+END;
+/
+show errors

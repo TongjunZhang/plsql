@@ -1,0 +1,586 @@
+CREATE OR REPLACE PACKAGE BODY kmpLIMSGenPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpMESxLIMSGen
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PACK_NAME CONSTANT VARCHAR2(32) := 'kmpLIMSGenPrj.';
+
+-- ===========================================================================
+-- PROCEDURE:   L_getRelID
+--
+-- DESCRIPTION: set telegram header
+--
+-- HISTORY:
+--
+-- ===========================================================================
+FUNCTION L_getRelID
+RETURN NUMBER
+IS
+  vRelID NUMBER;
+BEGIN
+  select RELID_SQ.nextval into vRelID from dual;
+  RETURN vRelID;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_getMsgID
+--
+-- DESCRIPTION: set telegram header
+--
+-- HISTORY:
+--
+-- ===========================================================================
+FUNCTION L_getMsgID
+RETURN NUMBER
+IS
+  vMsgID NUMBER;
+BEGIN
+  select MSGID_SQ.nextval into vMsgID from dual;
+  RETURN vMsgID;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_setHeader
+--
+-- DESCRIPTION: set telegram header
+--
+-- HISTORY:
+--
+-- ===========================================================================
+PROCEDURE L_setHeader(
+  pio_Header  IN OUT TlgMESxLIMS.TTypeHeader,
+  pi_MsgType  IN     gloTlg.typTlgType
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACK_NAME||'L_setHeader';
+BEGIN
+  SELECT GLO_SENTMSG_SQ.NEXTVAL INTO pio_Header.TelegramSeqNo FROM DUAL;
+
+  pio_Header.vTimeStamp              := SYSDATE;
+  pio_Header.Sender                 := 'MES';
+  pio_Header.Receiver               := 'LIMS';
+  pio_Header.TelegramType           :=  pi_MsgType;
+
+  CASE pi_MsgType
+  WHEN TlgMESxLIMS.TLG_ReqResults2LIMS   THEN pio_Header.TelegramLength := TlgMESxLIMS.LEN_ReqResults2LIMS;
+  WHEN TlgMESxLIMS.TLG_SampleTaken2LIMS  THEN pio_Header.TelegramLength := TlgMESxLIMS.LEN_SampleTaken2LIMS;
+  WHEN TlgMESxLIMS.TLG_SampleMedium2LIMS THEN pio_Header.TelegramLength := TlgMESxLIMS.LEN_SampleMedium2LIMS;
+  WHEN TlgMESxLIMS.TLG_InsChar2LIMS      THEN pio_Header.TelegramLength := TlgMESxLIMS.LEN_InsChar2LIMS;
+  ELSE gloErr4Glo.raiseTlgIdNotExist (pi_TLGID =>  pi_MsgType);
+  END case;
+
+  gloLogPrj.info('Header ' || pi_MsgType  ||
+                   ' for TlgId <' || pio_Header.TelegramSeqNo || '> filled.', LOCATION);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    L_enqueue
+--
+-- BESCHREIBUNG: enqueues th given telegramm
+--
+-- HISTORIE:     lchang 2013-09-01 creation
+--
+-- ===========================================================================
+PROCEDURE L_enqueue(
+     pi_TlgData      IN   gloTlg.typTlgData,
+     pi_MsgType      IN   gloTlg.typTlgType,
+     pi_Attr1        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr2        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr3        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     po_MsgId        OUT  INTEGER
+)
+IS
+  vAttr1  gloTlg.typTlgAttr           := pi_Attr1;
+  vAttr2  gloTlg.typTlgAttr           := pi_Attr2;
+  vAttr3  gloTlg.typTlgAttr           := pi_Attr3;
+  LOCATION CONSTANT gloLog.typContext := PACK_NAME||'L_enqueue';
+BEGIN
+  tc_q.enqueue (
+       queue_name => 'TCQ_LIMS_S',
+       payload    => pi_TlgData,
+       msgtype    => pi_MsgType,
+       sender     => 'MES',
+       attr1      => vAttr1,
+       attr2      => vAttr2,
+       attr3      => vAttr3,
+       msgid      => po_MsgId);
+
+ gloLogPrj.info('Tlg ' || pi_MsgType  ||
+                   ' with MsgId <' || po_MsgId || '> enqueued.', LOCATION);
+END L_enqueue;
+-- ===========================================================================
+-- PROCEDURE:   L_callSend
+--
+-- DESCRIPTION: informiert den Gen-Prozess asynchron
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_callSend(
+  pi_TlgId    IN      gloTlg.typTlgType,
+  pio_MesgBuf IN OUT  gloIPCprj.typMesgBuf_GEN_LIMS
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_LIMS;
+BEGIN
+  vMesgBuf.TlgId := pi_TlgId;
+
+  gloIpcPRJ.sendMesg_LIMS(pi_TlgId, vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendInsChar2LIMS
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendInsChar2LIMS(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_LIMS
+)
+IS
+  LOCATION            CONSTANT gloLog.typLocation := PACK_NAME||'L_sendInsChar2LIMS';
+  vTlg                tlgMESxLIMS.TInsChar2LIMS;
+  vTlgData            gloTlg.typTlgData;
+  vSamp_Mat           SAMP_MAT%ROWTYPE;
+  vQMOperation        QMOPERATION%ROWTYPE;
+  vME_ID              MAT.ME_ID%TYPE;
+  vQMText             QMTEXT%ROWTYPE;
+  vQMCharacteristic   QMCHARACTERISTIC%ROWTYPE;
+  vMat                MAT%ROWTYPE;
+  vFAU                FAU%ROWTYPE;
+  vInsChar2LIMS       tlgMESxLIMS.TTypeInsChar2LIMS;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendInsChar2LIMS ...', LOCATION);
+
+  entSampPES.GetSampMat(pi_MesgBuf.SampleID, vSamp_Mat);
+  entMatPES.getME_ID2Bezeichnung(vSamp_Mat.REFLOCALID, vME_ID);
+  FOR r IN
+    (select * from TESTINSTRUCTIONHEAD
+      inner join SAMPMAT2TESTINSTRUCTION
+        on TESTINSTRUCTIONHEAD.TESTINSTRUCTIONID = SAMPMAT2TESTINSTRUCTION.TESTINSTRUCTIONID
+      inner join SAMP_MAT
+        on SAMP_MAT.SAMPMATID = SAMPMAT2TESTINSTRUCTION.SAMPMATID
+      where SAMP_MAT.SAMP_IDENT = vSamp_Mat.SAMP_IDENT)
+  LOOP
+    vInsChar2LIMS.MsgID            := L_getMsgID();
+    vInsChar2LIMS.RelID            := pi_MesgBuf.RelID;
+    vInsChar2LIMS.OperationNumber  := r.QMOPERATION;
+    tabQMOperation.sel(r.QMOperation, vQMOperation);
+    vInsChar2LIMS.OperationText    := vQMOperation.OPERATIONTEXT;
+    vInsChar2LIMS.Direction        := vSamp_Mat.DIRECTION;
+    vInsChar2LIMS.Angle            := vSamp_Mat.DIRECTANGLE;
+    FOR u IN
+      (select * from SAMP_RESULT
+        left join SAMP_RESULT_CH
+          on SAMP_RESULT.SERNO = SAMP_RESULT_CH.SERNO
+          and SAMP_RESULT.SAMPMATID = SAMP_RESULT_CH.SAMPMATID)
+    LOOP
+      tabQMText.sel('QMCHARACTERISTIC', u.CHARACTERISTICNAME, 'zh', vQMText);
+      tabQMCharacteristic.sel(u.CHARACTERISTICNAME, vQMCharacteristic);
+      tabMat.sel(vME_ID, vMat);
+      tabFau.sel(vMat.FA_NR, vFAU);
+
+      vInsChar2LIMS.CharacteristicNumber := u.CHARACTERISTICNAME;
+      vInsChar2LIMS.CharacteristicText   := vQMText.LONGTEXT;
+      vInsChar2LIMS.CharacteristicType   := vQMCharacteristic.CHARACTERISTICTYPE;
+      vInsChar2LIMS.ToleranceUpper       := vQMCharacteristic.PLAUSIBILITYUPPER;
+      vInsChar2LIMS.ToleranceLower       := vQMCharacteristic.PLAUSIBILITYLOWER;
+      vInsChar2LIMS.WorkCenterID         := vQMCharacteristic.WORKCENTERID;
+      vInsChar2LIMS.Accuracy             := vQMCharacteristic.ACCURACY;
+      vInsChar2LIMS.Norm                 := vFAU.QSTANDARD;
+      vInsChar2LIMS.Unit                 := vQMCharacteristic.UNIT;
+
+      vTlg.InsCharData := vInsChar2LIMS;
+
+      vTlgData := tlgMESxLIMS.serialize(vTlg);
+      L_enqueue (pi_TlgData => vTlgData,
+                pi_MsgType => TlgMESxLIMS.Tlg_InsChar2LIMS,
+                pi_Attr1   => NULL,
+                pi_Attr2   => NULL,
+                po_MsgId   => vInsChar2LIMS.MsgID);
+
+    END LOOP;
+  END LOOP;
+
+  gloLogPrj.TraceOut('<---Exit L_sendInsChar2LIMS ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendReqResults2LIMS
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendReqResults2LIMS(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_LIMS
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_sendReqResults2LIMS';
+  vTlg        tlgMESxLIMS.TReqResults2LIMS;
+  vTlgData    gloTlg.typTlgData;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendReqResults2LIMS ...', LOCATION);
+
+  vTlg.MsgID    := L_getMsgID();
+  vTlg.RelID    := L_getRelID();
+  vTlg.SampleID := pi_MesgBuf.SampleID;
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxLIMS.Tlg_ReqResults2LIMS);
+
+  vTlgData := tlgMESxLIMS.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxLIMS.Tlg_ReqResults2LIMS,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendReqResults2LIMS ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendSampleTaken2LIMS
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendSampleTaken2LIMS(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_LIMS
+)
+IS
+  LOCATION        CONSTANT gloLog.typLocation := PACK_NAME||'L_sendSampleTaken2LIMS';
+  vTlg            tlgMESxLIMS.TSampleTaken2LIMS;
+  vTlgData        gloTlg.typTlgData;
+  vSamp_Mat       SAMP_MAT%ROWTYPE;
+  vMat            MAT%ROWTYPE;
+  vME_ID          MAT.ME_ID%TYPE;
+  vSampleCount    NUMBER;
+  vTestCount      NUMBER := 0;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendSampleTaken2LIMS ...', LOCATION);
+
+  ENTSAMPPES.GetSampMat(pi_MesgBuf.SampleID, vSamp_Mat);
+
+  --Main data
+  vTlg.MsgID    := L_getMsgID();
+  vTlg.RelID    := L_getRelID();
+  vTlg.SampleID   := vSamp_Mat.SAMP_IDENT;
+  vTlg.EventTime  := sysdate;
+  vTlg.Inspector  := gloEnv.getUserId;
+  vTlg.LineId     := entAnlagePESPrj.GetMESAnlage2L2(vSamp_Mat.ANLAGE);
+  vTlg.LocalId    := vSamp_Mat.REFLOCALID;
+  entMatPES.getME_ID2Bezeichnung(vSamp_Mat.REFLOCALID, vME_ID);
+  tabMat.sel(vME_ID, vMat);
+  IF vMat.PRODUCTID = 'HRC' THEN
+    vTlg.MatType  := 'HR';
+  ELSE
+    vTlg.MatType  := 'CR';
+  END IF;
+  vTlg.SteelGrade := vMat.GRADE;
+  select count(*) into vSampleCount
+    from SAMP_MAT where REFLOCALID = vSamp_Mat.REFLOCALID;
+  IF vSampleCount = 0 THEN
+    vTlg.FirstSamplingFlag := '1';
+  ELSE
+    vTlg.FirstSamplingFlag := '2';
+  END IF;
+  vTlg.vLength     := vSamp_Mat.SAMP_LENGTH;
+  vTlg.Width       := vSamp_Mat.SAMP_WIDTH;
+  vTlg.Thickness   := vSamp_Mat.SAMP_THICKNESS;
+  CASE vSamp_Mat.SAMP_PLACE
+    WHEN 'HEAD'   THEN vTlg.SamplePosition := 'H';
+    WHEN 'MIDDLE' THEN vTlg.SamplePosition := 'M';
+    WHEN 'TAIL'   THEN vTlg.SamplePosition := 'T';
+    ELSE NULL;
+  END CASE;
+  vTlg.Comments := vSamp_Mat.MESCOMMENT;
+
+  --details
+  --SAMP_MAT, SAMPMAT2TESTINSTRUCTION, TESTINSTRUCTION
+  FOR r in
+    (select * from TESTINSTRUCTIONHEAD
+      inner join SAMPMAT2TESTINSTRUCTION
+        on TESTINSTRUCTIONHEAD.TESTINSTRUCTIONID = SAMPMAT2TESTINSTRUCTION.TESTINSTRUCTIONID
+      inner join SAMP_MAT
+        on SAMP_MAT.SAMPMATID = SAMPMAT2TESTINSTRUCTION.SAMPMATID
+      where SAMP_MAT.SAMP_IDENT = vSamp_Mat.SAMP_IDENT)
+  LOOP
+    vTestCount := vTestCount + 1;
+  END LOOP;
+  vTlg.CountInsChar := vTestCount;
+
+  --fill child data
+  callSendInsChar2LIMS(vSamp_Mat.SAMP_IDENT, vTlg.RelID);
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxLIMS.Tlg_ReqResults2LIMS);
+
+  vTlgData := tlgMESxLIMS.serialize(vTlg);
+
+  --fill parent data
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxLIMS.Tlg_ReqResults2LIMS,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendSampleTaken2LIMS ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendSampleMedium2LIMS
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendSampleMedium2LIMS(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_LIMS
+)
+IS
+  LOCATION        CONSTANT gloLog.typLocation := PACK_NAME||'L_sendSampleMedium2LIMS';
+  vTlg            tlgMESxLIMS.TSampleMedium2LIMS;
+  vTlgData        gloTlg.typTlgData;
+  vSamp_Mat       SAMP_MAT%ROWTYPE;
+  vMat            MAT%ROWTYPE;
+  vMat_ST         MAT_ST%ROWTYPE;
+  vME_ID          MAT.ME_ID%TYPE;
+  vSampleCount    NUMBER;
+  vTestCount      NUMBER := 0;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendSampleMedium2LIMS ...', LOCATION);
+
+  entSampPES.GetSampMat(pi_MesgBuf.SampleID, vSamp_Mat);
+
+  --Main data
+  vTlg.MsgID      := L_getMsgID();
+  vTlg.RelID      := L_getRelID();
+  vTlg.SampleID   := vSamp_Mat.SAMP_IDENT;
+  vTlg.EventTime  := sysdate;
+  vTlg.IncomingInsFlag  := '';
+  vTlg.Inspector  := gloEnv.getUserId;
+  vTlg.LineId     := entAnlagePESPrj.GetMESAnlage2L2(vSamp_Mat.ANLAGE);
+  entMatPES.getME_ID2Bezeichnung(vSamp_Mat.REFLOCALID, vME_ID);
+  tabMat.sel(vME_ID, vMat);
+  BEGIN
+  select * into vMat_ST from MAT_ST
+    where MAT_ST_ID = vMat.ERPMATERIALNR
+    order by MAT_ST_VERSION, SUB_NR desc;
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+  vTlg.MatId      := vMat.ERPMATERIALNR;
+  vTlg.MatDesc    := vMat_ST.DESCRIPTION;
+  --todo
+  vTlg.PlaceCode  := '';
+  vTlg.PlaceDesc  := '';
+  vTlg.Comments   := vSamp_Mat.MESCOMMENT;
+
+  --details
+  --SAMP_MAT, SAMPMAT2TESTINSTRUCTION, TESTINSTRUCTION
+  FOR r in
+    (select * from TESTINSTRUCTIONHEAD
+      inner join SAMPMAT2TESTINSTRUCTION
+        on TESTINSTRUCTIONHEAD.TESTINSTRUCTIONID = SAMPMAT2TESTINSTRUCTION.TESTINSTRUCTIONID
+      inner join SAMP_MAT
+        on SAMP_MAT.SAMPMATID = SAMPMAT2TESTINSTRUCTION.SAMPMATID
+      where SAMP_MAT.SAMP_IDENT = vSamp_Mat.SAMP_IDENT)
+  LOOP
+    vTestCount := vTestCount + 1;
+  END LOOP;
+  vTlg.CountInsChar := vTestCount;
+
+  --fill child data
+  callSendInsChar2LIMS(vSamp_Mat.SAMP_IDENT, vTlg.RelID);
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxLIMS.Tlg_ReqResults2LIMS);
+
+  vTlgData := tlgMESxLIMS.serialize(vTlg);
+
+  --fill parent data
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxLIMS.Tlg_ReqResults2LIMS,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+
+
+
+
+  vTlgData := tlgMESxLIMS.serialize(vTlg);
+  gloLogPrj.TraceOut('<---Exit L_sendSampleMedium2LIMS ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendHeaderTlg
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg tlgMESxLIMS.THeaderTlg;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := tlgMESxLIMS.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendInsChar2LIMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendInsChar2LIMS(
+  pi_SampleID IN SAMP_MAT.SAMP_IDENT%TYPE,
+  pi_RelID    IN NUMBER
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_LIMS;
+BEGIN
+  vMesgBuf.SampleID :=  pi_SampleID;
+  vMesgBuf.RelID    :=  pi_RelID;
+  L_callSend('InsChar2LIMS', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendReqResults2LIMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendReqResults2LIMS(
+  pi_SampleID IN SAMP_MAT.SAMP_IDENT%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_LIMS;
+BEGIN
+  vMesgBuf.SampleID :=  pi_SampleID;
+  L_callSend('ReqResults2LIMS', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendSampleTaken2LIMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendSampleTaken2LIMS(
+  pi_SampleID IN SAMP_MAT.SAMP_IDENT%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_LIMS;
+BEGIN
+  vMesgBuf.SampleID :=  pi_SampleID;
+  L_callSend('SampleTaken2LIMS', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendSampleMedium2LIMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendSampleMedium2LIMS(
+  pi_SampleID IN SAMP_MAT.SAMP_IDENT%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_LIMS;
+BEGIN
+  vMesgBuf.SampleID :=  pi_SampleID;
+  L_callSend('SampleMedium2LIMS', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendHeaderTlg
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+  --L_callSend(pi_TlgId => 'HeaderTlg', pi_Dummy => 0);
+  null;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   dispatch
+--
+-- DESCRIPTION: Sendeauftrag abhaengig vom Code weiterleiten
+--
+-- HISTORY:     Generated on Tue Dec 03 10:25:21 CST 2013
+--
+-- ===========================================================================
+PROCEDURE dispatch(
+  pi_Ide IN INTEGER,
+  pi_Code IN gloIPC.typMesgCode,
+  pi_Data IN gloIPC.typMesgBuf,
+  pi_Sender IN gloIPC.typIPCName,
+  pi_Prio IN INTEGER,
+  pi_DTCreated IN DATE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_LIMS;
+BEGIN
+  IF pi_Code = gloIPCPRJ.IPC_MESGCODE_LIMS THEN
+    gloIpcPRJ.konvMesgBuf_LIMS(pi_Data, vMesgBuf);
+    --gloLogPrj.write('Auftrag zur Generierung von Tlg <' || vMesgBuf.TlgId || '> erhalten.', gloPRJ.LOG_DETAILS);
+
+    IF vMesgBuf.TlgId = 'ReqResults2LIMS' THEN
+      L_sendReqResults2LIMS(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'SampleTaken2LIMS' THEN
+      L_sendSampleTaken2LIMS(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'SampleMedium2LIMS' THEN
+      L_sendSampleMedium2LIMS(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'InsChar2LIMS' THEN
+      L_sendInsChar2LIMS(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'HeaderTlg' THEN
+      L_sendHeaderTlg(0);
+    ELSE
+      gloErr.setPar('TLGID', vMesgBuf.TlgId);
+      --gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.TlgIdNotExist);
+    END IF;
+  ELSE
+    gloErr.setPar('MSGCODE', pi_Code);
+    --gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.UnknownMsgCode);
+  END IF;
+END;
+
+END;
+/
+show errors

@@ -1,0 +1,2916 @@
+CREATE OR REPLACE PACKAGE BODY tlgMESxPCKGL
+AS
+-- ===========================================================================
+-- PACKAGE:     tlgMESxPCKGL
+-- 
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+-- 
+-- HISTORY:     Generated on Wed Nov 20 15:42:36 CST 2013
+-- 
+-- ===========================================================================
+
+-- name of the current telegram
+gvCurrentTlgName VARCHAR2(75);
+-- ===========================================================================
+-- user type: TypeTimeStamp
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeTimeStamp,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH24:MI:SS');
+  pio_rec.vTimeStamp := tc_csvbuf.readDate(pio_buf, pi_path || 'TimeStamp', 14);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeTimeStamp,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH24:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.vTimeStamp, pi_path || 'TimeStamp', 14);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeTimeStamp,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH24:MI:SS');
+  pio_rec.vTimeStamp := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'TIMESTAMP');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeTimeStamp,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH24:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'TIMESTAMP', pi_rec.vTimeStamp);
+END;
+
+-- user type: TypeProcess
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeProcess,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.ProcessId := tc_csvbuf.readString(pio_buf, pi_path || 'ProcessId', 100);
+  pio_rec.ProcessPhase := tc_csvbuf.readString(pio_buf, pi_path || 'ProcessPhase', 100);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeProcess,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.ProcessId, pi_path || 'ProcessId', 100);
+  tc_csvbuf.write(vBuf, pi_rec.ProcessPhase, pi_path || 'ProcessPhase', 100);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeProcess,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.ProcessId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PROCESSID');
+  pio_rec.ProcessPhase := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PROCESSPHASE');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeProcess,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PROCESSID', pi_rec.ProcessId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PROCESSPHASE', pi_rec.ProcessPhase);
+END;
+
+-- user type: TypeHeader
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramType := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramType', 20);
+  pio_rec.TelegramLength := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramLength', 6);
+  pio_rec.Sender := tc_csvbuf.readString(pio_buf, pi_path || 'Sender', 8);
+  pio_rec.Receiver := tc_csvbuf.readString(pio_buf, pi_path || 'Receiver', 8);
+  pio_rec.TelegramSeqNo := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramSeqNo', 10);
+  load(pio_buf, pio_rec.vTimeStamp, pi_path || 'TimeStamp' || '/');
+  pio_rec.AckReq := tc_csvbuf.readString(pio_buf, pi_path || 'AckReq', 3);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.TelegramType, pi_path || 'TelegramType', 20);
+  tc_csvbuf.write(vBuf, pi_rec.TelegramLength, pi_path || 'TelegramLength', 6);
+  tc_csvbuf.write(vBuf, pi_rec.Sender, pi_path || 'Sender', 8);
+  tc_csvbuf.write(vBuf, pi_rec.Receiver, pi_path || 'Receiver', 8);
+  tc_csvbuf.write(vBuf, pi_rec.TelegramSeqNo, pi_path || 'TelegramSeqNo', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.vTimeStamp, pi_path || 'TimeStamp' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.AckReq, pi_path || 'AckReq', 3);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramType := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMTYPE');
+  pio_rec.TelegramLength := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMLENGTH');
+  pio_rec.Sender := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SENDER');
+  pio_rec.Receiver := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'RECEIVER');
+  pio_rec.TelegramSeqNo := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO');
+  load4GTO(pio_rec.vTimeStamp, pi_path || 'TIMESTAMP' || '.');
+  pio_rec.AckReq := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'ACKREQ');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMTYPE', pi_rec.TelegramType);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMLENGTH', pi_rec.TelegramLength);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SENDER', pi_rec.Sender);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'RECEIVER', pi_rec.Receiver);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO', pi_rec.TelegramSeqNo);
+  serialize4GTO(pi_rec.vTimeStamp, pi_path || 'TIMESTAMP' || '.');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'ACKREQ', pi_rec.AckReq);
+END;
+
+-- user type: TypeMatId
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeMatId,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LocalId := tc_csvbuf.readString(pio_buf, pi_path || 'LocalId', 20);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeMatId,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LocalId, pi_path || 'LocalId', 20);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeMatId,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LocalId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LOCALID');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeMatId,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LOCALID', pi_rec.LocalId);
+END;
+
+-- user type: TypeParameterList
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeParameterList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.ParameterName := tc_csvbuf.readString(pio_buf, pi_path || 'ParameterName', 20);
+  pio_rec.ParameterValueString := tc_csvbuf.readString(pio_buf, pi_path || 'ParameterValueString', 50);
+  pio_rec.ParameterValueNumber := tc_csvbuf.readNumber(pio_buf, pi_path || 'ParameterValueNumber', 12);
+  load(pio_buf, pio_rec.ParameterDate, pi_path || 'ParameterDate' || '/');
+  pio_rec.UnitOfMeasurement := tc_csvbuf.readString(pio_buf, pi_path || 'UnitOfMeasurement', 5);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeParameterList,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.ParameterName, pi_path || 'ParameterName', 20);
+  tc_csvbuf.write(vBuf, pi_rec.ParameterValueString, pi_path || 'ParameterValueString', 50);
+  tc_csvbuf.write(vBuf, pi_rec.ParameterValueNumber, pi_path || 'ParameterValueNumber', 12);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.ParameterDate, pi_path || 'ParameterDate' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.UnitOfMeasurement, pi_path || 'UnitOfMeasurement', 5);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeParameterList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.ParameterName := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PARAMETERNAME');
+  pio_rec.ParameterValueString := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PARAMETERVALUESTRING');
+  pio_rec.ParameterValueNumber := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'PARAMETERVALUENUMBER');
+  load4GTO(pio_rec.ParameterDate, pi_path || 'PARAMETERDATE' || '.');
+  pio_rec.UnitOfMeasurement := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'UNITOFMEASUREMENT');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeParameterList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PARAMETERNAME', pi_rec.ParameterName);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PARAMETERVALUESTRING', pi_rec.ParameterValueString);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'PARAMETERVALUENUMBER', pi_rec.ParameterValueNumber);
+  serialize4GTO(pi_rec.ParameterDate, pi_path || 'PARAMETERDATE' || '.');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'UNITOFMEASUREMENT', pi_rec.UnitOfMeasurement);
+END;
+
+-- user type: TypeLocation
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeLocation,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.Field := tc_csvbuf.readString(pio_buf, pi_path || 'Field', 20);
+  pio_rec.vRow := tc_csvbuf.readString(pio_buf, pi_path || 'Row', 10);
+  pio_rec.Slot := tc_csvbuf.readString(pio_buf, pi_path || 'Slot', 10);
+  pio_rec.Layer := tc_csvbuf.readInt(pio_buf, pi_path || 'Layer', 1);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeLocation,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.Field, pi_path || 'Field', 20);
+  tc_csvbuf.write(vBuf, pi_rec.vRow, pi_path || 'Row', 10);
+  tc_csvbuf.write(vBuf, pi_rec.Slot, pi_path || 'Slot', 10);
+  tc_csvbuf.write(vBuf, pi_rec.Layer, pi_path || 'Layer', 1);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeLocation,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.Field := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'FIELD');
+  pio_rec.vRow := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'ROW');
+  pio_rec.Slot := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SLOT');
+  pio_rec.Layer := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'LAYER');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeLocation,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'FIELD', pi_rec.Field);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'ROW', pi_rec.vRow);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SLOT', pi_rec.Slot);
+  kmpDDGTOMapper.addGTOAttrInteger(gvCurrentTlgName, pi_path || 'LAYER', pi_rec.Layer);
+END;
+
+-- user type: TypeDefectList
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeDefectList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.DefectCode := tc_csvbuf.readString(pio_buf, pi_path || 'DefectCode', 10);
+  pio_rec.DefectSeverity := tc_csvbuf.readString(pio_buf, pi_path || 'DefectSeverity', 1);
+  pio_rec.DefectLengthStartPos := tc_csvbuf.readNumber(pio_buf, pi_path || 'DefectLengthStartPos', 12);
+  pio_rec.DefectLength := tc_csvbuf.readNumber(pio_buf, pi_path || 'DefectLength', 7);
+  pio_rec.DefectWidthStartPos := tc_csvbuf.readNumber(pio_buf, pi_path || 'DefectWidthStartPos', 12);
+  pio_rec.DefectWidth := tc_csvbuf.readNumber(pio_buf, pi_path || 'DefectWidth', 5);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeDefectList,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.DefectCode, pi_path || 'DefectCode', 10);
+  tc_csvbuf.write(vBuf, pi_rec.DefectSeverity, pi_path || 'DefectSeverity', 1);
+  tc_csvbuf.write(vBuf, pi_rec.DefectLengthStartPos, pi_path || 'DefectLengthStartPos', 12);
+  tc_csvbuf.write(vBuf, pi_rec.DefectLength, pi_path || 'DefectLength', 7);
+  tc_csvbuf.write(vBuf, pi_rec.DefectWidthStartPos, pi_path || 'DefectWidthStartPos', 12);
+  tc_csvbuf.write(vBuf, pi_rec.DefectWidth, pi_path || 'DefectWidth', 5);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeDefectList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.DefectCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'DEFECTCODE');
+  pio_rec.DefectSeverity := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'DEFECTSEVERITY');
+  pio_rec.DefectLengthStartPos := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTLENGTHSTARTPOS');
+  pio_rec.DefectLength := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTLENGTH');
+  pio_rec.DefectWidthStartPos := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTWIDTHSTARTPOS');
+  pio_rec.DefectWidth := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTWIDTH');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeDefectList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'DEFECTCODE', pi_rec.DefectCode);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'DEFECTSEVERITY', pi_rec.DefectSeverity);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTLENGTHSTARTPOS', pi_rec.DefectLengthStartPos);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTLENGTH', pi_rec.DefectLength);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTWIDTHSTARTPOS', pi_rec.DefectWidthStartPos);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'DEFECTWIDTH', pi_rec.DefectWidth);
+END;
+
+-- user type: TypeOutputMat
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeOutputMat,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.MatId, pi_path || 'MatId' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.KindOfOutput := tc_csvbuf.readString(pio_buf, pi_path || 'KindOfOutput', 10);
+  load(pio_buf, pio_rec.ProdStart, pi_path || 'ProdStart' || '/');
+  load(pio_buf, pio_rec.ProdEnd, pi_path || 'ProdEnd' || '/');
+  pio_rec.ProdDuration := tc_csvbuf.readNumber(pio_buf, pi_path || 'ProdDuration', 5);
+  pio_rec.CountOutputParameter := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountOutputParameter', 4);
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..26
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ParameterList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+  pio_rec.CountOutputDefects := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountOutputDefects', 4);
+  DECLARE
+    vRec TTypeDefectList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.OutputDefectList.delete();
+    FOR i IN 1..20
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.OutputDefectList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.OutputDefectList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeOutputMat,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.MatId, pi_path || 'MatId' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.KindOfOutput, pi_path || 'KindOfOutput', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.ProdStart, pi_path || 'ProdStart' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.ProdEnd, pi_path || 'ProdEnd' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.ProdDuration, pi_path || 'ProdDuration', 5);
+  tc_csvbuf.write(vBuf, pi_rec.CountOutputParameter, pi_path || 'CountOutputParameter', 4);
+  DECLARE
+    vEmptyRec TTypeParameterList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ParameterList, 26, vEmpty);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.CountOutputDefects, pi_path || 'CountOutputDefects', 4);
+  DECLARE
+    vEmptyRec TTypeDefectList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.OutputDefectList, 20, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeOutputMat,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.KindOfOutput := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'KINDOFOUTPUT');
+  load4GTO(pio_rec.ProdStart, pi_path || 'PRODSTART' || '.');
+  load4GTO(pio_rec.ProdEnd, pi_path || 'PRODEND' || '.');
+  pio_rec.ProdDuration := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'PRODDURATION');
+  pio_rec.CountOutputParameter := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTOUTPUTPARAMETER');
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..26
+    LOOP
+      load4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+  pio_rec.CountOutputDefects := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTOUTPUTDEFECTS');
+  DECLARE
+    vRec TTypeDefectList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.OutputDefectList.delete();
+    FOR i IN 1..20
+    LOOP
+      load4GTO(vRec, pi_path || 'OUTPUTDEFECTLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.OutputDefectList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeOutputMat,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'KINDOFOUTPUT', pi_rec.KindOfOutput);
+  serialize4GTO(pi_rec.ProdStart, pi_path || 'PRODSTART' || '.');
+  serialize4GTO(pi_rec.ProdEnd, pi_path || 'PRODEND' || '.');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'PRODDURATION', pi_rec.ProdDuration);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTOUTPUTPARAMETER', pi_rec.CountOutputParameter);
+  DECLARE
+    vRec TTypeParameterList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..26
+    LOOP
+      vBuf := pi_rec.ParameterList(i);
+      load(vBuf, vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTOUTPUTDEFECTS', pi_rec.CountOutputDefects);
+  DECLARE
+    vRec TTypeDefectList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..20
+    LOOP
+      vBuf := pi_rec.OutputDefectList(i);
+      load(vBuf, vRec, pi_path || 'OUTPUTDEFECTLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'OUTPUTDEFECTLIST.' || I  || '.');
+    END LOOP;
+  END;
+END;
+
+-- user type: TypeInputMat
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeInputMat,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.MatId, pi_path || 'MatId' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountInputParameter := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountInputParameter', 4);
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ParameterList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+  pio_rec.CountInputDefects := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountInputDefects', 4);
+  DECLARE
+    vRec TTypeDefectList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.InputDefectList.delete();
+    FOR i IN 1..20
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.InputDefectList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.InputDefectList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeInputMat,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.MatId, pi_path || 'MatId' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.CountInputParameter, pi_path || 'CountInputParameter', 4);
+  DECLARE
+    vEmptyRec TTypeParameterList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ParameterList, 20, vEmpty);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.CountInputDefects, pi_path || 'CountInputDefects', 4);
+  DECLARE
+    vEmptyRec TTypeDefectList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.InputDefectList, 20, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeInputMat,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountInputParameter := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINPUTPARAMETER');
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+  pio_rec.CountInputDefects := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINPUTDEFECTS');
+  DECLARE
+    vRec TTypeDefectList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.InputDefectList.delete();
+    FOR i IN 1..20
+    LOOP
+      load4GTO(vRec, pi_path || 'INPUTDEFECTLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.InputDefectList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeInputMat,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINPUTPARAMETER', pi_rec.CountInputParameter);
+  DECLARE
+    vRec TTypeParameterList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..20
+    LOOP
+      vBuf := pi_rec.ParameterList(i);
+      load(vBuf, vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINPUTDEFECTS', pi_rec.CountInputDefects);
+  DECLARE
+    vRec TTypeDefectList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..20
+    LOOP
+      vBuf := pi_rec.InputDefectList(i);
+      load(vBuf, vRec, pi_path || 'INPUTDEFECTLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'INPUTDEFECTLIST.' || I  || '.');
+    END LOOP;
+  END;
+END;
+
+-- user type: TypeImageList
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeImageList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.MatId, pi_path || 'MatId' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.PackingStatus := tc_csvbuf.readString(pio_buf, pi_path || 'PackingStatus', 1);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeImageList,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.MatId, pi_path || 'MatId' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.PackingStatus, pi_path || 'PackingStatus', 1);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeImageList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.PackingStatus := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PACKINGSTATUS');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeImageList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PACKINGSTATUS', pi_rec.PackingStatus);
+END;
+
+-- user type: TypeLocationList
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeLocationList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Location, pi_path || 'Location' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountImage := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountImage', 4);
+  DECLARE
+    vRec TTypeImageList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ImageList.delete();
+    FOR i IN 1..5
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ImageList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ImageList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeLocationList,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Location, pi_path || 'Location' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.CountImage, pi_path || 'CountImage', 4);
+  DECLARE
+    vEmptyRec TTypeImageList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ImageList, 5, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeLocationList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Location, pi_path || 'LOCATION' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountImage := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTIMAGE');
+  DECLARE
+    vRec TTypeImageList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ImageList.delete();
+    FOR i IN 1..5
+    LOOP
+      load4GTO(vRec, pi_path || 'IMAGELIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ImageList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeLocationList,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Location, pi_path || 'LOCATION' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTIMAGE', pi_rec.CountImage);
+  DECLARE
+    vRec TTypeImageList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..5
+    LOOP
+      vBuf := pi_rec.ImageList(i);
+      load(vBuf, vRec, pi_path || 'IMAGELIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'IMAGELIST.' || I  || '.');
+    END LOOP;
+  END;
+END;
+
+-- user type: TypeInputMatCoord
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeInputMatCoord,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.OutputMatStartX := tc_csvbuf.readNumber(pio_buf, pi_path || 'OutputMatStartX', 12);
+  pio_rec.OutputMatEndX := tc_csvbuf.readNumber(pio_buf, pi_path || 'OutputMatEndX', 12);
+  pio_rec.OutputMatStartY := tc_csvbuf.readNumber(pio_buf, pi_path || 'OutputMatStartY', 12);
+  pio_rec.OutputMatEndY := tc_csvbuf.readNumber(pio_buf, pi_path || 'OutputMatEndY', 12);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeInputMatCoord,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.OutputMatStartX, pi_path || 'OutputMatStartX', 12);
+  tc_csvbuf.write(vBuf, pi_rec.OutputMatEndX, pi_path || 'OutputMatEndX', 12);
+  tc_csvbuf.write(vBuf, pi_rec.OutputMatStartY, pi_path || 'OutputMatStartY', 12);
+  tc_csvbuf.write(vBuf, pi_rec.OutputMatEndY, pi_path || 'OutputMatEndY', 12);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeInputMatCoord,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.OutputMatStartX := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATSTARTX');
+  pio_rec.OutputMatEndX := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATENDX');
+  pio_rec.OutputMatStartY := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATSTARTY');
+  pio_rec.OutputMatEndY := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATENDY');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeInputMatCoord,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATSTARTX', pi_rec.OutputMatStartX);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATENDX', pi_rec.OutputMatEndX);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATSTARTY', pi_rec.OutputMatStartY);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'OUTPUTMATENDY', pi_rec.OutputMatEndY);
+END;
+
+-- user type: TypeOutputMatTarget
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeOutputMatTarget,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.MatId, pi_path || 'MatId' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountOutputParameter := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountOutputParameter', 4);
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ParameterList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+  pio_rec.CountInputMatRelation := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountInputMatRelation', 4);
+  DECLARE
+    vRec TTypeInputMatCoord;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.MatRelationList.delete();
+    FOR i IN 1..5
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.MatRelationList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.MatRelationList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeOutputMatTarget,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.MatId, pi_path || 'MatId' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.CountOutputParameter, pi_path || 'CountOutputParameter', 4);
+  DECLARE
+    vEmptyRec TTypeParameterList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ParameterList, 20, vEmpty);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.CountInputMatRelation, pi_path || 'CountInputMatRelation', 4);
+  DECLARE
+    vEmptyRec TTypeInputMatCoord;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.MatRelationList, 5, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeOutputMatTarget,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountOutputParameter := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTOUTPUTPARAMETER');
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+  pio_rec.CountInputMatRelation := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINPUTMATRELATION');
+  DECLARE
+    vRec TTypeInputMatCoord;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.MatRelationList.delete();
+    FOR i IN 1..5
+    LOOP
+      load4GTO(vRec, pi_path || 'MATRELATIONLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.MatRelationList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeOutputMatTarget,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.MatId, pi_path || 'MATID' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTOUTPUTPARAMETER', pi_rec.CountOutputParameter);
+  DECLARE
+    vRec TTypeParameterList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..20
+    LOOP
+      vBuf := pi_rec.ParameterList(i);
+      load(vBuf, vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINPUTMATRELATION', pi_rec.CountInputMatRelation);
+  DECLARE
+    vRec TTypeInputMatCoord;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..5
+    LOOP
+      vBuf := pi_rec.MatRelationList(i);
+      load(vBuf, vRec, pi_path || 'MATRELATIONLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'MATRELATIONLIST.' || I  || '.');
+    END LOOP;
+  END;
+END;
+
+-- user type: TypeProcessInstructions
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeProcessInstructions,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.InputMat, pi_path || 'InputMat' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountProdParameter := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountProdParameter', 4);
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ProdParameterList.delete();
+    FOR i IN 1..24
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ProdParameterList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ProdParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeProcessInstructions,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.InputMat, pi_path || 'InputMat' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.CountProdParameter, pi_path || 'CountProdParameter', 4);
+  DECLARE
+    vEmptyRec TTypeParameterList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ProdParameterList, 24, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeProcessInstructions,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.InputMat, pi_path || 'INPUTMAT' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.CountProdParameter := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTPRODPARAMETER');
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ProdParameterList.delete();
+    FOR i IN 1..24
+    LOOP
+      load4GTO(vRec, pi_path || 'PRODPARAMETERLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ProdParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeProcessInstructions,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.InputMat, pi_path || 'INPUTMAT' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTPRODPARAMETER', pi_rec.CountProdParameter);
+  DECLARE
+    vRec TTypeParameterList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..24
+    LOOP
+      vBuf := pi_rec.ProdParameterList(i);
+      load(vBuf, vRec, pi_path || 'PRODPARAMETERLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'PRODPARAMETERLIST.' || I  || '.');
+    END LOOP;
+  END;
+END;
+
+-- telegram: ReqPrcDataPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TReqPrcDataPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  load(pio_buf, pio_rec.EventTime, pi_path || 'EventTime' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.Reqtype := tc_csvbuf.readString(pio_buf, pi_path || 'Reqtype', 3);
+  pio_rec.ReqCategory := tc_csvbuf.readString(pio_buf, pi_path || 'ReqCategory', 20);
+  pio_rec.ReqKey := tc_csvbuf.readString(pio_buf, pi_path || 'ReqKey', 40);
+  load(pio_buf, pio_rec.MatId, pi_path || 'MatId' || '/');
+  pio_rec.Remark := tc_csvbuf.readString(pio_buf, pi_path || 'Remark', 512);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TReqPrcDataPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.EventTime, pi_path || 'EventTime' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.Reqtype, pi_path || 'Reqtype', 3);
+  tc_csvbuf.write(vBuf, pi_rec.ReqCategory, pi_path || 'ReqCategory', 20);
+  tc_csvbuf.write(vBuf, pi_rec.ReqKey, pi_path || 'ReqKey', 40);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.MatId, pi_path || 'MatId' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.Remark, pi_path || 'Remark', 512);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TReqPrcDataPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLReqPrcDataPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  load4GTO(pio_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.Reqtype := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'REQTYPE');
+  pio_rec.ReqCategory := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'REQCATEGORY');
+  pio_rec.ReqKey := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'REQKEY');
+  load4GTO(pio_rec.MatId, pi_path || 'MATID' || '.');
+  pio_rec.Remark := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'REMARK');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TReqPrcDataPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLReqPrcDataPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  serialize4GTO(pi_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'REQTYPE', pi_rec.Reqtype);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'REQCATEGORY', pi_rec.ReqCategory);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'REQKEY', pi_rec.ReqKey);
+  serialize4GTO(pi_rec.MatId, pi_path || 'MATID' || '.');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'REMARK', pi_rec.Remark);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: PrcStaPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TPrcStaPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.Eventmode := tc_csvbuf.readString(pio_buf, pi_path || 'Eventmode', 3);
+  load(pio_buf, pio_rec.EventTime, pi_path || 'EventTime' || '/');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  load(pio_buf, pio_rec.MatId, pi_path || 'MatId' || '/');
+  pio_rec.EventCode := tc_csvbuf.readString(pio_buf, pi_path || 'EventCode', 10);
+  pio_rec.CountEventParameter := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountEventParameter', 4);
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..3
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ParameterList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TPrcStaPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.Eventmode, pi_path || 'Eventmode', 3);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.EventTime, pi_path || 'EventTime' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.MatId, pi_path || 'MatId' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.EventCode, pi_path || 'EventCode', 10);
+  tc_csvbuf.write(vBuf, pi_rec.CountEventParameter, pi_path || 'CountEventParameter', 4);
+  DECLARE
+    vEmptyRec TTypeParameterList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ParameterList, 3, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TPrcStaPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLPrcStaPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.Eventmode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'EVENTMODE');
+  load4GTO(pio_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  load4GTO(pio_rec.MatId, pi_path || 'MATID' || '.');
+  pio_rec.EventCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'EVENTCODE');
+  pio_rec.CountEventParameter := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTEVENTPARAMETER');
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..3
+    LOOP
+      load4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TPrcStaPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLPrcStaPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'EVENTMODE', pi_rec.Eventmode);
+  serialize4GTO(pi_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  serialize4GTO(pi_rec.MatId, pi_path || 'MATID' || '.');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'EVENTCODE', pi_rec.EventCode);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTEVENTPARAMETER', pi_rec.CountEventParameter);
+  DECLARE
+    vRec TTypeParameterList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..3
+    LOOP
+      vBuf := pi_rec.ParameterList(i);
+      load(vBuf, vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: ProdRptPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TProdRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  load(pio_buf, pio_rec.EventTime, pi_path || 'EventTime' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.ProdCode := tc_csvbuf.readString(pio_buf, pi_path || 'ProdCode', 10);
+  load(pio_buf, pio_rec.InputMat, pi_path || 'InputMat' || '/');
+  load(pio_buf, pio_rec.OutputMat, pi_path || 'OutputMat' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN TProdRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.EventTime, pi_path || 'EventTime' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.ProdCode, pi_path || 'ProdCode', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.InputMat, pi_path || 'InputMat' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.OutputMat, pi_path || 'OutputMat' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TProdRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLProdRptPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  load4GTO(pio_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.ProdCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PRODCODE');
+  load4GTO(pio_rec.InputMat, pi_path || 'INPUTMAT' || '.');
+  load4GTO(pio_rec.OutputMat, pi_path || 'OUTPUTMAT' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TProdRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLProdRptPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  serialize4GTO(pi_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PRODCODE', pi_rec.ProdCode);
+  serialize4GTO(pi_rec.InputMat, pi_path || 'INPUTMAT' || '.');
+  serialize4GTO(pi_rec.OutputMat, pi_path || 'OUTPUTMAT' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: DlyRptPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TDlyRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  load(pio_buf, pio_rec.EventTime, pi_path || 'EventTime' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.DelayCode1 := tc_csvbuf.readString(pio_buf, pi_path || 'DelayCode1', 20);
+  pio_rec.DelayCode2 := tc_csvbuf.readString(pio_buf, pi_path || 'DelayCode2', 20);
+  load(pio_buf, pio_rec.DelayStart, pi_path || 'DelayStart' || '/');
+  load(pio_buf, pio_rec.DelayEnd, pi_path || 'DelayEnd' || '/');
+  pio_rec.CountDelayParameter := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountDelayParameter', 4);
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ParameterList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TDlyRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.EventTime, pi_path || 'EventTime' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.DelayCode1, pi_path || 'DelayCode1', 20);
+  tc_csvbuf.write(vBuf, pi_rec.DelayCode2, pi_path || 'DelayCode2', 20);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.DelayStart, pi_path || 'DelayStart' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.DelayEnd, pi_path || 'DelayEnd' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.CountDelayParameter, pi_path || 'CountDelayParameter', 4);
+  DECLARE
+    vEmptyRec TTypeParameterList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ParameterList, 20, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TDlyRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLDlyRptPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  load4GTO(pio_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.DelayCode1 := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'DELAYCODE1');
+  pio_rec.DelayCode2 := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'DELAYCODE2');
+  load4GTO(pio_rec.DelayStart, pi_path || 'DELAYSTART' || '.');
+  load4GTO(pio_rec.DelayEnd, pi_path || 'DELAYEND' || '.');
+  pio_rec.CountDelayParameter := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTDELAYPARAMETER');
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TDlyRptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLDlyRptPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  serialize4GTO(pi_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'DELAYCODE1', pi_rec.DelayCode1);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'DELAYCODE2', pi_rec.DelayCode2);
+  serialize4GTO(pi_rec.DelayStart, pi_path || 'DELAYSTART' || '.');
+  serialize4GTO(pi_rec.DelayEnd, pi_path || 'DELAYEND' || '.');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTDELAYPARAMETER', pi_rec.CountDelayParameter);
+  DECLARE
+    vRec TTypeParameterList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..20
+    LOOP
+      vBuf := pi_rec.ParameterList(i);
+      load(vBuf, vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: StkImgPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TStkImgPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  load(pio_buf, pio_rec.EventTime, pi_path || 'EventTime' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  load(pio_buf, pio_rec.LocationScope, pi_path || 'LocationScope' || '/');
+  pio_rec.CountLocation := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountLocation', 4);
+  DECLARE
+    vRec TTypeLocationList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.LocationList.delete();
+    FOR i IN 1..20
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.LocationList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.LocationList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TStkImgPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.EventTime, pi_path || 'EventTime' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.LocationScope, pi_path || 'LocationScope' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.write(vBuf, pi_rec.CountLocation, pi_path || 'CountLocation', 4);
+  DECLARE
+    vEmptyRec TTypeLocationList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.LocationList, 20, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TStkImgPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLStkImgPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  load4GTO(pio_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  load4GTO(pio_rec.LocationScope, pi_path || 'LOCATIONSCOPE' || '.');
+  pio_rec.CountLocation := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTLOCATION');
+  DECLARE
+    vRec TTypeLocationList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.LocationList.delete();
+    FOR i IN 1..20
+    LOOP
+      load4GTO(vRec, pi_path || 'LOCATIONLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.LocationList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TStkImgPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLStkImgPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  serialize4GTO(pi_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  serialize4GTO(pi_rec.LocationScope, pi_path || 'LOCATIONSCOPE' || '.');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTLOCATION', pi_rec.CountLocation);
+  DECLARE
+    vRec TTypeLocationList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..20
+    LOOP
+      vBuf := pi_rec.LocationList(i);
+      load(vBuf, vRec, pi_path || 'LOCATIONLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'LOCATIONLIST.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: SftCsptPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TSftCsptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.Shift_ID := tc_csvbuf.readString(pio_buf, pi_path || 'Shift_ID', 1);
+  pio_rec.Crew_ID := tc_csvbuf.readString(pio_buf, pi_path || 'Crew_ID', 1);
+  pio_rec.CountEventParameter := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountEventParameter', 4);
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.ParameterList[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TSftCsptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.Shift_ID, pi_path || 'Shift_ID', 1);
+  tc_csvbuf.write(vBuf, pi_rec.Crew_ID, pi_path || 'Crew_ID', 1);
+  tc_csvbuf.write(vBuf, pi_rec.CountEventParameter, pi_path || 'CountEventParameter', 4);
+  DECLARE
+    vEmptyRec TTypeParameterList;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.ParameterList, 20, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TSftCsptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLSftCsptPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.Shift_ID := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SHIFT_ID');
+  pio_rec.Crew_ID := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'CREW_ID');
+  pio_rec.CountEventParameter := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTEVENTPARAMETER');
+  DECLARE
+    vRec TTypeParameterList;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.ParameterList.delete();
+    FOR i IN 1..20
+    LOOP
+      load4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.ParameterList, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TSftCsptPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLSftCsptPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SHIFT_ID', pi_rec.Shift_ID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'CREW_ID', pi_rec.Crew_ID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTEVENTPARAMETER', pi_rec.CountEventParameter);
+  DECLARE
+    vRec TTypeParameterList;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..20
+    LOOP
+      vBuf := pi_rec.ParameterList(i);
+      load(vBuf, vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'PARAMETERLIST.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: PingPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TPingPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN TPingPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TPingPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLPingPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TPingPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLPingPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: PingAckPCKGL2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TPingAckPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramSeqNo := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramSeqNo', 10);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TPingAckPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.TelegramSeqNo, pi_path || 'TelegramSeqNo', 10);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TPingAckPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLPingAckPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramSeqNo := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TPingAckPCKGL2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLPingAckPCKGL2MES';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO', pi_rec.TelegramSeqNo);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: ReqStkImgMES2PCKGL
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TReqStkImgMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  load(pio_buf, pio_rec.LocationScope, pi_path || 'LocationScope' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN TReqStkImgMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.LocationScope, pi_path || 'LocationScope' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TReqStkImgMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLReqStkImgMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  load4GTO(pio_rec.LocationScope, pi_path || 'LOCATIONSCOPE' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TReqStkImgMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLReqStkImgMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  serialize4GTO(pi_rec.LocationScope, pi_path || 'LOCATIONSCOPE' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: LineSeqMES2PCKGL
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TLineSeqMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  load(pio_buf, pio_rec.EventTime, pi_path || 'EventTime' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.EventCode := tc_csvbuf.readString(pio_buf, pi_path || 'EventCode', 10);
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.LineSequenceId := tc_csvbuf.readString(pio_buf, pi_path || 'LineSequenceId', 20);
+  pio_rec.CountMatId := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountMatId', 4);
+  DECLARE
+    vRec TTypeMatId;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.MatId.delete();
+    FOR i IN 1..100
+    LOOP
+      load(pio_buf, vRec, pi_path || 'pio_rec.MatId[' || i || ']' || '/');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.MatId, vX);
+    END LOOP;
+  END;
+END;
+
+FUNCTION serialize(
+  pi_rec IN TLineSeqMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.EventTime, pi_path || 'EventTime' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.EventCode, pi_path || 'EventCode', 10);
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.LineSequenceId, pi_path || 'LineSequenceId', 20);
+  tc_csvbuf.write(vBuf, pi_rec.CountMatId, pi_path || 'CountMatId', 4);
+  DECLARE
+    vEmptyRec TTypeMatId;
+    vEmpty tc_csvbuf.TBuffer;
+  BEGIN
+    vEmpty := serialize(vEmptyRec, '');
+    tc_csvbuf.writeArr(vBuf, pi_rec.MatId, 100, vEmpty);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TLineSeqMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLLineSeqMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  load4GTO(pio_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.EventCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'EVENTCODE');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.LineSequenceId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINESEQUENCEID');
+  pio_rec.CountMatId := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTMATID');
+  DECLARE
+    vRec TTypeMatId;
+    vX tc_csvbuf.TBuffer;
+  BEGIN
+    pio_rec.MatId.delete();
+    FOR i IN 1..100
+    LOOP
+      load4GTO(vRec, pi_path || 'MATID.' || I  || '.');
+      vX := serialize(vRec);
+      tc_csvbuf.append2Arr(pio_rec.MatId, vX);
+    END LOOP;
+  END;
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TLineSeqMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLLineSeqMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  serialize4GTO(pi_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'EVENTCODE', pi_rec.EventCode);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINESEQUENCEID', pi_rec.LineSequenceId);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTMATID', pi_rec.CountMatId);
+  DECLARE
+    vRec TTypeMatId;
+    vBuf tc_csvbuf.TBuffer;
+  BEGIN
+    FOR i IN 1..100
+    LOOP
+      vBuf := pi_rec.MatId(i);
+      load(vBuf, vRec, pi_path || 'MATID.' || I  || '.');
+      serialize4GTO(vRec, pi_path || 'MATID.' || I  || '.');
+    END LOOP;
+  END;
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: PrcDataMES2PCKGL
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TPrcDataMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  load(pio_buf, pio_rec.EventTime, pi_path || 'EventTime' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.LineSequenceId := tc_csvbuf.readString(pio_buf, pi_path || 'LineSequenceId', 20);
+  pio_rec.CountProcessInstructions := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountProcessInstructions', 4);
+  load(pio_buf, pio_rec.ProcessInstructions, pi_path || 'ProcessInstructions' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN TPrcDataMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.EventTime, pi_path || 'EventTime' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.LineSequenceId, pi_path || 'LineSequenceId', 20);
+  tc_csvbuf.write(vBuf, pi_rec.CountProcessInstructions, pi_path || 'CountProcessInstructions', 4);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.ProcessInstructions, pi_path || 'ProcessInstructions' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TPrcDataMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLPrcDataMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  load4GTO(pio_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.LineSequenceId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINESEQUENCEID');
+  pio_rec.CountProcessInstructions := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTPROCESSINSTRUCTIONS');
+  load4GTO(pio_rec.ProcessInstructions, pi_path || 'PROCESSINSTRUCTIONS' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TPrcDataMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLPrcDataMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  serialize4GTO(pi_rec.EventTime, pi_path || 'EVENTTIME' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINESEQUENCEID', pi_rec.LineSequenceId);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTPROCESSINSTRUCTIONS', pi_rec.CountProcessInstructions);
+  serialize4GTO(pi_rec.ProcessInstructions, pi_path || 'PROCESSINSTRUCTIONS' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: PingMES2PCKGL
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TPingMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN TPingMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TPingMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLPingMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TPingMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLPingMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: PingAckMES2PCKGL
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TPingAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramSeqNo := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramSeqNo', 10);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TPingAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.TelegramSeqNo, pi_path || 'TelegramSeqNo', 10);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TPingAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLPingAckMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramSeqNo := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TPingAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLPingAckMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO', pi_rec.TelegramSeqNo);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: GeneralAckMES2PCKGL
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TGeneralAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.AckState := tc_csvbuf.readString(pio_buf, pi_path || 'AckState', 3);
+  pio_rec.InfoCode := tc_csvbuf.readString(pio_buf, pi_path || 'InfoCode', 10);
+  pio_rec.InfoText := tc_csvbuf.readString(pio_buf, pi_path || 'InfoText', 80);
+  pio_rec.TelegramSeqNo := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramSeqNo', 10);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TGeneralAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.AckState, pi_path || 'AckState', 3);
+  tc_csvbuf.write(vBuf, pi_rec.InfoCode, pi_path || 'InfoCode', 10);
+  tc_csvbuf.write(vBuf, pi_rec.InfoText, pi_path || 'InfoText', 80);
+  tc_csvbuf.write(vBuf, pi_rec.TelegramSeqNo, pi_path || 'TelegramSeqNo', 10);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TGeneralAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLGeneralAckMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.AckState := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'ACKSTATE');
+  pio_rec.InfoCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'INFOCODE');
+  pio_rec.InfoText := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'INFOTEXT');
+  pio_rec.TelegramSeqNo := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TGeneralAckMES2PCKGL,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLGeneralAckMES2PCKGL';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'ACKSTATE', pi_rec.AckState);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'INFOCODE', pi_rec.InfoCode);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'INFOTEXT', pi_rec.InfoText);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO', pi_rec.TelegramSeqNo);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: HeaderTlg
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxPCKGLHeaderTlg';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxPCKGLHeaderTlg';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+END;
+/
+show errors

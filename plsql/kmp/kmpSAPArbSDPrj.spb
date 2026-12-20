@@ -1,0 +1,578 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-26 19:39:11 +0800 #$ $Revision: 1225 $
+kmpSAPArbSDPrj  AS
+-- =========================================================================
+--              Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:     kmpSAPArbSDPrj
+--
+-- DESCRIPTION: package to handle business functionality
+--              to telegrams from SAP
+--
+-- HISTORY:     VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- =========================================================================
+-- @NOWRAP
+
+-- Local constants
+-- ---------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpSAPArbSDPrj.';
+
+vgTlgText                gloTlg.typTlgText;
+vgErrText                VARCHAR2(2000);
+-- Procedures overview
+-- -------------------
+--  PROCEDURE bookCustOrdCloseRcv
+--  PROCEDURE bookCustOrdRcv
+--  PROCEDURE bookDeliveryOrderRcv
+--  PROCEDURE bookLoadInstrRcv
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_handleMigrationReduction
+--
+-- DESCRIPTION:  handle migration reduction
+--
+-- EXCEPTIONS:   gloERR4SAP.raiseSAPError
+--
+-- HISTORY:      clu 2013-11-15 created
+--
+-- =========================================================================
+PROCEDURE L_handleSLChangeQuantity(
+  pi_tTAUP            IN     tabTAUP.typTabRow
+ ,pio_EK              IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleMigrationReduction';
+
+  vFound           BOOLEAN;
+  vFAU             FAU%ROWTYPE;
+  vReducedAmount   NUMBER;
+  vDelta           NUMBER;
+BEGIN
+  gloLogPrj.traceIn(' ', LOCATION);
+  --TODO get productid, according to product id(coil or plate), do specific changes
+--  IF pi_tTAUP.COUNT > 0 AND pi_tTAPSOI.COUNT > 0
+--  THEN
+--    gloLogPrj.trace('AU_NR <' || pi_tTAUP(1).AU_NR || '> ' ||
+--                    'SOI Amount <' || pi_tTAPSOI(1).OUTWEIGHTTGT || '> ' ||
+--                    'SL Amount <'|| pi_tTAUP(1).ORDERINGUNIT || '>', LOCATION);
+--
+--    kmpERPxODPrj.getProdFAU4AU_NR(pi_AU_NR => pi_tTAPSOI(1).AU_NR
+--                                 ,po_Found => vFound
+--                                 ,po_FAU   => vFAU);
+--    IF vFound
+--    THEN
+--      vReducedAmount := gloUnitConversion.convert(pi_tTAUP(1).OUTWEIGHTTGT
+--                                                 ,pi_tTAUP(1).ORDERINGUNIT
+--                                                 ,gloUnitDefPrj.UNITNAME_KG);
+--      vDelta := vFAU.AGEW_SOLL - vReducedAmount;
+--      IF vDelta > 0
+--      THEN
+--        IF vFAU.F_STATUS IN (entPOLDefPrj.F_STATUS_UNSCHEDULED
+--                            ,entPOLDefPrj.F_STATUS_UNSCHEDULEDMAT
+--                            ,entPOLDefPrj.F_STATUS_APPROVED
+--                            ,entPOLDefPrj.F_STATUS_MATALLOCATED
+--                            ,entPOLDefPrj.F_STATUS_REL4SEQUENCING
+--                            ,entPOLDefPrj.F_STATUS_SEQUENCED
+--                            )
+--        THEN
+--          gloLogPrj.trace('F_STATUS OLD => NEW <' || vFAU.F_STATUS ||
+--                          ' => ' || entPOLDefPrj.F_STATUS_PRODUCTION || '>', LOCATION);
+--          vFAU.F_STATUS := entPOLDefPrj.F_STATUS_PRODUCTION;
+--        END IF;
+--        vFAU.AGEW_IST := vDelta;
+--        vDelta := vDelta * vFAU.EGEW_SOLL / vFAU.AGEW_SOLL;
+--        vFAU.EGEW_IST := vFAU.AGEW_IST * vFAU.EGEW_SOLL / vFAU.AGEW_SOLL;
+--        tabFAU.upd(vFAU);
+--
+--      ELSE
+--        vgErrText := 'Migration: delta <' || vDelta || '> negative';
+--      END IF;
+--     ELSE
+--        vgErrText := 'Migration: PO not found for AU_NR <' || pi_tTAPSOI(1).AU_NR || '>';
+--     END IF;
+--  ELSE -- no data; should not happen
+--    vgErrText := 'Migration: no data #TAPSOI/#TAUP <' ||
+--                 pi_tTAPSOI.COUNT || '/'|| pi_tTAUP.COUNT || '>';
+--  END IF;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_handleSLChangeQuantity; -- =========================================
+-- =========================================================================
+--
+-- PROCEDURE:    L_handleMigrationReduction
+--
+-- DESCRIPTION:  handle migration reduction
+--
+-- EXCEPTIONS:   gloERR4SAP.raiseSAPError
+--
+-- HISTORY:      clu 2013-11-15 created
+--
+-- =========================================================================
+PROCEDURE L_handleMigrationReduction(
+  pi_tTAUP            IN     tabTAUP.typTabRow
+ ,pi_tTAPSOI          IN     kmpERPDefPrj.typTabTAPSOI
+ ,pio_EK              IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleMigrationReduction';
+
+  vFound           BOOLEAN;
+  vFAU             FAU%ROWTYPE;
+  vReducedAmount   NUMBER;
+  vDelta           NUMBER;
+BEGIN
+  gloLogPrj.traceIn('#tTAUP <' || pi_tTAUP.COUNT || '> ' ||
+                    '#tTAPSOI <'|| pi_tTAPSOI.COUNT || '>', LOCATION);
+
+  IF pi_tTAUP.COUNT > 0 AND pi_tTAPSOI.COUNT > 0
+  THEN
+    gloLogPrj.trace('AU_NR <' || pi_tTAUP(1).AU_NR || '> ' ||
+                    'SOI Amount <' || pi_tTAPSOI(1).OUTWEIGHTTGT || '> ' ||
+                    'SL Amount <'|| pi_tTAUP(1).OUTWEIGHTTGT || '>', LOCATION);
+
+    kmpERPxODPrj.getProdFAU4AU_NR(pi_AU_NR => pi_tTAPSOI(1).AU_NR
+                                 ,po_Found => vFound
+                                 ,po_FAU   => vFAU);
+    IF vFound
+    THEN
+      vReducedAmount := gloUnitConversion.convert(pi_tTAPSOI(1).OUTWEIGHTTGT
+                                                 ,pi_tTAPSOI(1).ORDERINGUNIT
+                                                 ,gloUnitDefPrj.UNITNAME_KG);
+      vDelta := vFAU.AGEW_SOLL - vReducedAmount;
+      IF vDelta > 0
+      THEN
+        IF vFAU.F_STATUS IN (entPOLDefPrj.F_STATUS_UNSCHEDULED
+                            ,entPOLDefPrj.F_STATUS_UNSCHEDULEDMAT
+                            ,entPOLDefPrj.F_STATUS_APPROVED
+                            ,entPOLDefPrj.F_STATUS_MATALLOCATED
+                            ,entPOLDefPrj.F_STATUS_REL4SEQUENCING
+                            ,entPOLDefPrj.F_STATUS_SEQUENCED
+                            )
+        THEN
+          gloLogPrj.trace('F_STATUS OLD => NEW <' || vFAU.F_STATUS ||
+                          ' => ' || entPOLDefPrj.F_STATUS_PRODUCTION || '>', LOCATION);
+          vFAU.F_STATUS := entPOLDefPrj.F_STATUS_PRODUCTION;
+        END IF;
+        vFAU.AGEW_IST := vDelta;
+        vDelta := vDelta * vFAU.EGEW_SOLL / vFAU.AGEW_SOLL;
+        vFAU.EGEW_IST := vFAU.AGEW_IST * vFAU.EGEW_SOLL / vFAU.AGEW_SOLL;
+        tabFAU.upd(vFAU);
+
+      ELSE
+        vgErrText := 'Migration: delta <' || vDelta || '> negative';
+      END IF;
+     ELSE
+        vgErrText := 'Migration: PO not found for AU_NR <' || pi_tTAPSOI(1).AU_NR || '>';
+     END IF;
+  ELSE -- no data; should not happen
+    vgErrText := 'Migration: no data #TAPSOI/#TAUP <' ||
+                 pi_tTAPSOI.COUNT || '/'|| pi_tTAUP.COUNT || '>';
+  END IF;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_handleMigrationReduction; -- =========================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookCustOrdRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               CustOrdRcv
+--
+-- HISTORY:      VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookCustOrdRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tTAPPAR                    IN kmpERPDefPrj.typTabTAPPAR
+ ,pi_tTAUP                      IN tabTAUP.typTabRow
+ ,pi_tTAPSOI                    IN kmpERPDefPrj.typTabTAPSOI
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookCustOrdRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vIsReduction   BOOLEAN := FALSE;
+  vSLQuaChange   BOOLEAN := FALSE;
+
+  vTransactionNo NUMBER;
+  vSoi           PPC_SO_FEEDBACK_MSG.L4_SO_ID%TYPE;
+  vSoiNo         PPC_SO_FEEDBACK_MSG.L4_SOI_NO%TYPE;
+
+  vFound         BOOLEAN;
+  vFAU           FAU%ROWTYPE;
+  vERP_CUSTOMER         ERP_CUSTOMER%ROWTYPE;
+  vCount         NUMBER;
+  vtTAPSOI       kmpERPDefPrj.typTabTAPSOI := pi_tTAPSOI;
+  vtTAUPNoMR     tabTAUP.typTabRow;
+  vtTAPPAR       kmpERPDefPrj.typTabTAPPAR := pi_tTAPPAR;
+  vtTAUP         tabTAUP.typTabRow         := pi_tTAUP;
+  vIdx           NUMBER;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+-- tabERP_CONTROL.sel(pi_ControlId, vEC);
+-- gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+-- clu 2013-11-13 book SO
+-- handover header values to SOI
+  vtTAUPNoMR.DELETE;
+  FOR vi1 IN 1..vtTAPSOI.COUNT
+  LOOP
+    gloLogPrj.trace('Z_CUSTORD_ITEM(' || vi1 || ').ZFunction <' || vtTAPSOI(vi1).SCOPE || '>', LOCATION);
+    vSoi := SUBSTR(vtTAPSOI(vi1).AU_NR,1,10);
+  -- copy SO.scope to SOI.scope in case of SOI.scope is null
+    IF vtTAPSOI(vi1).SCOPE IS NULL THEN
+      vtTAPSOI(vi1).SCOPE :=  vtTAPSOI(1).SCOPE;
+    END IF;
+    -- check SOI status:new or update
+    IF vtTAPSOI(vi1).SCOPE IS NULL THEN
+      SELECT COUNT(*) INTO vCount
+        FROM TAP
+        WHERE AU_NR = vtTAPSOI(vi1).AU_NR;
+      IF vCount > 0
+      THEN
+        vtTAPSOI(vi1).SCOPE := kmpERPxODPrj.ERP_SOI_UPDATE;
+      ELSE
+        vtTAPSOI(vi1).SCOPE := kmpERPxODPrj.ERP_SOI_INSERT;
+      END IF;
+    END IF;
+
+    vtTAPSOI(vi1).CUSTOMERID        :=  vtTAPSOI(1).CUSTOMERID;
+    vtTAPSOI(vi1).RECIPIENT         :=  NVL(pi_tTAPSOI(1).RECIPIENT,vtTAPSOI(1).CUSTOMERID);
+    IF vtTAPSOI(1).RECIPIENTNAME IS NOT NULL
+    THEN
+      vtTAPSOI(vi1).RECIPIENTNAME     :=  vtTAPSOI(1).RECIPIENTNAME;
+      vtTAPSOI(vi1).RECIPIENTCOUNTRY  :=  vtTAPSOI(1).RECIPIENTCOUNTRY;
+      vtTAPSOI(vi1).RECIPIENTCITY     :=  vtTAPSOI(1).RECIPIENTCITY;
+      vtTAPSOI(vi1).RECIPIENTZIPCODE  :=  vtTAPSOI(1).RECIPIENTZIPCODE;
+      vtTAPSOI(vi1).RECIPIENTADDR     :=  vtTAPSOI(1).RECIPIENTADDR;
+      vtTAPSOI(vi1).RECIPIENTFAX      :=  vtTAPSOI(1).RECIPIENTFAX;
+      vtTAPSOI(vi1).RECIPIENTPHONE    :=  vtTAPSOI(1).RECIPIENTPHONE;
+      vtTAPSOI(vi1).RECIPIENTMAIL     :=  vtTAPSOI(1).RECIPIENTMAIL;
+    ELSE
+      SELECT * INTO vERP_CUSTOMER
+        FROM ERP_CUSTOMER
+        WHERE CUSTNO = NVL(vtTAPSOI(1).RECIPIENT,vtTAPSOI(1).CUSTOMERID);
+      vtTAPSOI(vi1).RECIPIENTNAME     :=  vERP_CUSTOMER.CUSTNAME;
+      vtTAPSOI(vi1).RECIPIENTCOUNTRY  :=  vERP_CUSTOMER.COUNTRYCODE;
+      vtTAPSOI(vi1).RECIPIENTCITY     :=  vERP_CUSTOMER.CITY;
+      vtTAPSOI(vi1).RECIPIENTZIPCODE  :=  vERP_CUSTOMER.ZIPCODE;
+      vtTAPSOI(vi1).RECIPIENTADDR     :=  vERP_CUSTOMER.ADDRSTREET;
+      vtTAPSOI(vi1).RECIPIENTFAX      :=  vERP_CUSTOMER.FAXNO;
+      vtTAPSOI(vi1).RECIPIENTPHONE    :=  vERP_CUSTOMER.PHONENO;
+      vtTAPSOI(vi1).RECIPIENTMAIL     :=  vERP_CUSTOMER.E_MAIL;
+    END IF;
+
+    FOR vi2 IN 1..vtTAUP.COUNT
+    LOOP
+      IF vtTAPSOI(vi1).AU_NR = vtTAUP(vi2).AU_NR
+      THEN
+        vtTAUP(vi2).ERSTELLDATUM := vtTAPSOI(vi1).DTSOIUPDATE;
+        vtTAUP(vi2).ERSTELLER    := vtTAPSOI(vi1).ERSTELLER;
+        vtTAUP(vi2).PRODUCTID    := vtTAPSOI(vi1).ERPMATERIALNR;
+--        vtTAUP(vi2).PRIORITY     := vtTAPSOI(vi1).PRIORITY;
+        vtTAUP(vi2).GEWICHT_MAX    :=  vtTAPSOI(vi1).GEWICHT_MAX;
+        vtTAUP(vi2).GEWICHT_MIN    :=  vtTAPSOI(vi1).GEWICHT_MIN;
+
+        IF vtTAUP(vi2).SCOPE IS NULL
+        THEN
+          vtTAUP(vi2).SCOPE := vtTAPSOI(vi1).SCOPE;
+        END IF;
+
+        IF NVL(vtTAUP(vi2).SCOPE, '@') = kmpERPxODPrj.ERP_SOI_RELEASED
+        THEN -- release version
+          kmpERPxODPrj.releaseOrderItem (
+            pi_TAUP => vtTAUP(vi2)
+            ,pio_EK  => vEK);
+        ELSIF NVL(vtTAUP(vi2).SCOPE, '@') = kmpERPxODPrj.ERP_SOI_CANCEL
+        THEN -- reject version
+          kmpERPxODPrj.rejectOrderItem (
+            pi_TAUP => vtTAUP(vi2)
+            ,pio_EK  => vEK);
+        ELSIF NVL(vtTAUP(vi2).SCOPE, '@') = kmpERPxODPrj.ERP_SOI_BLOCK
+        THEN
+          kmpERPxODPrj.interruptOrderItem (
+            pi_TAUP => pi_tTAUP(vi2)
+            ,pio_EK  => vEK);
+        ELSIF NVL(vtTAUP(vi2).SCOPE, '@') = kmpERPxODPrj.ERP_SOI_QUANTITYUPDATE AND
+          vtTAPSOI(vi1).ERPSOTYPE NOT IN (kmpERPxODPrj.ERP_SOTYPE_SA)
+        THEN --soi reduce quantity(SOI can only reduce SOI quantity ) TODO
+--          L_handleMigrationReduction(pi_tTAUP   => vtTAUP(vi2)
+--                                    ,pi_tTAPSOI => vtTAPSOI(vi1)
+--                                    ,pio_EK     => vEK);
+          vSoiNo := SUBSTR(vtTAUP(vi2).AU_NR,11,6);
+          vTransactionNo := -1;
+        ELSIF NVL(vtTAUP(vi2).SCOPE, '@') = kmpERPxODPrj.ERP_SOI_QUANTITYUPDATE AND
+          vtTAPSOI(vi1).ERPSOTYPE IN (kmpERPxODPrj.ERP_SOTYPE_SA)
+        THEN --sL reduce quantity(SOI can only reduce SOI quantity )  TODO
+--          L_handleSLChangeQuantity(pi_tTAUP   => vtTAUP(vi2)
+--                                  ,pio_EK     => vEK);
+--          vSoiNo := SUBSTR(vtTAUP(vi2).AU_NR,11,6);
+          vTransactionNo := -1;
+        ELSIF NVL(vtTAUP(vi2).SCOPE, '@') = kmpERPxODPrj.ERP_SOI_DUEDATEUPDATE
+        THEN --
+          kmpERPxODPrj.getProdFAU4AU_NR(pi_AU_NR => vtTAUP(vi2).AU_NR
+                                   ,po_Found => vFound
+                                   ,po_FAU   => vFAU);
+          IF vFound
+          THEN
+            vFAU.TERMIN_FL_SOLL := vtTAUP(vi2).DTDUEVALIDATED;
+            tabFAU.upd(vFAU);
+            gloLogPrj.trace('FA_NR <' || vFAU.FA_NR || '> ' ||
+                        'TERMIN_FL_SOLL <' || vFAU.TERMIN_FL_SOLL || '>', LOCATION);
+          END IF;
+          vTransactionNo := -1;
+        ELSE -- normel case
+          vIdx := vtTAUPNoMR.COUNT + 1;
+          vtTAUPNoMR(vIdx) := vtTAUP(vi2);
+      END IF;
+
+        gloLogPrj.trace('ZPSI205(' || vi2 || ').ACTION <' || vtTAUP(vi2).SCOPE || '>', LOCATION);
+      END IF;
+    END LOOP;
+  END LOOP;
+
+
+  IF vtTAUPNoMR.COUNT > 0
+  THEN
+    kmpERPxODPrj.bookOrderToODL4 (
+        pi_tTAPSOI        =>  vtTAPSOI
+       ,pi_tTAPPAR        =>  vtTAPPAR
+       ,pi_tTAUP          =>  vtTAUPNoMR
+       ,po_TransactionNo  =>  vTransactionNo
+      );
+  END IF;
+
+  -- update EC
+  vEC.FREEUSE2    := vSoi;
+  vEC.FREEUSE3    := vTransactionNo;
+  vEC.Subsystem   := vEK.Subsystem;
+  vEC.SubsystemId := vEK.SubsystemId;
+  vEC.ErrorInfo := NVL(vEC.ErrorInfo, SUBSTR(NVL(vgTlgText, vgErrText), 1, 1000));
+  tabERP_CONTROL.upd(vEC);
+
+  vTlgInfo.Attr2 := SUBSTR(vEC.FREEUSE2, 1, 64);
+  vTlgInfo.Attr3 := SUBSTR(vEC.FREEUSE3, 1, 64);
+  vTlgInfo.Text  := NVL(vgTlgText, vgErrText);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookCustOrdRcv; -- =====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookDeliveryOrderRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               DeliveryOrderRcv
+--
+-- HISTORY:      VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookDeliveryOrderRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tDORDERITEM                IN kmpERPDefPrj.typTabDORDERITEM
+ ,pi_tDORDER                    IN kmpERPDefPrj.typTabDORDER
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookDeliveryOrderRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+  vKnown    boolean  := false;
+  vMat4Check  MAT%ROWTYPE;
+  vDORDERITEM  kmpERPDefPrj.typTabDORDERITEM := pi_tDORDERITEM;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+  tabERP_CONTROL.sel(pi_ControlId, vEC);
+  gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+  -- clu 2013-11-26 book picking note
+  FOR vi IN 1..vDORDERITEM.COUNT
+  LOOP
+    vKnown := kmpERPMatPrj.isMatKnownToPES(pi_ERPChargeNr   => vDORDERITEM(vi).ERPCHARGENR
+                                          ,pi_ERPWerk       => vDORDERITEM(vi).ERPWERK
+                                          ,pi_ERPMaterialNr => vDORDERITEM(vi).ERPMATERIALNR
+                                          ,po_Mat           => vMat4Check);
+    IF vKnown = true THEN
+       vDORDERITEM(vi).PICKSTATUS := 'Y';
+    ELSE
+       vDORDERITEM(vi).PICKSTATUS := 'N';
+    END IF;
+    -- send check result to SAP
+    kmpERPcallCheckPrj.sendForPickConfirm(
+                  pi_DORDERNO       => vDORDERITEM(vi).DONUM,
+                  pi_DORDERITEMNO   => vDORDERITEM(vi).DOITEM,
+                  pi_PICKSTATUS     => vDORDERITEM(vi).PICKSTATUS,
+                  pio_EK            => vEK
+                  );
+
+  END LOOP;
+
+  --call kmperpcallcheckprj send picking confirmation
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookDeliveryOrderRcv; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookLoadInstrRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               LoadInstrRcv
+--
+-- HISTORY:      VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookLoadInstrRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tSAP_LOADINSTR_VD          IN kmpERPDefPrj.typTabSAP_LOADINSTR_VD
+)
+IS
+  LOCATION                      CONSTANT gloLog.typLocation := PACKNAME ||'bookLoadInstrRcv';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vEK                           gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo                      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+  vTMATLOC                      typTMATLOC := typTMATLOC();
+  vTM                           tabTM.typTabRow;
+  vCount                        NUMBER := 0;     ---count for container
+  vCheck                        boolean := false;
+  vKnown                        boolean := false;
+  vShippingMode                 VLShippingMode.ShippingMode%TYPE;
+  vMoTType                      TM.TMTyp%TYPE;
+  vMat4Check                    MAT%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+  tabERP_CONTROL.sel(pi_ControlId, vEC);
+  gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+  -- book loading instruction
+  -- get container Id list
+  FOR vi1 IN 1..pi_tSAP_LOADINSTR_VD.COUNT
+  LOOP
+    FOR vi2 IN 1..vTM.COUNT
+    LOOP
+      IF pi_tSAP_LOADINSTR_VD(vi1).FELDBEZ = vTM(vi2).TMBEZ THEN
+         vCheck := true;
+      END IF;
+    END LOOP;
+    IF NOT vCheck THEN
+      vCount  := vCount + 1;
+      vTM(vCount).TMBEZ := pi_tSAP_LOADINSTR_VD(vi1).FELDBEZ;
+    END IF;
+  END LOOP;
+  -- find the ship item with same container Id, then create Load in PG and PGZ
+  FOR vi1 IN 1..vTM.COUNT
+  LOOP
+    vTMATLOC.DELETE;
+    vCount  := 0;
+    FOR vi2 IN 1..pi_tSAP_LOADINSTR_VD.COUNT
+    LOOP
+      vKnown := kmpERPMatPrj.isMatKnownToPES(pi_ERPChargeNr   => pi_tSAP_LOADINSTR_VD(vi2).ERPCHARGENR
+                                            ,pi_ERPWerk       => pi_tSAP_LOADINSTR_VD(vi2).ERPWERK
+                                            ,pi_ERPMaterialNr => pi_tSAP_LOADINSTR_VD(vi2).ERPMATERIALNR
+                                            ,po_Mat           => vMat4Check);
+     IF vKnown THEN
+      gloLogPrj.Trace('MAT Known--< ME_ID/ERPChargeNr/ERPWERK/ERPMATERIALNR : '
+                      || vMat4Check.ME_ID              || '/'
+                      || vMat4Check.ERPCHARGENR        || '/'
+                      || vMat4Check.ERPWERK            || '/'
+                      || vMat4Check.ERPMATERIALNR      || '-->', LOCATION);
+        IF pi_tSAP_LOADINSTR_VD(vi2).FELDBEZ = vTM(vi1).TMBEZ AND vKnown THEN
+           vTMATLOC.EXTEND;
+           vCount                        := vCount + 1;
+           vTMATLOC(vCount).MEId         :=  vMat4Check.ME_ID;
+           vTMATLOC(vCount).FeldBez      :=  pi_tSAP_LOADINSTR_VD(vi2).FELDBEZ;
+           vTMATLOC(vCount).ReiheBez     :=  pi_tSAP_LOADINSTR_VD(vi2).ReiheBez;
+           vTMATLOC(vCount).PlatzBez     :=  pi_tSAP_LOADINSTR_VD(vi2).PlatzBez;
+           vMoTType                      :=  pi_tSAP_LOADINSTR_VD(vi2).TMTYP;
+        END IF;
+      ELSE
+        gloLogPrj.Trace('MAT not Known--<ERPChargeNr/ERPWERK/ERPMATERIALNR : '
+                        || vMat4Check.ERPCHARGENR        || '/'
+                        || vMat4Check.ERPWERK            || '/'
+                        || vMat4Check.ERPMATERIALNR      || '-->', LOCATION);
+      END IF;
+    END LOOP;
+
+    vShippingMode                     := 'CustomerTruck';
+    -- update load
+    IF tabTM.exist(vTM(vi1).TMBEZ) THEN
+       DLGSHPPRJ.AddMatToLoadProcess(
+                    PI_ME_ID_List    => vTMATLOC
+                   ,pi_TMBez          => vTM(vi1).TMBEZ);
+       gloLogPrj.Trace('Update load for container Id : ' || vTM(vi1).TMBEZ, LOCATION);
+    -- create load
+    ELSE
+      DLGSHPPRJ.CreateLoadMatProcess(
+                    PI_ME_ID_List    => vTMATLOC
+                   ,pi_ShippingMode  => vShippingMode
+                   ,pi_NoOfLoads     => 1
+                   ,pi_MoTType       => vMoTType
+                   ,pi_MoTSpec       => 'DEF_COIL'
+                   ,pi_Capacity      => NULL
+                   ,pi_Remark        => NULL
+                   ,pi_TMBez         => vTM(vi1).TMBEZ
+                   ,pi_Shipment      => vTM(vi1).TMBEZ);
+      gloLogPrj.Trace('Create load for container Id : ' || vTM(vi1).TMBEZ, LOCATION);
+    END IF;
+
+  END LOOP;
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookLoadInstrRcv; -- ===================================================
+
+-- =========================================================================
+END kmpSAPArbSDPrj;

@@ -1,0 +1,153 @@
+CREATE OR REPLACE PACKAGE BODY gloIpcODPrj
+AS
+-- =========================================================================
+--
+--               Copyright (C) 2008 PSI BT
+--
+-- PACKAGE:      gloIpcODPrj
+--
+-- DESCRIPTION: Project specific constants and services for the
+--              inter process communication with OD
+--
+--              For the receiver process the following will be defined:
+--
+--              - Structure: typMesgBuf_GEN_TLG_OD
+--                Sum of all parameters of messages which the process is
+--                able to receive process.
+--
+--              - Procedure: sendMesg_GEN_TLG_OD
+--                Method for sending a message to this process.
+--
+--              - Procedure: konvMesgBuf_GEN_TLG_OD
+--                Method to convert the message buffer of a received message
+--                into the process specific structure.
+--
+--                For the message type there is a constant:
+--                IPC_MESGCODE_GEN_TLG_OD
+--
+--
+-- HISTORY:     wf 2008-04-13 created for SIBB
+--              wf 2011-02-20 replace SAP by OD overall
+--
+-- =========================================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendMesg_GEN_TLG_OD
+--
+-- DESCRIPTION: Sends a message to a process GEN_TLG_OD
+--
+-- HISTORY:     wf 2008-04-13 adjusted for SIBB
+-- =========================================================================
+PROCEDURE sendMesg_GEN_TLG_OD (
+   pi_MesgBuf            IN      typMesgBuf_GEN_TLG_OD
+  ,pi_Prio               IN      INTEGER DEFAULT IPC_DEFAULT_PRIO)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+
+  gloIpc.resetBuffer (vMesgBuf);
+
+  -- copy message buffer to leave it unchanged
+  -- NOTE:
+  -- make sure to keep the same oder as in type definition
+
+  -- begin for usage with ERP control - always keep this lines
+  gloIpc.packMesg (pi_MesgBuf.MsgId,            vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ControlId,        vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ContainerId,      vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FlagLastTlg,      vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgId,            vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgName,          vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Action,           vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ObjName,          vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ControlIdRef,     vMesgBuf);
+  -- end ERP_CONTROL usage
+
+--  gloIpc.packMesg (pi_MesgBuf.Dateval,          vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.PG_ID,            vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.EreignisId,       vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.ME_ID,            vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FA_Nr,            vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AG_ID,            vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.ERPWerk,          vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.ERPLagerort,      vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.ERPMaterialNr,    vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.ERPChargeNr,      vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.InspectionLotId,  vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.Gew,              vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.AuNr,             vMesgBuf);
+--  gloIpc.packMesg (pi_MesgBuf.UPosNr,           vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.F_StatusOld,        vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.F_StatusNew,        vMesgBuf);
+
+  gloIpc.sendMesg (gloPrj.VAMA_OD_GEN
+                  ,IPC_MESGCODE_GEN_TLG_OD
+                  ,vMesgBuf
+                  ,pi_Prio);
+
+END sendMesg_GEN_TLG_OD;--=================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_GEN_TLG_OD
+--
+-- DESCRIPTION:  Converts the message buffer (Prozess GEN_TLG_OD)
+--
+--               Extracts the elements of the message buffer and stores
+--               them in the appropriate structure.
+--
+-- HISTORY:      wf 2008-04-13 created
+--
+-- =========================================================================
+PROCEDURE konvMesgBuf_GEN_TLG_OD (
+  pi_MesgBuf            IN      gloIpc.typMesgBuf
+ ,po_MesgBuf            OUT     typMesgBuf_GEN_TLG_OD
+)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+
+  -- Message-Buffer kopieren, damit der uebergebene Buffer nicht
+  -- veraendert wird (s. gloIpc.unpackMesg)
+  vMesgBuf := pi_MesgBuf;
+
+  -- NOTE:
+  -- make sure to keep the same oder as in type definition
+
+  -- begin for usage with ERP control - always keep this lines
+  gloIpc.unpackMesg (po_MesgBuf.MsgId,           vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ControlId,       vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ContainerId,     vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FlagLastTlg,     vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgId,           vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgName,         vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Action,          vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ObjName,         vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ControlIdRef,    vMesgBuf);
+  -- end ERP_CONTROL usage
+
+--  gloIpc.unpackMesg (po_MesgBuf.DateVal,         vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.PG_ID,           vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.EreignisId,      vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.ME_ID,           vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FA_Nr,           vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AG_ID,           vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.ERPWerk,         vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.ERPLagerort,     vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.ERPMaterialNr,   vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.ERPChargeNr,     vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.InspectionLotId, vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.Gew,             vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.AuNr,            vMesgBuf);
+--  gloIpc.unpackMesg (po_MesgBuf.UPosNr,          vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.F_StatusOld,       vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.F_StatusNew,       vMesgBuf);
+
+END konvMesgBuf_GEN_TLG_OD; -- ============================================
+
+-- =========================================================================
+END gloIpcODPrj;
+/
+
+

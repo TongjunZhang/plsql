@@ -1,0 +1,1122 @@
+CREATE OR REPLACE PACKAGE BODY dlgGAMatQMPESprj AS
+-- ===========================================================================
+-- Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:      dlgGAMatQMPESprj
+--
+-- DESCRIPTION:
+--
+-- BESCHREIBUNG: Diese Package ist zustig
+--
+-- Remark:       Package responsible for generic actions of Quality
+--
+-- USAGE EXAMPLE:
+--
+-- HISTORY:     mpoh 7.8.2013 CREATED
+--
+-- last update $Author: jli $ $Date: 2013-12-02 13:29:36 +0800 (周一, 02 十二月 2013) $ $Revision: 1269 $
+--
+-- ===========================================================================
+--
+-- Lokale Konstanten
+-- ------------------
+PACKNAME            CONSTANT  gloLog.typLocation := 'dlgGAMatQMPESprj.';
+PC_REASONCODEGROUP_PREFIX  CONSTANT  VLQMACTIONCODESET.ACTIONCODESET%TYPE := 'DEVMGMT_REASONS.';
+--
+-- Lokale Typen
+-- -------------
+--
+-- Lokale Variablen
+-- -----------------
+--
+
+-- =========================================================================
+--
+-- PROCEDURE:     L_fireUnallowedMaterials
+--
+-- DESCRIPTION:   Fires a confirmation windows if there are materials that
+--                are not allowed for the current action.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013
+--
+-- pi_DlgContext  The Dialog context from generic action
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE L_fireUnallowedMaterials(
+  pi_ConfirmLocation  IN VARCHAR2,
+  pi_UnallowedMatCnt  IN INTEGER,
+  pi_QmAction         IN VARCHAR2,
+  pi_BezList          IN VARCHAR2
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'L_fireUnallowedMaterials';
+BEGIN
+
+  --
+  IF pi_UnallowedMatCnt > 0 THEN
+    --
+    IF NOT ( gloConfirmation2.isCheckConfirmed( pi_ConfirmLocation ) ) THEN
+
+      gloConfirmation2.setCheckObjName( 'QMCONFIRM_PC' );
+      gloConfirmation2.addCheckAttrValueStr
+                            (
+                                gloConfirmation2.MESSAGE_ATTRNAME,
+                                SUBSTR(
+                                gloLang.translate
+                                    (
+                                      gloMsg4PES.packQmMatNotAllowed(
+                                                      pi_QMACTION => pi_QmAction,
+                                                      pi_BEZ_LIST => pi_BezList ),
+                                      gloEnv.getLngCode
+                                    )
+                                       ,1,320)
+                            );
+
+      -- gloConfirmation2 raises an exception
+      gloConfirmation2.requestConfirmation( pi_ConfirmLocation );
+
+    END IF;
+
+  END IF;
+
+END L_fireUnallowedMaterials;
+
+-- =========================================================================
+--
+-- PROCEDURE:     L_checkQmGenericActions
+--
+-- DESCRIPTION:   Local procedure that loads all of the materials and defects
+--                needed for production control quality generic actions.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013
+--
+-- pi_DlgContext  The Dialog context from generic action
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE L_checkQmGenericActions(
+  pi_DlgContext   IN TypRDlgContext4Metals,
+  pi_CheckMethod  IN VARCHAR2,
+  pi_ActionId     IN VARCHAR2
+)
+IS
+  LOCATION         CONSTANT gloLog.typLocation := PACKNAME||'L_checkQmGenericActions';
+  --
+  vQuery           VARCHAR2(255);
+  vBezList         VARCHAR2(255) := '-------------------------';
+  vMatAllowed      VARCHAR2(1);
+  vMatCnt          INTEGER;
+  vUnallowedMatCnt INTEGER := 0;
+  --
+  vMatFehler_L     gloDefPES.typMatFehler_L;
+  vMatQm           typRMatQm;
+  vMatFehlerQm     typRMatFehlerQm;
+BEGIN
+
+  -- when the genericActionStep is PERFORM, then remove the list of defects and return!
+  gloLogPrj.dbg ('Value of genericActionStep='''||pi_DlgContext.genericActionStep || ''';', LOCATION);
+  vQuery   := 'BEGIN :vRet:='||pi_CheckMethod||'(:meId); END;';
+  gloLogPrj.dbg ('Dynamic query for checking if material is allowed: ' || vQuery, LOCATION);
+
+  --
+  IF pi_DlgContext.genericActionStep = dlgGenericAction4Metals.GENERICACTIONSTEP_PERFORM THEN
+
+    gloLogPrj.dbg ( '>> genericActionStep = ''PERFORM'', cleaning list of defects!', LOCATION);
+    kmpDDGtoMapCtx.tgMatFehlerQm.DELETE();
+
+  ELSE
+    -- check for materials in the list and add defects
+    vMatCnt := kmpDDGTOMapCtx.tgMat.COUNT;
+    IF (vMatCnt > 0) THEN
+
+      --
+      gloLogPrj.trace ( 'Material count: ' || vMatCnt || ';', LOCATION);
+      kmpDDGtoMapCtx.tgMatFehlerQm.DELETE();
+      kmpDDGtoMapCtx.tgMatQm.DELETE();
+
+      --
+      FOR i IN 1..vMatCnt LOOP
+
+        --
+        gloLogPrj.dbg ( 'Material ME_ID ' || vMatQm.ME_ID || ';', LOCATION );
+
+        --
+        dlgToolsPESprj.copyRMat2TypRMatQm( kmpDDGtoMapCtx.tgMat( i ), vMatQm );
+
+        --
+        EXECUTE IMMEDIATE
+          vQuery
+        USING
+          OUT vMatAllowed,
+          vMatQm.ME_ID;
+
+        --
+        -- show only the first 4 material Ids in the list!
+        IF vMatAllowed = glo.FLAG_NO THEN
+          IF vUnallowedMatCnt <= 2 THEN
+            vBezList := vBezList || '<br>' || vMatQm.BEZEICHNUNG;
+          ELSE
+            IF vUnallowedMatCnt = 3 THEN
+              vBezList := vBezList || '<br>...';
+            END IF;
+          END IF;
+
+          vUnallowedMatCnt := vUnallowedMatCnt + 1;
+          CONTINUE;
+        END IF;
+
+        --
+        vMatQm.ISSELECTED := glo.FLAG_YES;
+        vMatQm.ISALLOWED  := glo.FLAG_YES;
+        kmpDDGtoMapCtx.tgMatQm.EXTEND();
+        kmpDDGtoMapCtx.tgMatQm( kmpDDGtoMapCtx.tgMatQm.COUNT() ) := vMatQm;
+
+        --
+        vMatFehler_L.DELETE;
+        kmpMatFehlerPes.getActMatFehler (
+          pi_me_id         => vMatQm.ME_ID,
+          po_MatFehler_L   => vMatFehler_L);
+
+        --
+        FOR j IN 1..vMatFehler_L.COUNT LOOP
+
+          --
+          dlgToolsPESPrj.copyRMatFehler2TypRMatFehlerQm( vMatFehler_L( j ), vMatFehlerQm );
+
+          --
+          vMatFehlerQm.ISALLOWED  := glo.FLAG_YES;
+          vMatFehlerQm.ISSELECTED := vMatFehlerQm.ISALLOWED;
+
+          --
+          kmpDDGtoMapCtx.tgMatFehlerQm.EXTEND();
+          kmpDDGtoMapCtx.tgMatFehlerQm( kmpDDGtoMapCtx.tgMatFehlerQm.COUNT() ) := vMatFehlerQm;
+
+          --
+          gloLogPrj.dbg ( 'Defect ME_ID/LFD_NR:'  ||
+                         vMatFehler_L( j ).ME_ID  || '/' ||
+                         vMatFehler_L( j ).LFD_NR || ';', LOCATION);
+
+        END LOOP;
+
+      END LOOP;
+
+      --
+      gloLogPrj.trace ('Total material count: '||kmpDDGtoMapCtx.tgMatQm.COUNT() || ';', LOCATION);
+      gloLogPrj.trace ('Total defect count: '||kmpDDGtoMapCtx.tgMatFehlerQm.COUNT() || ';', LOCATION);
+
+    END IF;
+
+  END IF;
+
+  --
+  L_fireUnallowedMaterials ( LOCATION, vUnallowedMatCnt, pi_ActionId, vBezList );
+
+END L_checkQmGenericActions;
+
+-- =========================================================================
+--
+-- PROCEDURE:     checkPcQmScrap
+--
+-- DESCRIPTION:   Generic action handler type CheckAndReadBeforeMapping
+--                for action id PC.QMSCRAP
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- @param pi_DlgContext        dialog context -> see comment to TypRDlgContext4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE checkPcQmScrap (
+  pi_DlgContext IN TypRDlgContext4Metals
+)
+IS
+  LOCATION         CONSTANT gloLog.typLocation := PACKNAME||'checkPcQmScrap';
+BEGIN
+
+  gloLogPrj.traceIn  ( 'Called  :: ( QM Scraping ) - CheckAndReadBeforeMapping ', LOCATION);
+  L_checkQmGenericActions ( pi_DlgContext, PACKNAME || 'allowed4Scrap', 'MATSCRAPQM'  );
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Scraping ) - CheckAndReadBeforeMapping ', LOCATION);
+
+END checkPcQmScrap;
+
+-- =========================================================================
+--
+-- PROCEDURE:     handlePcQmScrap
+--
+-- DESCRIPTION:   Generic action handler type Perform
+--                for action id PC.QMSCRAP
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- pi_DlgContext      dialog context -> see comment to TypRDlgContext4Metals
+-- pio_DlgResult      dialog result  -> see comment to TypTDlgResult4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE handlePcQmScrap (
+  pi_DlgContext  IN     TypRDlgContext4Metals,
+  pio_DlgResult  IN OUT TypTDlgResult4Metals
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'handlePcQmScrap';
+  --
+  vMatQm       typRMatQm;
+  vMatPrjRec   gloDefPrj.typMatPrjRec;
+  vEk          gloDefPrj.typEreignisKontextPrj := kmpDDGtoMapCtx.vgEventContext;
+  vEAttr_L     gloDef.typEreignisAttr_L;
+  vSubSysId    INTEGER;
+BEGIN
+
+  --
+  gloLogPrj.traceIn ( 'Called :: ( QM Scraping ) - Perform ', LOCATION);
+
+  --
+  gloLogPrj.dbg ('Dialog attributes passed do DB >>', LOCATION);
+  gloLogPrj.dbg ('REASON: ''' || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1|| ''';', LOCATION);
+  gloLogPrj.dbg ('REMARK: ''' || kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG|| ''';', LOCATION);
+  gloLogPrj.dbg ('<< Dialog attributes passed do DB', LOCATION);
+
+  --
+  vSubSysId := entEreignis.getNewSubsystemId;
+
+  --
+  gloLogPrj.dbg ('Materials for scraping >> ', LOCATION);
+
+  --
+  FOR i IN 1..kmpDDGtoMapCtx.tgMatQm.COUNT LOOP
+
+    --
+    vMatQm := kmpDDGtoMapCtx.tgMatQm( i );
+
+    --
+    gloLogPrj.dbg (' -> ME_ID/ISALLOWED '||vMatQm.ME_ID||'/'||vMatQm.ISALLOWED||';', LOCATION);
+
+    --
+    IF vMatQm.ISALLOWED = glo.FLAG_YES THEN
+      --
+      entMat.sel( pio_MatPrjRec => vMatPrjRec,
+                  pi_ME_Id      => vMatQm.ME_ID );
+      --
+      gloLogPrj.dbg (' --> SCRAPING MATERIAL ME_ID '||vMatQm.ME_ID||';', LOCATION);
+
+      -- vEk
+      vEk := kmpDDGtoMapCtx.vgEventContext;
+      -- Do not set GrundPrj, because we must be independent of VLEreignisgrundPrj value list.
+      --vEk.GrundPrj    := kmpDDGtoMapCtx.tgMatEreignis(1).GRUNDPRJ;
+      vEk.Bemerkung   := kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG;
+      vEk.FreieInfo1  := PC_REASONCODEGROUP_PREFIX || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1;
+      vEK.Ausloeser   := 'MATSCRAPQM';
+      vEK.SubTyp      := entEreignisPESprj.GRUNDPRJ_MATSCHROTT;
+      vEK.SubSystemId := vSubSysId; /* the same for one TX */
+
+      --
+      vMatPrjRec.vMat.Bemerkung := vEk.Bemerkung;
+
+      --
+      kmpMatQmPes.scrap(
+                pio_MatPrjRec     => vMatPrjRec,
+                pi_ErpMaterialNr  => vMatQm.ErpMaterialNr,
+                pio_EK            => vEk,
+                pi_EAttr_L        => vEAttr_L);
+      --
+    END IF;
+
+  END LOOP;
+
+  --
+  gloLogPrj.dbg ('<< Materials for scraping ', LOCATION);
+
+  --
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Scraping ) - Perform ', LOCATION);
+
+END handlePcQmScrap;
+
+-- =========================================================================
+--
+-- PROCEDURE:     checkPcQmDispo
+--
+-- DESCRIPTION:   Generic action handler type CheckAndReadBeforeMapping
+--                for action id PC.QMDISPO
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- @param pi_DlgContext        dialog context -> see comment to TypRDlgContext4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE checkPcQmDispo (
+  pi_DlgContext IN TypRDlgContext4Metals
+)
+IS
+  LOCATION         CONSTANT gloLog.typLocation := PACKNAME||'checkPcQmDispo';
+BEGIN
+
+  gloLogPrj.traceIn  ( 'Called  :: ( QM Disposition ) - CheckAndReadBeforeMapping ', LOCATION);
+  L_checkQmGenericActions ( pi_DlgContext, PACKNAME || 'allowed4Dispo', 'MATDISPOQM' );
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Disposition ) - CheckAndReadBeforeMapping ', LOCATION);
+
+END checkPcQmDispo;
+
+-- =========================================================================
+--
+-- PROCEDURE:     checkPcQmDerogation
+--
+-- DESCRIPTION:   Generic action handler type CheckAndReadBeforeMapping
+--                for action id PC.QMDerogation
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       jli  2013-11-29 Created
+--
+-- @param pi_DlgContext        dialog context -> see comment to TypRDlgContext4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE checkPcQmDerogation (
+  pi_DlgContext IN TypRDlgContext4Metals
+)
+IS
+  LOCATION         CONSTANT gloLog.typLocation := PACKNAME||'checkPcQmDerogation';
+BEGIN
+
+  gloLogPrj.traceIn  ( 'Called  :: ( QM Disposition ) - CheckAndReadBeforeMapping ', LOCATION);
+  L_checkQmGenericActions ( pi_DlgContext, PACKNAME || 'allowed4Derogation', 'MATDEROGATION.NEW' );
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Disposition ) - CheckAndReadBeforeMapping ', LOCATION);
+
+END checkPcQmDerogation;
+
+-- =========================================================================
+--
+-- PROCEDURE:     handlePcQmDispo
+--
+-- DESCRIPTION:   Generic action handler type Perform
+--                for action id PC.QMDISPO
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- pi_DlgContext      dialog context -> see comment to TypRDlgContext4Metals
+-- pio_DlgResult      dialog result  -> see comment to TypTDlgResult4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE handlePcQmDispo (
+  pi_DlgContext  IN     TypRDlgContext4Metals,
+  pio_DlgResult  IN OUT TypTDlgResult4Metals
+)
+IS
+  LOCATION      CONSTANT gloLog.typLocation := PACKNAME||'handlePcQmDispo';
+  --
+  vCnt          INTEGER;
+  vSubSysId     INTEGER;
+  vDeallocate   BOOLEAN := FALSE;
+  --
+  vMatQm        typRMatQm;
+  vMatFehlerQm  typRMatFehlerQm;
+  vMatFehler_L  gloDefPES.typMatFehler_L;
+  vMatPrjRec    gloDefPrj.typMatPrjRec;
+  vEk           gloDefPrj.typEreignisKontextPrj;
+  vEAttr_L      gloDef.typEreignisAttr_L;
+
+BEGIN
+
+  --
+  gloLogPrj.traceIn ( 'Called :: ( QM Disposition ) - Perform ', LOCATION );
+
+  --
+  -- Sys_kz is mapped to DEALLOCATE!
+  IF kmpDDGtoMapCtx.tgMatNew(1).Sys_kz = glo.FLAG_YES THEN
+    vDeallocate := TRUE;
+  END IF;
+  vSubSysId := entEreignis.getNewSubsystemId;
+
+  --
+  gloLogPrj.dbg ('Dialog attributes passed do DB >>', LOCATION);
+  gloLogPrj.dbg ('REASON      > ''' || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1|| ''';', LOCATION);
+  gloLogPrj.dbg ('REMARK      > ''' || kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG|| ''';', LOCATION);
+  gloLogPrj.dbg ('DEALLOCATE  > ''' || kmpDDGtoMapCtx.tgMatNew(1).Sys_kz|| ''';', LOCATION);
+  gloLogPrj.dbg ('DISPOSITION > ''' || kmpDDGtoMapCtx.tgMatNew(1).BewertungTechnisch|| ''';', LOCATION);
+  gloLogPrj.dbg ('<< Dialog attributes passed do DB', LOCATION);
+
+  --
+  gloLogPrj.dbg ('Materials for disposition >> ', LOCATION);
+
+  --
+  FOR i IN 1..kmpDDGtoMapCtx.tgMatQm.COUNT() LOOP
+
+    --
+    vMatQm := kmpDDGtoMapCtx.tgMatQm( i );
+
+    --
+    gloLogPrj.dbg (' -> ME_ID/ISALLOWED '||vMatQm.ME_ID||'/'||vMatQm.ISALLOWED||';', LOCATION);
+
+    --
+    IF vMatQm.ISALLOWED = glo.FLAG_YES THEN
+      --
+      gloLogPrj.dbg ( ' --> DISPOSITION FOR MATERIAL ME_ID ' || vMatQm.ME_ID, LOCATION );
+      entMat.sel( pio_MatPrjRec => vMatPrjRec,
+                  pi_ME_Id      => vMatQm.ME_ID );
+      vMatFehler_L.DELETE();
+
+      --
+      FOR j IN 1..kmpDDGtoMapCtx.tgMatFehlerQm.COUNT() LOOP
+
+        --
+        vMatFehlerQm := kmpDDGtoMapCtx.tgMatFehlerQm( j );
+
+        --
+        IF vMatQm.ME_ID = vMatFehlerQm.ME_ID THEN
+          --
+          gloLogPrj.dbg (' --> DEFECT ME_ID/LFD_NR/ISALLOWED/ISSELECTED '
+                                ||vMatFehlerQm.ME_ID||'/'||vMatFehlerQm.LFD_NR||'/'
+                                ||vMatFehlerQm.ISALLOWED||'/'||vMatFehlerQm.ISSELECTED||';', LOCATION);
+          IF vMatFehlerQm.ISALLOWED = glo.FLAG_YES AND vMatFehlerQm.ISSELECTED = glo.FLAG_YES THEN
+            --
+            tabMatFehler.sel(
+                    vMatFehlerQm.ME_ID,
+                    vMatFehlerQm.LFD_NR,
+                    vMatFehler_L(vMatFehler_L.COUNT() + 1),
+                    FALSE, TRUE );
+            --
+          END IF;
+          --
+        END IF;
+
+      END LOOP;
+
+      --
+      vEk := kmpDDGtoMapCtx.vgEventContext;
+      -- Do not set GrundPrj, because we must be independent of VLEreignisgrundPrj value list.
+      --vEk.GrundPrj    := kmpDDGtoMapCtx.tgMatEreignis(1).GRUNDPRJ;
+      vEk.Bemerkung   := kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG;
+      vEk.FreieInfo1  := PC_REASONCODEGROUP_PREFIX || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1;
+      vEK.Ausloeser   := 'MATDISPOQM';
+      vEK.SubTyp      := entEreignisPESprj.GRUNDPRJ_GRADING;
+      vEK.SubSystemId := vSubSysId; /* the same for one TX */
+
+      --
+      vMatPrjRec.vMat.Bemerkung := vEk.Bemerkung;
+      vMatPrjRec.vMat.BewertungTechnisch := kmpDDGtoMapCtx.tgMatNew(1).BewertungTechnisch;
+
+      --
+      kmpMatQmPes.Downgrade (
+          vMatPrjRec,
+          vMatFehler_L,
+          vMatPrjRec.vMat.BewertungTechnisch,
+          vMatPrjRec.vMat.ErpMaterialNr,
+          vDeallocate,
+          vEk,
+          vEAttr_L
+      );
+      --
+    END IF;
+
+  END LOOP;
+
+  --
+  gloLogPrj.dbg ('<< Materials for disposition ', LOCATION);
+
+  --
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Disposition ) - Perform ', LOCATION );
+
+END handlePcQmDispo;
+
+-- =========================================================================
+--
+-- PROCEDURE:     handlePcQmDerogation
+--
+-- DESCRIPTION:   Generic action handler type Perform
+--                for action id PC.QMDerogation
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       jli 2013-11-29 Created
+--
+-- pi_DlgContext      dialog context -> see comment to TypRDlgContext4Metals
+-- pio_DlgResult      dialog result  -> see comment to TypTDlgResult4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE handlePcQmDerogation (
+  pi_DlgContext  IN     TypRDlgContext4Metals,
+  pio_DlgResult  IN OUT TypTDlgResult4Metals
+)
+IS
+  LOCATION      CONSTANT gloLog.typLocation := PACKNAME||'handlePcQmDerogation';
+  --
+  vCnt          INTEGER;
+  vSubSysId     INTEGER;
+  vDeallocate   BOOLEAN := FALSE;
+  --
+  vMatQm        typRMatQm;
+  vMatFehlerQm  typRMatFehlerQm;
+  vMatFehler_L  gloDefPES.typMatFehler_L;
+  vMatPrjRec    gloDefPrj.typMatPrjRec;
+  vEk           gloDefPrj.typEreignisKontextPrj;
+  vEAttr_L      gloDef.typEreignisAttr_L;
+
+BEGIN
+
+  --
+  gloLogPrj.traceIn ( 'Called :: ( QM Derogation ) - Perform ', LOCATION );
+
+  --
+  -- Sys_kz is mapped to DEALLOCATE!
+  IF kmpDDGtoMapCtx.tgMatNew(1).Sys_kz = glo.FLAG_YES THEN
+    vDeallocate := TRUE;
+  END IF;
+  vSubSysId := entEreignis.getNewSubsystemId;
+
+  --
+  gloLogPrj.dbg ('Dialog attributes passed do DB >>', LOCATION);
+  gloLogPrj.dbg ('REASON      > ''' || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1|| ''';', LOCATION);
+  gloLogPrj.dbg ('REMARK      > ''' || kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG|| ''';', LOCATION);
+  gloLogPrj.dbg ('DEALLOCATE  > ''' || kmpDDGtoMapCtx.tgMatNew(1).Sys_kz|| ''';', LOCATION);
+  gloLogPrj.dbg ('DEROGATION > ''' || kmpDDGtoMapCtx.tgMatNew(1).BewertungTechnisch|| ''';', LOCATION);
+  gloLogPrj.dbg ('<< Dialog attributes passed do DB', LOCATION);
+
+  --
+  gloLogPrj.dbg ('Materials for derogation >> ', LOCATION);
+
+  --
+  FOR i IN 1..kmpDDGtoMapCtx.tgMatQm.COUNT() LOOP
+
+    --
+    vMatQm := kmpDDGtoMapCtx.tgMatQm( i );
+
+    --
+    gloLogPrj.dbg (' -> ME_ID/ISALLOWED '||vMatQm.ME_ID||'/'||vMatQm.ISALLOWED||';', LOCATION);
+
+    --
+    IF vMatQm.ISALLOWED = glo.FLAG_YES THEN
+      --
+      gloLogPrj.dbg ( ' --> DEROGATION FOR MATERIAL ME_ID ' || vMatQm.ME_ID, LOCATION );
+      entMat.sel( pio_MatPrjRec => vMatPrjRec,
+                  pi_ME_Id      => vMatQm.ME_ID );
+      vMatFehler_L.DELETE();
+
+      --
+      FOR j IN 1..kmpDDGtoMapCtx.tgMatFehlerQm.COUNT() LOOP
+
+        --
+        vMatFehlerQm := kmpDDGtoMapCtx.tgMatFehlerQm( j );
+
+        --
+        IF vMatQm.ME_ID = vMatFehlerQm.ME_ID THEN
+          --
+          gloLogPrj.dbg (' --> DEFECT ME_ID/LFD_NR/ISALLOWED/ISSELECTED '
+                                ||vMatFehlerQm.ME_ID||'/'||vMatFehlerQm.LFD_NR||'/'
+                                ||vMatFehlerQm.ISALLOWED||'/'||vMatFehlerQm.ISSELECTED||';', LOCATION);
+          IF vMatFehlerQm.ISALLOWED = glo.FLAG_YES AND vMatFehlerQm.ISSELECTED = glo.FLAG_YES THEN
+            --
+            tabMatFehler.sel(
+                    vMatFehlerQm.ME_ID,
+                    vMatFehlerQm.LFD_NR,
+                    vMatFehler_L(vMatFehler_L.COUNT() + 1),
+                    FALSE, TRUE );
+            --
+          END IF;
+          --
+        END IF;
+
+      END LOOP;
+
+      --
+      vEk := kmpDDGtoMapCtx.vgEventContext;
+      -- Do not set GrundPrj, because we must be independent of VLEreignisgrundPrj value list.
+      --vEk.GrundPrj    := kmpDDGtoMapCtx.tgMatEreignis(1).GRUNDPRJ;
+      vEk.Bemerkung   := kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG;
+      vEk.FreieInfo1  := PC_REASONCODEGROUP_PREFIX || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1;
+      vEK.Ausloeser   := 'MATDEROGAION';
+      vEK.SubTyp      := entEreignisPESprj.GRUNDPRJ_DEROGATION;
+      vEK.SubSystemId := vSubSysId; /* the same for one TX */
+
+      --
+      vMatPrjRec.vMat.Bemerkung := vEk.Bemerkung;
+      vMatPrjRec.vMat.BewertungTechnisch := kmpDDGtoMapCtx.tgMatNew(1).BewertungTechnisch;
+
+      --
+      kmpMatQmPes.Downgrade (
+          vMatPrjRec,
+          vMatFehler_L,
+          vMatPrjRec.vMat.BewertungTechnisch,
+          vMatPrjRec.vMat.ErpMaterialNr,
+          vDeallocate,
+          vEk,
+          vEAttr_L
+      );
+      --
+    END IF;
+
+  END LOOP;
+
+  --
+  gloLogPrj.dbg ('<< Materials for derogation ', LOCATION);
+
+  --
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Derogation ) - Perform ', LOCATION );
+
+END handlePcQmDerogation;
+
+-- =========================================================================
+--
+-- PROCEDURE:     checkPcQmRegrade
+--
+-- DESCRIPTION:   Generic action handler type CheckAndReadBeforeMapping
+--                for action id QMGRADING
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- @param pi_DlgContext        dialog context -> see comment to TypRDlgContext4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE checkPcQmRegrade (
+  pi_DlgContext IN TypRDlgContext4Metals
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'checkPcQmRegrade';
+BEGIN
+
+  gloLogPrj.traceIn  ( 'Called  :: ( QM Regrading ) - CheckAndReadBeforeMapping ', LOCATION);
+  L_checkQmGenericActions ( pi_DlgContext, PACKNAME || 'allowed4Regrade', 'MATREGRADEQM'  );
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Regrading ) - CheckAndReadBeforeMapping ', LOCATION);
+
+END checkPcQmRegrade;
+
+-- =========================================================================
+--
+-- PROCEDURE:     handlePcQmRegrade
+--
+-- DESCRIPTION:   Generic action handler type Perform
+--                for action id QMGRADING
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- pi_DlgContext      dialog context -> see comment to TypRDlgContext4Metals
+-- pio_DlgResult      dialog result  -> see comment to TypTDlgResult4Metals
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE handlePcQmRegrade (
+  pi_DlgContext  IN     TypRDlgContext4Metals,
+  pio_DlgResult  IN OUT TypTDlgResult4Metals
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'handlePcQmRegrade';
+  --
+  vCnt          INTEGER;
+  vSubSysId     INTEGER;
+  vDeallocate   BOOLEAN := FALSE;
+  --
+  vMatQm        typRMatQm;
+  vMatFehlerQm  typRMatFehlerQm;
+  vMatFehler_L  gloDefPES.typMatFehler_L;
+  vMatPrjRec    gloDefPrj.typMatPrjRec;
+  vEk           gloDefPrj.typEreignisKontextPrj;
+  vEAttr_L      gloDef.typEreignisAttr_L;
+
+BEGIN
+
+  --
+  gloLogPrj.traceIn ( 'Called :: ( QM Regrade ) - Perform ', LOCATION );
+
+  --
+  -- Sys_kz is mapped to DEALLOCATE!
+  IF kmpDDGtoMapCtx.tgMatNew(1).Sys_kz = glo.FLAG_YES THEN
+    vDeallocate := TRUE;
+  END IF;
+  vSubSysId := entEreignis.getNewSubsystemId;
+
+  --
+  gloLogPrj.dbg ('Dialog attributes passed do DB >>', LOCATION);
+  gloLogPrj.dbg ('REASON        > ''' || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1|| ''';', LOCATION);
+  gloLogPrj.dbg ('REMARK        > ''' || kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG|| ''';', LOCATION);
+  gloLogPrj.dbg ('DEALLOCATE    > ''' || kmpDDGtoMapCtx.tgMatNew(1).Sys_kz|| ''';', LOCATION);
+  gloLogPrj.dbg ('ERPMaterialNr > ''' || kmpDDGtoMapCtx.tgMatNew(1).ErpMaterialNr|| ''';', LOCATION);
+  gloLogPrj.dbg ('QStandard     > ''' || kmpDDGtoMapCtx.tgMatNew(1).QStandard|| ''';', LOCATION);
+  gloLogPrj.dbg ('QGrade        > ''' || kmpDDGtoMapCtx.tgMatNew(1).QGrade|| ''';', LOCATION);
+  gloLogPrj.dbg ('<< Dialog attributes passed do DB', LOCATION);
+
+  --
+  gloLogPrj.dbg ('Materials for regrading >> ', LOCATION);
+
+  --
+  FOR i IN 1..kmpDDGtoMapCtx.tgMatQm.COUNT() LOOP
+
+    --
+    vMatQm := kmpDDGtoMapCtx.tgMatQm( i );
+
+    --
+    gloLogPrj.dbg (' -> ME_ID/ISALLOWED '||vMatQm.ME_ID||'/'||vMatQm.ISALLOWED||';', LOCATION);
+
+    --
+    IF vMatQm.ISALLOWED = glo.FLAG_YES THEN
+      --
+      gloLogPrj.dbg ( ' --> REGRADING FOR MATERIAL ME_ID ' || vMatQm.ME_ID, LOCATION );
+      entMat.sel( pio_MatPrjRec => vMatPrjRec,
+                  pi_ME_Id      => vMatQm.ME_ID );
+      vMatFehler_L.DELETE();
+
+      --
+      FOR j IN 1..kmpDDGtoMapCtx.tgMatFehlerQm.COUNT() LOOP
+
+        --
+        vMatFehlerQm := kmpDDGtoMapCtx.tgMatFehlerQm( j );
+
+        --
+        IF vMatQm.ME_ID = vMatFehlerQm.ME_ID THEN
+          --
+          gloLogPrj.dbg (' --> DEFECT ME_ID/LFD_NR/ISALLOWED/ISSELECTED '
+                                ||vMatFehlerQm.ME_ID||'/'||vMatFehlerQm.LFD_NR||'/'
+                                ||vMatFehlerQm.ISALLOWED||'/'||vMatFehlerQm.ISSELECTED||';', LOCATION);
+          IF vMatFehlerQm.ISALLOWED = glo.FLAG_YES AND vMatFehlerQm.ISSELECTED = glo.FLAG_YES THEN
+            --
+            tabMatFehler.sel(
+                    vMatFehlerQm.ME_ID,
+                    vMatFehlerQm.LFD_NR,
+                    vMatFehler_L(vMatFehler_L.COUNT() + 1),
+                    FALSE, TRUE );
+            --
+          END IF;
+          --
+        END IF;
+
+      END LOOP;
+
+      --
+      vEk := kmpDDGtoMapCtx.vgEventContext;
+      -- Do not set GrundPrj, because we must be independent of VLEreignisgrundPrj value list.
+      --vEk.GrundPrj    := kmpDDGtoMapCtx.tgMatEreignis(1).GRUNDPRJ;
+      vEk.Bemerkung   := kmpDDGtoMapCtx.tgMatEreignis(1).BEMERKUNG;
+      vEk.FreieInfo1  := PC_REASONCODEGROUP_PREFIX || kmpDDGtoMapCtx.tgMatEreignis(1).FREIEINFO1;
+      vEK.Ausloeser   := 'MATREGRADEQM';
+      vEK.SubTyp      := entEreignisPESprj.GRUNDPRJ_GRADING;
+      vEK.SubSystemId := vSubSysId; /* the same for one TX */
+
+      --
+      vMatPrjRec.vMat.Bemerkung := vEk.Bemerkung;
+      vMatPrjRec.vMat.ErpMaterialNr := kmpDDGtoMapCtx.tgMatNew(1).ErpMaterialNr;
+      vMatPrjRec.vMat.QStandard := kmpDDGtoMapCtx.tgMatNew(1).QStandard;
+      vMatPrjRec.vMat.QGrade := kmpDDGtoMapCtx.tgMatNew(1).QGrade;
+
+      --
+      kmpMatQmPes.Downgrade (
+          vMatPrjRec,
+          vMatFehler_L,
+          vMatPrjRec.vMat.BewertungTechnisch,
+          vMatPrjRec.vMat.ErpMaterialNr,
+          vDeallocate,
+          vEk,
+          vEAttr_L
+      );
+      --
+    END IF;
+
+  END LOOP;
+
+  --
+  gloLogPrj.dbg ('<< Materials for regrading ', LOCATION);
+
+  --
+  gloLogPrj.traceOut ( 'Leaving :: ( QM Regrade ) - Perform ', LOCATION );
+
+END handlePcQmRegrade;
+
+-- =========================================================================
+--
+-- PROCEDURE:     allowed4Scrap
+--
+-- DESCRIPTION:   checks if a material with ME_ID is allowed for scrapping
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- pi_MeId        ME_ID of the material to check
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+FUNCTION allowed4Scrap(
+  pi_MeId   IN MAT.ME_ID%TYPE
+)
+RETURN VARCHAR2
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'allowed4Scrap';
+  --
+  vCanScrap    BOOLEAN;
+  vMatGepl     BOOLEAN;
+  vMatPrjRec   gloDefPrj.typMatPrjRec;
+  vErpMatNr    MAT.ERPMaterialNr%TYPE;
+  vEk          gloDefPrj.typEreigniskontextPrj;
+  vLogMsg      VARCHAR2(255) := 'Check scrapping for mat >> ME_ID '||pi_MeId;
+  vrPgz        PGZ%ROWTYPE;
+BEGIN
+
+  entMat.sel(pi_MeId, vMatPrjRec);
+  kmpMatQmPESprj.preScrap( vMatPrjRec, vErpMatNr, vEk, FALSE, vCanScrap );
+  vMatGepl := kmpCheckPESprj.isMatgeplant4PG(pi_Mat           => vMatPrjRec.vMat
+                                            ,po_PG_ID         => vrPGZ.PG_ID
+                                            ,po_LFD_ZEILE     => vrPGZ.LFD_ZEILE
+                                            ,po_LFD_ZEILE_SUB => vrPGZ.LFD_ZEILE_SUB);
+
+  vCanScrap := vCanScrap AND NOT vMatGepl;
+
+  -- trace the enable/disable
+  IF vCanScrap THEN
+    vLogMsg := vLogMsg||' --> allowed';
+  ELSE
+    vLogMsg := vLogMsg||' --> NOT allowed';
+  END IF;
+  gloLogPrj.dbg( vLogMsg, LOCATION );
+
+  --
+  IF vCanScrap THEN
+    RETURN glo.FLAG_YES;
+  ELSE
+    RETURN glo.FLAG_NO;
+  END IF;
+
+END allowed4Scrap;
+
+-- =========================================================================
+--
+-- PROCEDURE:     allowed4Dispo
+--
+-- DESCRIPTION:   checks if a material with ME_ID is allowed for disposition
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- pi_MeId        ME_ID of the material to check
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+FUNCTION allowed4Dispo(
+  pi_MeId   IN MAT.ME_ID%TYPE
+)
+RETURN VARCHAR2
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'allowed4Dispo';
+  --
+  vCanDispo    BOOLEAN;
+  vMatPrjRec   gloDefPrj.typMatPrjRec;
+  vEk          gloDefPrj.typEreigniskontextPrj;
+  vLogMsg      VARCHAR2(255) := 'Check disposition for mat >> ME_ID '||pi_MeId;
+BEGIN
+
+  entMat.sel(pi_MeId, vMatPrjRec);
+  kmpMatQmPESprj.preDowngrade( vMatPrjRec, NULL, NULL, vEk, FALSE, vCanDispo );
+
+  -- trace the enable/disable
+  IF vCanDispo THEN
+    vLogMsg := vLogMsg||' --> allowed';
+  ELSE
+    vLogMsg := vLogMsg||' --> NOT allowed';
+  END IF;
+  gloLogPrj.dbg( vLogMsg, LOCATION );
+
+  --
+  IF vCanDispo THEN
+    RETURN glo.FLAG_YES;
+  ELSE
+    RETURN glo.FLAG_NO;
+  END IF;
+
+END allowed4Dispo;
+
+-- =========================================================================
+--
+-- PROCEDURE:     allowed4Derogation
+--
+-- DESCRIPTION:   checks if a material with ME_ID is allowed for disposition
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       jli 2013-11-29 Created
+--
+-- pi_MeId        ME_ID of the material to check
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+FUNCTION allowed4Derogation(
+  pi_MeId   IN MAT.ME_ID%TYPE
+)
+RETURN VARCHAR2
+IS
+  LOCATION        CONSTANT gloLog.typLocation := PACKNAME||'allowed4Derogation';
+  vCanDerogation  BOOLEAN;
+  vMatPrjRec      gloDefPrj.typMatPrjRec;
+  vEk             gloDefPrj.typEreigniskontextPrj;
+  vLogMsg         VARCHAR2(255) := 'Check derogation for mat >> ME_ID '||pi_MeId;
+BEGIN
+
+  entMat.sel(pi_MeId, vMatPrjRec);
+  kmpMatQmPESprj.preDerogation( vMatPrjRec, NULL, NULL, vEk, FALSE, vCanDerogation );
+
+  -- trace the enable/disable
+  IF vCanDerogation THEN
+    vLogMsg := vLogMsg||' --> allowed';
+  ELSE
+    vLogMsg := vLogMsg||' --> NOT allowed';
+  END IF;
+  gloLogPrj.dbg( vLogMsg, LOCATION );
+
+  --
+  IF vCanDerogation THEN
+    RETURN glo.FLAG_YES;
+  ELSE
+    RETURN glo.FLAG_NO;
+  END IF;
+
+END allowed4Derogation;
+
+-- =========================================================================
+--
+-- PROCEDURE:     allowed4Regrade
+--
+-- DESCRIPTION:   checks if a material with ME_ID is allowed for regrading
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       mpoh  6.8.2013 Created
+--
+-- pi_MeId        ME_ID of the material to check
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+FUNCTION allowed4Regrade(
+  pi_MeId   IN MAT.ME_ID%TYPE
+)
+RETURN VARCHAR2
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'allowed4Regrades';
+  --
+  vCanRegrade  BOOLEAN;
+  vMatGepl     BOOLEAN;
+  vMatPrjRec   gloDefPrj.typMatPrjRec;
+  vEk          gloDefPrj.typEreigniskontextPrj;
+  vLogMsg      VARCHAR2(255) := 'Check regrading for mat >> ME_ID '||pi_MeId;
+  vrPgz        PGZ%ROWTYPE;
+BEGIN
+
+  entMat.sel(pi_MeId, vMatPrjRec);
+  kmpMatQmPESprj.preDowngrade( vMatPrjRec, NULL, NULL, vEk, FALSE, vCanRegrade );
+  vMatGepl := kmpCheckPESprj.isMatgeplant4PG(pi_Mat           => vMatPrjRec.vMat
+                                            ,po_PG_ID         => vrPGZ.PG_ID
+                                            ,po_LFD_ZEILE     => vrPGZ.LFD_ZEILE
+                                            ,po_LFD_ZEILE_SUB => vrPGZ.LFD_ZEILE_SUB);
+
+  vCanRegrade := vCanRegrade AND NOT vMatGepl;
+
+  -- trace the enable/disable
+  IF vCanRegrade THEN
+    vLogMsg := vLogMsg||' --> allowed';
+  ELSE
+    vLogMsg := vLogMsg||' --> NOT allowed';
+  END IF;
+  gloLogPrj.dbg( vLogMsg, LOCATION );
+
+  --
+  IF vCanRegrade THEN
+    RETURN glo.FLAG_YES;
+  ELSE
+    RETURN glo.FLAG_NO;
+  END IF;
+
+END allowed4Regrade;
+
+-- ===========================================================================
+END dlgGAMatQMPESprj;
+
+
+/
+
+

@@ -1,0 +1,1422 @@
+CREATE OR REPLACE PACKAGE BODY tlgMESxLIMS
+AS
+-- ===========================================================================
+-- PACKAGE:     tlgMESxLIMS
+-- 
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+-- 
+-- HISTORY:     Generated on Thu Dec 05 10:23:44 CST 2013
+-- 
+-- ===========================================================================
+
+-- name of the current telegram
+gvCurrentTlgName VARCHAR2(75);
+-- ===========================================================================
+-- user type: TypeHeader
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramType := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramType', 20);
+  pio_rec.TelegramLength := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramLength', 6);
+  pio_rec.Sender := tc_csvbuf.readString(pio_buf, pi_path || 'Sender', 8);
+  pio_rec.Receiver := tc_csvbuf.readString(pio_buf, pi_path || 'Receiver', 8);
+  pio_rec.TelegramSeqNo := tc_csvbuf.readString(pio_buf, pi_path || 'TelegramSeqNo', 10);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.vTimeStamp := tc_csvbuf.readDate(pio_buf, pi_path || 'TimeStamp', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.AckReq := tc_csvbuf.readString(pio_buf, pi_path || 'AckReq', 3);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.TelegramType, pi_path || 'TelegramType', 20);
+  tc_csvbuf.write(vBuf, pi_rec.TelegramLength, pi_path || 'TelegramLength', 6);
+  tc_csvbuf.write(vBuf, pi_rec.Sender, pi_path || 'Sender', 8);
+  tc_csvbuf.write(vBuf, pi_rec.Receiver, pi_path || 'Receiver', 8);
+  tc_csvbuf.write(vBuf, pi_rec.TelegramSeqNo, pi_path || 'TelegramSeqNo', 10);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.vTimeStamp, pi_path || 'TimeStamp', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.AckReq, pi_path || 'AckReq', 3);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.TelegramType := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMTYPE');
+  pio_rec.TelegramLength := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMLENGTH');
+  pio_rec.Sender := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SENDER');
+  pio_rec.Receiver := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'RECEIVER');
+  pio_rec.TelegramSeqNo := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.vTimeStamp := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'TIMESTAMP');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.AckReq := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'ACKREQ');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeHeader,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMTYPE', pi_rec.TelegramType);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMLENGTH', pi_rec.TelegramLength);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SENDER', pi_rec.Sender);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'RECEIVER', pi_rec.Receiver);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'TELEGRAMSEQNO', pi_rec.TelegramSeqNo);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'TIMESTAMP', pi_rec.vTimeStamp);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'ACKREQ', pi_rec.AckReq);
+END;
+
+-- user type: TypeInsChar2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  pio_rec.OperationNumber := tc_csvbuf.readString(pio_buf, pi_path || 'OperationNumber', 20);
+  pio_rec.OperationText := tc_csvbuf.readString(pio_buf, pi_path || 'OperationText', 255);
+  pio_rec.Direction := tc_csvbuf.readString(pio_buf, pi_path || 'Direction', 16);
+  pio_rec.Angle := tc_csvbuf.readNumber(pio_buf, pi_path || 'Angle', 3);
+  pio_rec.CharacteristicNumber := tc_csvbuf.readString(pio_buf, pi_path || 'CharacteristicNumber', 8);
+  pio_rec.CharacteristicText := tc_csvbuf.readString(pio_buf, pi_path || 'CharacteristicText', 40);
+  pio_rec.CharacteristicType := tc_csvbuf.readString(pio_buf, pi_path || 'CharacteristicType', 3);
+  pio_rec.ToleranceUpper := tc_csvbuf.readNumber(pio_buf, pi_path || 'ToleranceUpper', 16);
+  pio_rec.ToleranceLower := tc_csvbuf.readNumber(pio_buf, pi_path || 'ToleranceLower', 16);
+  pio_rec.WorkCenterID := tc_csvbuf.readString(pio_buf, pi_path || 'WorkCenterID', 10);
+  pio_rec.InitialValue := tc_csvbuf.readString(pio_buf, pi_path || 'InitialValue', 20);
+  pio_rec.ResultValue := tc_csvbuf.readString(pio_buf, pi_path || 'ResultValue', 16);
+  pio_rec.ResultCode := tc_csvbuf.readString(pio_buf, pi_path || 'ResultCode', 4);
+  pio_rec.ResultCodeDesc := tc_csvbuf.readString(pio_buf, pi_path || 'ResultCodeDesc', 40);
+  pio_rec.unit := tc_csvbuf.readString(pio_buf, pi_path || 'unit', 20);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.OperationNumber, pi_path || 'OperationNumber', 20);
+  tc_csvbuf.write(vBuf, pi_rec.OperationText, pi_path || 'OperationText', 255);
+  tc_csvbuf.write(vBuf, pi_rec.Direction, pi_path || 'Direction', 16);
+  tc_csvbuf.write(vBuf, pi_rec.Angle, pi_path || 'Angle', 3);
+  tc_csvbuf.write(vBuf, pi_rec.CharacteristicNumber, pi_path || 'CharacteristicNumber', 8);
+  tc_csvbuf.write(vBuf, pi_rec.CharacteristicText, pi_path || 'CharacteristicText', 40);
+  tc_csvbuf.write(vBuf, pi_rec.CharacteristicType, pi_path || 'CharacteristicType', 3);
+  tc_csvbuf.write(vBuf, pi_rec.ToleranceUpper, pi_path || 'ToleranceUpper', 16);
+  tc_csvbuf.write(vBuf, pi_rec.ToleranceLower, pi_path || 'ToleranceLower', 16);
+  tc_csvbuf.write(vBuf, pi_rec.WorkCenterID, pi_path || 'WorkCenterID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.InitialValue, pi_path || 'InitialValue', 20);
+  tc_csvbuf.write(vBuf, pi_rec.ResultValue, pi_path || 'ResultValue', 16);
+  tc_csvbuf.write(vBuf, pi_rec.ResultCode, pi_path || 'ResultCode', 4);
+  tc_csvbuf.write(vBuf, pi_rec.ResultCodeDesc, pi_path || 'ResultCodeDesc', 40);
+  tc_csvbuf.write(vBuf, pi_rec.unit, pi_path || 'unit', 20);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  pio_rec.OperationNumber := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONNUMBER');
+  pio_rec.OperationText := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONTEXT');
+  pio_rec.Direction := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'DIRECTION');
+  pio_rec.Angle := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'ANGLE');
+  pio_rec.CharacteristicNumber := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICNUMBER');
+  pio_rec.CharacteristicText := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTEXT');
+  pio_rec.CharacteristicType := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTYPE');
+  pio_rec.ToleranceUpper := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCEUPPER');
+  pio_rec.ToleranceLower := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCELOWER');
+  pio_rec.WorkCenterID := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'WORKCENTERID');
+  pio_rec.InitialValue := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'INITIALVALUE');
+  pio_rec.ResultValue := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'RESULTVALUE');
+  pio_rec.ResultCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'RESULTCODE');
+  pio_rec.ResultCodeDesc := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'RESULTCODEDESC');
+  pio_rec.unit := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'UNIT');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONNUMBER', pi_rec.OperationNumber);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONTEXT', pi_rec.OperationText);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'DIRECTION', pi_rec.Direction);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'ANGLE', pi_rec.Angle);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICNUMBER', pi_rec.CharacteristicNumber);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTEXT', pi_rec.CharacteristicText);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTYPE', pi_rec.CharacteristicType);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCEUPPER', pi_rec.ToleranceUpper);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCELOWER', pi_rec.ToleranceLower);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'WORKCENTERID', pi_rec.WorkCenterID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'INITIALVALUE', pi_rec.InitialValue);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'RESULTVALUE', pi_rec.ResultValue);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'RESULTCODE', pi_rec.ResultCode);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'RESULTCODEDESC', pi_rec.ResultCodeDesc);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'UNIT', pi_rec.unit);
+END;
+
+-- user type: TypeInsChar2LIMS
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTypeInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  pio_rec.OperationNumber := tc_csvbuf.readString(pio_buf, pi_path || 'OperationNumber', 20);
+  pio_rec.OperationText := tc_csvbuf.readString(pio_buf, pi_path || 'OperationText', 255);
+  pio_rec.Direction := tc_csvbuf.readString(pio_buf, pi_path || 'Direction', 16);
+  pio_rec.Angle := tc_csvbuf.readNumber(pio_buf, pi_path || 'Angle', 3);
+  pio_rec.CharacteristicNumber := tc_csvbuf.readString(pio_buf, pi_path || 'CharacteristicNumber', 8);
+  pio_rec.CharacteristicText := tc_csvbuf.readString(pio_buf, pi_path || 'CharacteristicText', 40);
+  pio_rec.CharacteristicType := tc_csvbuf.readString(pio_buf, pi_path || 'CharacteristicType', 3);
+  pio_rec.ToleranceUpper := tc_csvbuf.readNumber(pio_buf, pi_path || 'ToleranceUpper', 16);
+  pio_rec.ToleranceLower := tc_csvbuf.readNumber(pio_buf, pi_path || 'ToleranceLower', 16);
+  pio_rec.WorkCenterID := tc_csvbuf.readString(pio_buf, pi_path || 'WorkCenterID', 10);
+  pio_rec.Accuracy := tc_csvbuf.readString(pio_buf, pi_path || 'Accuracy', 1);
+  pio_rec.Norm := tc_csvbuf.readString(pio_buf, pi_path || 'Norm', 50);
+  pio_rec.unit := tc_csvbuf.readString(pio_buf, pi_path || 'unit', 20);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTypeInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.OperationNumber, pi_path || 'OperationNumber', 20);
+  tc_csvbuf.write(vBuf, pi_rec.OperationText, pi_path || 'OperationText', 255);
+  tc_csvbuf.write(vBuf, pi_rec.Direction, pi_path || 'Direction', 16);
+  tc_csvbuf.write(vBuf, pi_rec.Angle, pi_path || 'Angle', 3);
+  tc_csvbuf.write(vBuf, pi_rec.CharacteristicNumber, pi_path || 'CharacteristicNumber', 8);
+  tc_csvbuf.write(vBuf, pi_rec.CharacteristicText, pi_path || 'CharacteristicText', 40);
+  tc_csvbuf.write(vBuf, pi_rec.CharacteristicType, pi_path || 'CharacteristicType', 3);
+  tc_csvbuf.write(vBuf, pi_rec.ToleranceUpper, pi_path || 'ToleranceUpper', 16);
+  tc_csvbuf.write(vBuf, pi_rec.ToleranceLower, pi_path || 'ToleranceLower', 16);
+  tc_csvbuf.write(vBuf, pi_rec.WorkCenterID, pi_path || 'WorkCenterID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.Accuracy, pi_path || 'Accuracy', 1);
+  tc_csvbuf.write(vBuf, pi_rec.Norm, pi_path || 'Norm', 50);
+  tc_csvbuf.write(vBuf, pi_rec.unit, pi_path || 'unit', 20);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pio_rec IN OUT TTypeInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  pio_rec.OperationNumber := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONNUMBER');
+  pio_rec.OperationText := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONTEXT');
+  pio_rec.Direction := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'DIRECTION');
+  pio_rec.Angle := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'ANGLE');
+  pio_rec.CharacteristicNumber := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICNUMBER');
+  pio_rec.CharacteristicText := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTEXT');
+  pio_rec.CharacteristicType := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTYPE');
+  pio_rec.ToleranceUpper := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCEUPPER');
+  pio_rec.ToleranceLower := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCELOWER');
+  pio_rec.WorkCenterID := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'WORKCENTERID');
+  pio_rec.Accuracy := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'ACCURACY');
+  pio_rec.Norm := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'NORM');
+  pio_rec.unit := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'UNIT');
+END;
+
+PROCEDURE serialize4GTO(
+  pi_rec IN TTypeInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONNUMBER', pi_rec.OperationNumber);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'OPERATIONTEXT', pi_rec.OperationText);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'DIRECTION', pi_rec.Direction);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'ANGLE', pi_rec.Angle);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICNUMBER', pi_rec.CharacteristicNumber);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTEXT', pi_rec.CharacteristicText);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'CHARACTERISTICTYPE', pi_rec.CharacteristicType);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCEUPPER', pi_rec.ToleranceUpper);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'TOLERANCELOWER', pi_rec.ToleranceLower);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'WORKCENTERID', pi_rec.WorkCenterID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'ACCURACY', pi_rec.Accuracy);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'NORM', pi_rec.Norm);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'UNIT', pi_rec.unit);
+END;
+
+-- telegram: SampleReceipt2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TSampleReceipt2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  pio_rec.State := tc_csvbuf.readString(pio_buf, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := tc_csvbuf.readDate(pio_buf, pi_path || 'Deq_Time', 19);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := tc_csvbuf.readString(pio_buf, pi_path || 'SampleId', 10);
+  pio_rec.Flag := tc_csvbuf.readString(pio_buf, pi_path || 'Flag', 20);
+  pio_rec.ReasonCode := tc_csvbuf.readString(pio_buf, pi_path || 'ReasonCode', 10);
+  pio_rec.ReasonText := tc_csvbuf.readString(pio_buf, pi_path || 'ReasonText', 40);
+  pio_rec.LabOperator := tc_csvbuf.readString(pio_buf, pi_path || 'LabOperator', 2);
+  pio_rec.Remark := tc_csvbuf.readString(pio_buf, pi_path || 'Remark', 10);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TSampleReceipt2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.State, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.Deq_Time, pi_path || 'Deq_Time', 19);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.SampleId, pi_path || 'SampleId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.Flag, pi_path || 'Flag', 20);
+  tc_csvbuf.write(vBuf, pi_rec.ReasonCode, pi_path || 'ReasonCode', 10);
+  tc_csvbuf.write(vBuf, pi_rec.ReasonText, pi_path || 'ReasonText', 40);
+  tc_csvbuf.write(vBuf, pi_rec.LabOperator, pi_path || 'LabOperator', 2);
+  tc_csvbuf.write(vBuf, pi_rec.Remark, pi_path || 'Remark', 10);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TSampleReceipt2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSSampleReceipt2MES';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  pio_rec.State := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'STATE');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME');
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID');
+  pio_rec.Flag := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'FLAG');
+  pio_rec.ReasonCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'REASONCODE');
+  pio_rec.ReasonText := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'REASONTEXT');
+  pio_rec.LabOperator := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LABOPERATOR');
+  pio_rec.Remark := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'REMARK');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TSampleReceipt2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSSampleReceipt2MES';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'STATE', pi_rec.State);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME', pi_rec.Deq_Time);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID', pi_rec.SampleId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'FLAG', pi_rec.Flag);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'REASONCODE', pi_rec.ReasonCode);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'REASONTEXT', pi_rec.ReasonText);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LABOPERATOR', pi_rec.LabOperator);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'REMARK', pi_rec.Remark);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: TestResults2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TTestResults2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  pio_rec.State := tc_csvbuf.readString(pio_buf, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := tc_csvbuf.readDate(pio_buf, pi_path || 'Deq_Time', 19);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := tc_csvbuf.readString(pio_buf, pi_path || 'SampleId', 40);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.EventTime := tc_csvbuf.readDate(pio_buf, pi_path || 'EventTime', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LabOperator := tc_csvbuf.readString(pio_buf, pi_path || 'LabOperator', 64);
+  pio_rec.CountInsChar := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountInsChar', 4);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TTestResults2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.State, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.Deq_Time, pi_path || 'Deq_Time', 19);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.SampleId, pi_path || 'SampleId', 40);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.EventTime, pi_path || 'EventTime', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.LabOperator, pi_path || 'LabOperator', 64);
+  tc_csvbuf.write(vBuf, pi_rec.CountInsChar, pi_path || 'CountInsChar', 4);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TTestResults2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSTestResults2MES';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  pio_rec.State := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'STATE');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME');
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.EventTime := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'EVENTTIME');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.LabOperator := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LABOPERATOR');
+  pio_rec.CountInsChar := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINSCHAR');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TTestResults2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSTestResults2MES';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'STATE', pi_rec.State);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME', pi_rec.Deq_Time);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID', pi_rec.SampleId);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'EVENTTIME', pi_rec.EventTime);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LABOPERATOR', pi_rec.LabOperator);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINSCHAR', pi_rec.CountInsChar);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: InsChar2MES
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  load(pio_buf, pio_rec.InsCharData, pi_path || 'InsCharData' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN TInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.InsCharData, pi_path || 'InsCharData' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSInsChar2MES';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  load4GTO(pio_rec.InsCharData, pi_path || 'INSCHARDATA' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TInsChar2MES,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSInsChar2MES';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  serialize4GTO(pi_rec.InsCharData, pi_path || 'INSCHARDATA' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: ReqResults2LIMS
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TReqResults2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  pio_rec.State := tc_csvbuf.readString(pio_buf, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := tc_csvbuf.readDate(pio_buf, pi_path || 'Deq_Time', 19);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := tc_csvbuf.readString(pio_buf, pi_path || 'SampleId', 40);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TReqResults2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.State, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.Deq_Time, pi_path || 'Deq_Time', 19);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.SampleId, pi_path || 'SampleId', 40);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TReqResults2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSReqResults2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  pio_rec.State := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'STATE');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME');
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TReqResults2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSReqResults2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'STATE', pi_rec.State);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME', pi_rec.Deq_Time);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID', pi_rec.SampleId);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: SampleTaken2LIMS
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TSampleTaken2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  pio_rec.State := tc_csvbuf.readString(pio_buf, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := tc_csvbuf.readDate(pio_buf, pi_path || 'Deq_Time', 19);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := tc_csvbuf.readString(pio_buf, pi_path || 'SampleId', 40);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.EventTime := tc_csvbuf.readDate(pio_buf, pi_path || 'EventTime', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.Inspector := tc_csvbuf.readString(pio_buf, pi_path || 'Inspector', 20);
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.LocalId := tc_csvbuf.readString(pio_buf, pi_path || 'LocalId', 40);
+  pio_rec.MatType := tc_csvbuf.readString(pio_buf, pi_path || 'MatType', 2);
+  pio_rec.SteelGrade := tc_csvbuf.readString(pio_buf, pi_path || 'SteelGrade', 10);
+  pio_rec.FirstSamplingFlag := tc_csvbuf.readString(pio_buf, pi_path || 'FirstSamplingFlag', 1);
+  pio_rec.vLength := tc_csvbuf.readNumber(pio_buf, pi_path || 'Length', 12);
+  pio_rec.Width := tc_csvbuf.readNumber(pio_buf, pi_path || 'Width', 12);
+  pio_rec.Thickness := tc_csvbuf.readNumber(pio_buf, pi_path || 'Thickness', 6);
+  pio_rec.SamplePosition := tc_csvbuf.readString(pio_buf, pi_path || 'SamplePosition', 1);
+  pio_rec.Comments := tc_csvbuf.readString(pio_buf, pi_path || 'Comments', 50);
+  pio_rec.CountInsChar := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountInsChar', 4);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TSampleTaken2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.State, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.Deq_Time, pi_path || 'Deq_Time', 19);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.SampleId, pi_path || 'SampleId', 40);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.EventTime, pi_path || 'EventTime', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.Inspector, pi_path || 'Inspector', 20);
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.LocalId, pi_path || 'LocalId', 40);
+  tc_csvbuf.write(vBuf, pi_rec.MatType, pi_path || 'MatType', 2);
+  tc_csvbuf.write(vBuf, pi_rec.SteelGrade, pi_path || 'SteelGrade', 10);
+  tc_csvbuf.write(vBuf, pi_rec.FirstSamplingFlag, pi_path || 'FirstSamplingFlag', 1);
+  tc_csvbuf.write(vBuf, pi_rec.vLength, pi_path || 'Length', 12);
+  tc_csvbuf.write(vBuf, pi_rec.Width, pi_path || 'Width', 12);
+  tc_csvbuf.write(vBuf, pi_rec.Thickness, pi_path || 'Thickness', 6);
+  tc_csvbuf.write(vBuf, pi_rec.SamplePosition, pi_path || 'SamplePosition', 1);
+  tc_csvbuf.write(vBuf, pi_rec.Comments, pi_path || 'Comments', 50);
+  tc_csvbuf.write(vBuf, pi_rec.CountInsChar, pi_path || 'CountInsChar', 4);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TSampleTaken2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSSampleTaken2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  pio_rec.State := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'STATE');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME');
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.EventTime := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'EVENTTIME');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.Inspector := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'INSPECTOR');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.LocalId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LOCALID');
+  pio_rec.MatType := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'MATTYPE');
+  pio_rec.SteelGrade := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'STEELGRADE');
+  pio_rec.FirstSamplingFlag := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'FIRSTSAMPLINGFLAG');
+  pio_rec.vLength := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'LENGTH');
+  pio_rec.Width := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'WIDTH');
+  pio_rec.Thickness := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'THICKNESS');
+  pio_rec.SamplePosition := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEPOSITION');
+  pio_rec.Comments := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'COMMENTS');
+  pio_rec.CountInsChar := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINSCHAR');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TSampleTaken2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSSampleTaken2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'STATE', pi_rec.State);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME', pi_rec.Deq_Time);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID', pi_rec.SampleId);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'EVENTTIME', pi_rec.EventTime);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'INSPECTOR', pi_rec.Inspector);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LOCALID', pi_rec.LocalId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'MATTYPE', pi_rec.MatType);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'STEELGRADE', pi_rec.SteelGrade);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'FIRSTSAMPLINGFLAG', pi_rec.FirstSamplingFlag);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'LENGTH', pi_rec.vLength);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'WIDTH', pi_rec.Width);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'THICKNESS', pi_rec.Thickness);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEPOSITION', pi_rec.SamplePosition);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'COMMENTS', pi_rec.Comments);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINSCHAR', pi_rec.CountInsChar);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: SampleMedium2LIMS
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TSampleMedium2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  pio_rec.State := tc_csvbuf.readString(pio_buf, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := tc_csvbuf.readDate(pio_buf, pi_path || 'Deq_Time', 19);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := tc_csvbuf.readString(pio_buf, pi_path || 'SampleId', 40);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.EventTime := tc_csvbuf.readDate(pio_buf, pi_path || 'EventTime', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.IncomingInsFlag := tc_csvbuf.readString(pio_buf, pi_path || 'IncomingInsFlag', 1);
+  pio_rec.Inspector := tc_csvbuf.readString(pio_buf, pi_path || 'Inspector', 20);
+  pio_rec.LineId := tc_csvbuf.readString(pio_buf, pi_path || 'LineId', 10);
+  pio_rec.MatId := tc_csvbuf.readString(pio_buf, pi_path || 'MatId', 40);
+  pio_rec.MatDesc := tc_csvbuf.readString(pio_buf, pi_path || 'MatDesc', 80);
+  pio_rec.PlaceCode := tc_csvbuf.readString(pio_buf, pi_path || 'PlaceCode', 2);
+  pio_rec.PlaceDesc := tc_csvbuf.readString(pio_buf, pi_path || 'PlaceDesc', 20);
+  pio_rec.Comments := tc_csvbuf.readString(pio_buf, pi_path || 'Comments', 50);
+  pio_rec.CountInsChar := tc_csvbuf.readNumber(pio_buf, pi_path || 'CountInsChar', 4);
+END;
+
+FUNCTION serialize(
+  pi_rec IN TSampleMedium2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.State, pi_path || 'State', 1);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.Deq_Time, pi_path || 'Deq_Time', 19);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.SampleId, pi_path || 'SampleId', 40);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  tc_csvbuf.write(vBuf, pi_rec.EventTime, pi_path || 'EventTime', 19);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.write(vBuf, pi_rec.IncomingInsFlag, pi_path || 'IncomingInsFlag', 1);
+  tc_csvbuf.write(vBuf, pi_rec.Inspector, pi_path || 'Inspector', 20);
+  tc_csvbuf.write(vBuf, pi_rec.LineId, pi_path || 'LineId', 10);
+  tc_csvbuf.write(vBuf, pi_rec.MatId, pi_path || 'MatId', 40);
+  tc_csvbuf.write(vBuf, pi_rec.MatDesc, pi_path || 'MatDesc', 80);
+  tc_csvbuf.write(vBuf, pi_rec.PlaceCode, pi_path || 'PlaceCode', 2);
+  tc_csvbuf.write(vBuf, pi_rec.PlaceDesc, pi_path || 'PlaceDesc', 20);
+  tc_csvbuf.write(vBuf, pi_rec.Comments, pi_path || 'Comments', 50);
+  tc_csvbuf.write(vBuf, pi_rec.CountInsChar, pi_path || 'CountInsChar', 4);
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TSampleMedium2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSSampleMedium2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  pio_rec.State := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'STATE');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.Deq_Time := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME');
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.SampleId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID');
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  pio_rec.EventTime := kmpDDGTOMapper.getGTOAttrDate(gvCurrentTlgName, pi_path || 'EVENTTIME');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  pio_rec.IncomingInsFlag := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'INCOMINGINSFLAG');
+  pio_rec.Inspector := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'INSPECTOR');
+  pio_rec.LineId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID');
+  pio_rec.MatId := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'MATID');
+  pio_rec.MatDesc := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'MATDESC');
+  pio_rec.PlaceCode := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PLACECODE');
+  pio_rec.PlaceDesc := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'PLACEDESC');
+  pio_rec.Comments := kmpDDGTOMapper.getGTOAttrString(gvCurrentTlgName, pi_path || 'COMMENTS');
+  pio_rec.CountInsChar := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINSCHAR');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TSampleMedium2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSSampleMedium2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'STATE', pi_rec.State);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'DEQ_TIME', pi_rec.Deq_Time);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'SAMPLEID', pi_rec.SampleId);
+  tc_csvbuf.setNullEncoding('');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setDtFmt('YYYY-MM-DD HH:MI:SS');
+  kmpDDGTOMapper.addGTOAttrDate(gvCurrentTlgName, pi_path || 'EVENTTIME', pi_rec.EventTime);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'INCOMINGINSFLAG', pi_rec.IncomingInsFlag);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'INSPECTOR', pi_rec.Inspector);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'LINEID', pi_rec.LineId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'MATID', pi_rec.MatId);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'MATDESC', pi_rec.MatDesc);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PLACECODE', pi_rec.PlaceCode);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'PLACEDESC', pi_rec.PlaceDesc);
+  kmpDDGTOMapper.addGTOAttrString(gvCurrentTlgName, pi_path || 'COMMENTS', pi_rec.Comments);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'COUNTINSCHAR', pi_rec.CountInsChar);
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: InsChar2LIMS
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT TInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := tc_csvbuf.readNumber(pio_buf, pi_path || 'MsgID', 10);
+  pio_rec.RelID := tc_csvbuf.readNumber(pio_buf, pi_path || 'RelID', 10);
+  load(pio_buf, pio_rec.InsCharData, pi_path || 'InsCharData' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN TInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  tc_csvbuf.write(vBuf, pi_rec.MsgID, pi_path || 'MsgID', 10);
+  tc_csvbuf.write(vBuf, pi_rec.RelID, pi_path || 'RelID', 10);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.InsCharData, pi_path || 'InsCharData' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT TInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSInsChar2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  pio_rec.MsgID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID');
+  pio_rec.RelID := kmpDDGTOMapper.getGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID');
+  load4GTO(pio_rec.InsCharData, pi_path || 'INSCHARDATA' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN TInsChar2LIMS,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSInsChar2LIMS';
+  tc_util.setForceEncRules(false);
+  tc_csvbuf.setNullEncoding(' ');
+  tc_csvbuf.setRightPadding;
+  tc_csvbuf.setFillChar(' ');
+  tc_csvbuf.setNumFmt('');
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'MSGID', pi_rec.MsgID);
+  kmpDDGTOMapper.addGTOAttrNumber(gvCurrentTlgName, pi_path || 'RELID', pi_rec.RelID);
+  serialize4GTO(pi_rec.InsCharData, pi_path || 'INSCHARDATA' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+-- telegram: HeaderTlg
+
+PROCEDURE load(
+  pio_buf IN OUT tc_csvbuf.TBuffer,
+  pio_rec IN OUT THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  tc_util.setForceEncRules(false);
+  load(pio_buf, pio_rec.Header, pi_path || 'Header' || '/');
+END;
+
+FUNCTION serialize(
+  pi_rec IN THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+RETURN tc_csvbuf.TBuffer
+IS
+  vBuf tc_csvbuf.TBuffer;
+BEGIN
+  tc_util.setForceEncRules(false);
+  DECLARE
+    vRecBuf tc_csvbuf.TBuffer;
+  BEGIN
+    vRecBuf := serialize(pi_rec.Header, pi_path || 'Header' || '/');
+    tc_csvbuf.append(vBuf, vRecBuf);
+  END;
+  RETURN vBuf;
+END;
+
+
+PROCEDURE load4GTO(
+  pi_TGTOAttr IN TYPTGTOATTR,
+  pio_rec IN OUT THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(pi_TGTOAttr);
+  gvCurrentTlgName:='MESxLIMSHeaderTlg';
+  tc_util.setForceEncRules(false);
+  load4GTO(pio_rec.Header, pi_path || 'HEADER' || '.');
+END;
+
+PROCEDURE serialize4GTO(
+  po_TGTOAttr OUT TYPTGTOATTR,
+  pi_rec IN THeaderTlg,
+  pi_path IN VARCHAR2 :=''
+)
+IS
+BEGIN
+  kmpDDGTOMapper.setGTOAttrTable(TYPTGTOATTR());
+  gvCurrentTlgName:='MESxLIMSHeaderTlg';
+  tc_util.setForceEncRules(false);
+  serialize4GTO(pi_rec.Header, pi_path || 'HEADER' || '.');
+  kmpDDGTOMapper.getGTOAttrTable(po_TGTOAttr);
+END;
+
+END;
+/
+show errors

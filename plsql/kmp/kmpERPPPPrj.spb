@@ -1,0 +1,1438 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-28 15:41:02 +0800 #$ $Revision: 1245 $
+kmpERPPPPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     kmpERPPPPrj
+--
+-- DESCRIPTION: Handling for ERP production order
+--
+-- HISTORY:     moer 2010-06-23 created
+--                              Functions/Procedures moved from kmpERPCheck
+--                              (old: kmpSAPCheck)
+--              moer 2010-06-28 add getCostCenterToPOType  (moved from kmpSAP)
+--              wf   2011-07-26 move to kmpSAPPPPRJ: getInputWeightFromPOComp
+--                              and processActivityValues
+--              bgi  2011-08-09 add new function for order confirmation
+--
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'kmpERPPPPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+
+-- =========================================================================
+--
+-- FUNCTION:    L_checkNoMat2FAU
+--
+-- DESCRIPTION:  check material allocated or produced exists to FAU
+--               also finished material must be regarded
+--               return TRUE if no Mat exists
+--
+-- HISTORY:     wf 2006-05-26 created
+--
+-- =========================================================================
+FUNCTION L_checkNoMatAndProd2FAU(
+  pi_FA_Nr IN FAU.FA_NR%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkNoMat2FAU';
+  vNoMat  BOOLEAN := FALSE;
+  vNoProd BOOLEAN := FALSE;
+  vAnz    INTEGER := 0;
+BEGIN
+  SELECT COUNT(*) INTO vAnz
+    FROM MAT
+   WHERE FA_Nr = pi_FA_Nr
+     AND ROWNUM   = 1;        -- one found is enough
+
+  IF vAnz = 0  THEN
+    vNoMat := TRUE;
+  ELSE
+    gloLogPrj.traceIn('FA_NR=' || pi_FA_Nr  ||
+                       ' material allocated', LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  SELECT COUNT(*) INTO vAnz
+    FROM MATEREIGNIS
+  WHERE FA_NR = pi_FA_Nr
+    AND METYP = gloDefPES.KETYP_BEARBEITUNG
+    AND ROWNUM   = 1;
+
+  IF vAnz = 0  THEN
+    vNoProd := TRUE;
+  ELSE
+    gloLogPrj.detail('FA_NR=' || pi_FA_Nr  ||
+                       ' material produced exists', LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  RETURN (TRUE);
+
+END L_checkNoMatAndProd2FAU; -- ============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    checkKStatusChange
+--
+-- DESCRIPTION: returns true if SAP KStatus change is allowed
+--
+--                  |REL |PLA |INP |SCH |CLS |OPN
+--              ----|----|----|----|----|----|----
+--              REL | F  | T  | T  | T  | T  | F
+--              ----|----|----|----|----|----|----
+--              PLA | T  | F  | T  | T  | T  | F
+--              ----|----|----|----|----|----|----
+--              INP | F  | 1) | F  | T  | T  | F
+--              ----|----|----|----|----|----|----
+--              SCH | F  | 1) | F  | F  | T  | F
+--              ----|----|----|----|----|----|----
+--              CLS | F  | F  | F  | F  | F  | F
+--              ----|----|----|----|----|----|----
+--              OPN | F  | F  | F  | F  | F  | F
+--              ----|----|----|----|----|----|----
+--
+--              1) true if no Mat is allocated or produced to FA_NR
+--
+-- HISTORY:     wf 2006-05-26 created
+--
+-- =========================================================================
+FUNCTION checkKStatusChange(
+  pi_FA_Nr          IN FAU.FA_NR%TYPE
+ ,pi_SAPKStatusNew  IN VARCHAR2 --FAU_PRJ.SAPKSTATUS%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'checkKStatusChange';
+  vChangeOk      BOOLEAN := TRUE;
+--  vFauPrj        FAU_PRJ%ROWTYPE;
+  vSAPKStatusOld VARCHAR2(4);  -- FAU.ERPKSTATUS%TYPE;
+  vFAU           FAU%ROWTYPE;
+
+BEGIN
+  tabFAU.sel(pi_FA_Nr, vFau);
+  -- vSAPKSTATUSOld := vFAU.ERPKSTATUS;
+  IF vSAPKStatusOld = pi_SAPKStatusNew THEN
+    RETURN FALSE;
+  END IF;
+
+  -- wf 2007-01-26  zh nothing send to SAP on internal rework
+  IF vFau.FA_TYP = entPOLDefPrj.FA_TYP_NACHARBEIT_PRODFAU THEN
+    vChangeOK := FALSE;
+
+
+  -- check valid new SAPKStatus
+  ELSIF pi_SAPKStatusNew NOT IN ( kmpERPDefPrj.PO_KSTATUS_CRE
+                                 ,kmpERPDefPrj.PO_KSTATUS_ACPT
+                                 ,kmpERPDefPrj.PO_KSTATUS_ALOC
+                                 ,kmpERPDefPrj.PO_KSTATUS_PLAN
+                                 ,kmpERPDefPrj.PO_KSTATUS_SEQ
+                                 ,kmpERPDefPrj.PO_KSTATUS_PROD
+                                 ,kmpERPDefPrj.PO_KSTATUS_TECO)
+  THEN
+    gloLogPrj.err('unknown new SAPKSTATUS' || pi_SAPKStatusNew, LOCATION);
+
+  ELSE
+    -- check status changes not allowed
+
+    -- to make shure its not null
+    vSAPKStatusOld :=  (NVL(vSAPKStatusOld, kmpERPDefPrj.PO_KSTATUS_CRE));
+
+ -- TO DO adjust to projects requirement
+
+ --   CASE (vSAPKStatusOld)
+ --
+ --     WHEN kmpERPDefPrj.PO_KSTATUS_REL THEN
+ --       IF  pi_SAPKStatusNew  IN (kmpERPDefPrj.PO_KSTATUS_REL
+ --                                ,kmpERPDefPrj.PO_KSTATUS_TECO)
+ --       THEN
+ --         vChangeOk := FALSE;
+ --       END IF;
+ --
+ --     WHEN kmpERPDefPrj.PO_KSTATUS_PLA THEN
+ --       IF  pi_SAPKStatusNew  IN (kmpERPDefPrj.PO_KSTATUS_PLA
+ --                                ,kmpERPDefPrj.PO_KSTATUS_REL
+ --                                ,kmpERPDefPrj.PO_KSTATUS_OPN)
+ --       THEN
+ --         vChangeOk := FALSE;
+ --       END IF;
+ --
+ --     WHEN kmpERPDefPrj.PO_KSTATUS_INP THEN
+ --       IF  pi_SAPKStatusNew  IN (kmpERPDefPrj.PO_KSTATUS_INP
+ --                                ,kmpERPDefPrj.PO_KSTATUS_REL
+ --                                ,kmpERPDefPrj.PO_KSTATUS_OPN)
+ --       THEN
+ --         vChangeOk := FALSE;
+ --       ELSIF pi_SAPKStatusNew = kmpERPDefPrj.PO_KSTATUS_PLA
+ --         AND NOT L_checkNoMatAndProd2FAU(pi_FA_NR)
+ --       THEN
+ --         vChangeOk := FALSE;
+ --       END IF;
+ --
+ --     WHEN kmpERPDefPrj.PO_KSTATUS_SCH THEN
+ --       IF  pi_SAPKStatusNew  IN (kmpERPDefPrj.PO_KSTATUS_SCH
+ --                                ,kmpERPDefPrj.PO_KSTATUS_INP
+ --                                ,kmpERPDefPrj.PO_KSTATUS_REL
+ --                                ,kmpERPDefPrj.PO_KSTATUS_OPN)
+ --       THEN
+ --         vChangeOk := FALSE;
+ --       ELSIF    pi_SAPKStatusNew = kmpERPDefPrj.PO_KSTATUS_PLA
+ --            AND NOT L_checkNoMatAndProd2FAU(pi_FA_NR)
+ --       THEN
+ --         vChangeOk := FALSE;
+ --       END IF;
+ --
+ --     WHEN kmpERPDefPrj.PO_KSTATUS_CLS THEN
+ --         vChangeOk := FALSE;
+ --
+ --     WHEN kmpERPDefPrj.PO_KSTATUS_OPN THEN
+ --         vChangeOk := FALSE;
+ --
+ --     ELSE
+ --       gloLogPrj.logERR('unknown FAU.SAPKSTATUS' || vFauPrj.SAPKStatus
+ --                        , LOCATION);
+ --   END CASE;
+ -- END IF; -- valid new SAPKSTATUS
+ -- --WEN 207-07-31 add, the status for SG are PLA, SCH, CLS
+ -- IF pi_SAPKStatusNew = kmpERPDefPrj.PO_KSTATUS_PLA THEN
+ --   IF NOT L_checkNoMatAndProd2FAU(pi_FA_NR) THEN
+ --      vChangeOk := FALSE;
+ --   END IF;
+  END IF;
+  gloLogPrj.detail('FA_NR='||pi_FA_NR || ' SAPKStatus '||
+                      vSAPKStatusOld    || ' to ' || pi_SAPKStatusNew ||
+                      ' change allowed='|| glo.to_Varchar(vChangeOk), LOCATION);
+  RETURN (vChangeOk);
+
+END checkKStatusChange; --==================================================
+
+-- =========================================================================
+--
+-- FUNCTION:     isRework
+--
+-- DESCRIPTION:  checks, if the given ERPAuftragsArt (ERP order type) is a
+--               kind of a rework order
+--
+-- PARAMETER:    pi_ERPAuftragsArt  ERP order type
+--
+-- EXCEPTIONS:   none
+--
+-- RETURNS:      TRUE = is rework order type, FALSE = is no rework order type
+--
+-- HISTORY:      cw  2009-03-12  created
+--               wf  2009-03-19  moved from kmpSAP
+--==========================================================================
+FUNCTION isRework(
+  pi_ERPAuftragsart  IN  VLAuftragsart.ERPAuftragsArt%TYPE
+)
+RETURN BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'isRework';
+BEGIN
+  IF pi_ERPAuftragsart IN (kmpERPDefPrj.SAPAUFART_REWORK
+                          )
+  THEN
+    RETURN (TRUE);  -- is rework order type
+  ELSE
+    RETURN (FALSE); -- is not rework order type
+  END IF;
+END isRework; --============================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    isFAGVP2FAG
+--
+-- DESCRIPTION: check FAGVP belonging to the current FAG.
+--
+-- HISTORY:     moer 2010-06-24 created
+--              wf   2013-07-31 SIBB SYSTEM added COM-ERPSIBB-203
+--
+-- @param pi_tFAGVP       kmpERPDefPrj.typTABFAGVP
+-- @param pi_tFAG         kmpERPDefPrj.typTABFAG
+-- @param pi_SIBBSystem   for multiple system use DEFAULT NULL
+-- @return                TRUE: if FAGVP belongs to FAG; FALSE: else
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION isFAGVP2FAG (
+  pi_FAGVP       IN  FAGVP%ROWTYPE
+ ,pi_FAG         IN  FAG%ROWTYPE
+ ,pi_SIBBSYSTEM  IN  ERP_CONTROL.SIBBSYSTEM%TYPE
+)
+ RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'isFAGVP2FAG';
+  vCheck    BOOLEAN;
+BEGIN
+  -- check FAGVPs belonging to the current FAG
+  vCheck := FALSE;
+  IF pi_FAGVP.FA_NR = pi_FAG.ERPFA_NR AND
+     -- <<< SIBB-CUSTOMIZE >>>
+     -- pi_FAGVP.AG_ID = pi_FAG.ERPVorgangsNr
+     pi_FAGVP.AG_ID = pi_FAG.AG_ID
+  THEN
+    vCheck := TRUE;
+  END IF;
+
+  RETURN vCheck;
+END;
+
+-- =========================================================================
+--
+-- FUNCTION:    isFAGVP2FAG
+--
+-- DESCRIPTION: check FAGVP belonging to the current FAG.
+--
+-- HISTORY:     moer 2010-06-24 created
+--
+--              !!! overloaded Function with old signature !!!
+--              !!! Only used for old Package kmpERPPPPOL  !!!
+--
+-- @param pi_tFAGVP  kmpERPDefPrj.typTABFAGVP
+-- @param pi_tFAG    kmpERPDefPrj.typTABFAG
+-- @return           TRUE: if FAGVP belongs to FAG; FALSE: else
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION isFAGVP2FAG (
+  pi_FAGVP    IN     FAGVP%ROWTYPE,
+  pi_FAG      IN     FAG%ROWTYPE)
+ RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'isFAGVP2FAG';
+  vCheck    BOOLEAN;
+BEGIN
+  -- check FAGVPs belonging to the current FAG
+  vCheck := FALSE;
+  IF pi_FAGVP.FA_NR = pi_FAG.ERPFA_NR AND
+     -- <<< SIBB-CUSTOMIZE >>>
+     -- pi_FAGVP.AG_ID = pi_FAG.ERPVorgangsNr
+     pi_FAGVP.AG_ID = pi_FAG.AG_ID
+  THEN
+    vCheck := TRUE;
+  END IF;
+
+  RETURN vCheck;
+END;
+
+-- =========================================================================
+--
+-- FUNCTION:    getCostCenterToPOType
+--
+-- DESCRIPTION: returns costcenter according to PO_Type
+--
+-- Please ajust to projects specifications
+--
+-- Example:
+--
+--     FAU.AuftragsArt | cost center         | decription
+--     ----------------|---------------------|------------------------------
+--     AUFTRAGSART_*   | COSTCENTER_SCRAP    | default, own plant production
+--     AUFTRAGSART_*CC | COSTCENTER_SCRAP_CC | all cross company production
+--
+-- EXCEPTION:   NONE
+--
+-- HISTORY:     wf 2006-06-22 created
+--              wf 2008-05-06 adjusted to SIBB
+-- =========================================================================
+FUNCTION getCostCenterToPOType(
+  pi_FA_NR        IN  FAU.FA_NR%TYPE
+ ,pi_AuftragsArt  IN  FAU.AuftragsArt%TYPE := NULL
+)
+RETURN  VARCHAR
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getCostCenterToPOType';
+  vCostCenter     VARCHAR(10) := kmpERPDefPrj.COSTCENTER_DEFAULT; -- default !
+  vFAU            FAU%ROWTYPE;
+  vAuftragsArt    VLAUFTRAGSART.AUFTRAGSART%TYPE := pi_AuftragsArt;
+  vERPAuftragsArt VLAUFTRAGSART.ERPAUFTRAGSART%TYPE;
+
+BEGIN
+
+-- example code
+
+--  IF pi_AuftragsArt = NULL THEN
+--    -- read FAU, due to returning default no exception necessary
+--    tabFAU.sel(pi_FA_Nr, vFAU, pi_RAISE => FALSE);
+--    vAuftragsArt := vFAU.AuftragsArt;
+--  END IF;
+
+--  vERPAuftragsArt := getERPAuftragsArt(pi_FA_Nr, vAuftragsArt);
+--
+--  IF vERPAuftragsArt IN (kmpERPDefPrj.SAPAUFART_STDPO
+--                        ,kmpERPDefPrj.SAPAUFART_REWORKCC
+--                        ,kmpERPDefPrj.SAPAUFART_NEWPOCC
+--                        ,kmpERPDefPrj.SAPAUFART_NONPLANPOCC)
+--  THEN
+--    vCostCenter:= kmpERPDefPrj.COSTCENTER_SCRAP_CC;
+--    gloLogPrj.traceOut('cost center scrap for subcontracting: '||
+--                        vCostCenter, LOCATION);
+--  ELSE
+--    vCostCenter := kmpERPDefPrj.COSTCENTER_SCRAP;
+--    gloLogPrj.traceOut('cost center scrap: '|| vCostCenter, LOCATION);
+--
+--  END IF;
+
+  RETURN (vCostCenter);
+
+END;
+
+-- =========================================================================
+--
+-- FUNCTION:    keepERPPONo
+--
+-- DESCRIPTION: RETURNS TRUE (=Default) if ERP given PO number should be
+--              used with FAU.FA_NR
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     wf 2009-07-11   created
+--              wf 2011-01-12   renamed from keepSAPPONo
+--              moer 2012-04-23 set Default = TRUE (old: FALSE)
+--              wf   2013-07-31 SIBB SYSTEM added COM-ERPSIBB-203
+-- =========================================================================
+FUNCTION keepERPPONo(
+  pi_ProcessingFlag IN  VARCHAR2
+ ,pi_SIBBSYSTEM     IN  ERP_CONTROL.SIBBSYSTEM%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'keepERPPONo';
+  vKeep  BOOLEAN := TRUE;
+
+BEGIN
+
+  -- <<< SIBB-CUSTOMIZE >>>
+  -- If project don't want to keep the ERP PO number for FA_NR
+  -- e.g. because SAP gives always more then 1 PO to a telegram
+  -- vKeep := FALSE;
+  --  gloLogPrj.traceOut(' vKeep <'|| glo.to_Varchar(vKeep)|| '>', LOCATION);
+  RETURN (vKeep);
+END keepERPPONo; -- ========================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    keepERPPONo
+--
+-- DESCRIPTION: RETURNS TRUE (=Default) if ERP given PO number should be
+--              used with FAU.FA_NR
+--
+--              !!! overloaded Function with old signature !!!
+--              !!! Only used for old Package kmpERPPPPOL  !!!
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     wf 2009-07-11   created
+--              wf 2011-01-12   renamed from keepSAPPONo
+--              moer 2012-04-23 set Default = TRUE (old: FALSE)
+-- =========================================================================
+FUNCTION keepERPPONo(
+ pi_ProcessingFlag   VARCHAR2
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'keepERPPONo';
+  vKeep  BOOLEAN := TRUE;
+
+BEGIN
+
+  -- <<< SIBB-CUSTOMIZE >>>
+  -- If project don't want to keep the ERP PO number for FA_NR
+  -- e.g. because SAP gives always more then 1 PO to a telegram
+  -- vKeep := FALSE;
+  --  gloLogPrj.traceOut(' vKeep <'|| glo.to_Varchar(vKeep)|| '>', LOCATION);
+  RETURN (vKeep);
+END keepERPPONo; -- ========================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    writePoEvent
+--
+-- DESCRIPTION:  writes a new PO event taking data from Event kontext
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2009-12-10  created
+--
+--==========================================================================
+PROCEDURE writePoEvent(
+  pi_AETyp IN     AUFTRAGSEREIGNIS.AETYP%TYPE
+ ,pio_EK   IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'writePoEvent';
+  vAE  AuftragsEreignis%ROWTYPE;
+
+
+BEGIN
+--  gloLogPrj.traceIn(' ', LOCATION);
+  -- get new event id
+  vAE.EreignisId  := entEreignis.getEreignisId (vAE.EreignisId);
+  vAE.Bereich     := pio_EK.BEREICH; -- NVL(pio_EK.BEREICH, gloDefPESPrj.xxx_BEREICH);
+  vAE.DTBeginn    := NVL(pio_EK.DTBeginn, SYSDATE);
+  vAE.DTEnde      := NVL(pio_EK.DTEnde, SYSDATE);
+  vAE.Dauer       := NVL(pio_EK.Dauer, 0);
+  vAE.AETyp       := NVL(pi_AETYP, entPOLDef.AETYP_AENDERUNG);
+  vAE.Anlage      := pio_EK.Anlage;
+  vAE.Subanlage   := pio_EK.Subanlage;
+  vAE.Fa_Nr       := pio_EK.FA_NR;
+  vAE.AG_ID       := pio_EK.AG_ID;
+  vAE.Pg_ID       := pio_EK.Pg_ID;
+  vAE.SubSystem   := pio_EK.SubSystem;
+  vAE.SubSystemID := pio_EK.SubSystemID;
+  vAE.Bemerkung   := pio_EK.Bemerkung;
+  vAE.Schicht     := pio_EK.Schicht;
+  vAE.Grundprj    := pio_EK.Grundprj;
+  vAE.Subtyp      := pio_EK.Subtyp;
+  vAE.Ausloeser   := pio_EK.Ausloeser;
+  vAE.Freieinfo1  := pio_EK.Freieinfo1;
+  vAE.Freieinfo2  := pio_EK.Freieinfo2;
+  vAE.Freieinfo3  := pio_EK.Freieinfo3;
+  vAE.Freieinfo4  := pio_EK.Freieinfo4;
+  vAE.Freieinfo5  := pio_EK.Freieinfo5;
+
+
+  -- insert production event (AE)
+  gloLogPrj.dbg('insert AE: '||entPOL.format(vAE), LOCATION);
+  tabAuftragsEreignis.ins (vAE, pi_Update => TRUE);
+
+  -- save  Event Id
+  pio_EK.Freieinfo5 := vAE.EreignisId;
+
+  --gloLogPrj.traceOut(' ', LOCATION);
+END writePoEvent; -- =======================================================
+
+-- =========================================================================
+--
+-- FUNCTION:     isPjReady2Confirm
+--
+-- DESCRIPTION:  checks PJ is ready to confirm
+--               to adapt project specific
+-- PARAMETER:
+-- @param pi_PJ  PRODUCTIONJOURNAL%ROWTYPE production journal record
+-- @return       TRUE: if ready for confirm; FALSE: else
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-04-28 created
+--
+--==========================================================================
+FUNCTION isPjReady2Confirm(
+  pi_PJ  IN PRODUCTIONJOURNAL%ROWTYPE
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isPjReady2Confirm';
+
+BEGIN
+  gloLogPrj.traceIn('PJID <'|| pi_PJ.PJID || '>', LOCATION);
+
+  -- <<-- <<< SIBB-CUSTOMIZE >>> - adapt project specifically>>
+
+  -- Default case: ready after weighing
+  IF NVL(pi_PJ.GEWOUTPUTMEASURED,-1) > 0 THEN
+    gloLogPrj.traceOut('GEWOUTPUTMEASURED > 0 -> ready', LOCATION);
+    RETURN TRUE;
+  END IF;
+
+  gloLogPrj.traceOut('Not Ready2Confirm ', LOCATION);
+  RETURN FALSE;
+
+END isPjReady2Confirm; --===================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isERPoperation
+--
+-- DESCRIPTION: Checks if the operation is a ERP operation
+--              reads order header and operation record
+--
+-- PARAMETER:
+-- @param     pi_FA_NR   IN  FAG.FA_NR%TYPE PO ID
+-- @param     pi_AG_ID   IN  FAG.AG_ID%TYPE PO step ID
+-- @param     po_FAU     OUT FAU%ROWTYPE    PO record
+-- @param     po_FAG     OUT FAG%ROWTYPE    PO step record
+-- @param     po_isFirst OUT BOOLEAN        true if step = first operation
+-- @param     po_isLast  OUT BOOLEAN        true if step = last operation
+--
+-- @return    BOOLEAN    if step is ERP operation TRUE; else FALE
+-- EXCEPTION:   none
+--
+-- HISTORY:     bg 2011-05-05 created
+--
+-- =========================================================================
+FUNCTION isERPoperation(
+   pi_FA_NR   IN  FAG.FA_NR%TYPE
+  ,pi_AG_ID   IN  FAG.AG_ID%TYPE
+  ,po_FAU     OUT FAU%ROWTYPE
+  ,po_FAG     OUT FAG%ROWTYPE
+  ,po_isFirst OUT BOOLEAN
+  ,po_isLast  OUT BOOLEAN
+)
+RETURN  BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME || 'isERPoperation';
+  vFAU        FAU%ROWTYPE     := NULL;
+  vFAG        FAG%ROWTYPE     := NULL;
+  vOperation  FAG.ERPVORGANGSNR%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR/AG_ID <'|| pi_FA_NR ||'/'
+                  || pi_AG_ID ||'>', LOCATION);
+
+  -- init
+  po_isFirst := FALSE;
+  po_isLast  := FALSE;
+
+  -- check production step
+  IF NOT tabFAG.exist(pi_FA_NR,pi_AG_ID) THEN
+    gloLogPrj.traceOut('AG not exist',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  tabFAG.sel(pi_FA_NR,pi_AG_ID,vFAG);
+  tabFAU.sel(pi_FA_NR,vFAU);
+
+  -- check ERP operation
+  IF vFAG.ERPFA_NR IS NULL
+  OR vFAG.ERPVORGANGSNR IS NULL THEN
+    gloLogPrj.traceOut('No ERP operation ERPFA_NR/ERPVORGANGSNR <'
+          || vFAG.ERPFA_NR || '/' || vFAG.ERPVORGANGSNR || '>'
+          ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP Order type
+  IF NOT kmpERPPP.isERPPOkind(vFAU.AuftragsArt) THEN
+    gloLogPrj.traceOut('No ERP order type <' ||  vFAU.AuftragsArt || '>'
+      ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- is first
+  SELECT MIN(ERPVORGANGSNR) INTO vOperation
+    FROM FAG
+    WHERE ERPFA_NR = vFAG.ERPFA_NR;
+  IF vOperation = vFAG.ERPVORGANGSNR THEN
+    po_isFirst  :=  TRUE;
+  END IF;
+
+  -- is last
+  SELECT MAX(ERPVORGANGSNR) INTO vOperation
+    FROM FAG
+    WHERE ERPFA_NR = vFAG.ERPFA_NR;
+  IF vOperation = vFAG.ERPVORGANGSNR THEN
+    po_isLast  :=  TRUE;
+  END IF;
+
+  po_FAU      :=  vFAU;
+  po_FAG      :=  vFAG;
+
+  gloLogPrj.traceOut('PO step is ERP Operation', LOCATION);
+  RETURN TRUE;
+
+END isERPoperation; -- =====================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isPOswitch
+--
+-- DESCRIPTION: PO switch actions has to be checked and identified by
+--              getting last connected PO to mat from MATHIST.
+--              For different POs existing in Mat.FA_NR and MatHist.FA_NrIst
+--              to max(MatHistId) a switch is detected.
+--              Both PO need to have a value in FAU.AuftragsArt that is
+--              related to a value?in column VLAuftragsArt.ERPAUFTRAGSART
+--
+--              NOTE: PO switch identification is a default identification
+--                    and need to be adjusted to project requirements
+--
+-- PARAMETER:
+-- @param       pi_MAT      IN MAT%ROWTYPE    material record
+-- @param       pi_FauNew   IN  FAU%ROWTYPE   new PO record
+-- @param       po_FauOld   OUT FAU%ROWTYPE   old PO record
+--
+-- @return      BOOLEAN if PO swiched TRUE; else FALSE
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     wf 2008-03-11 created
+--              bg 2011-06-10 move to kmpERPPPPrj
+--
+-- =========================================================================
+FUNCTION isPOswitch(
+  pi_MAT      IN  MAT%ROWTYPE
+ ,pi_FauNew   IN  FAU%ROWTYPE
+ ,po_FauOld   OUT FAU%ROWTYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'isPOswitch';
+  vIsPoSwitch        BOOLEAN         := FALSE;
+  vMatHist           MATHIST%ROWTYPE := NULL;
+  vFauOld            FAU%ROWTYPE     := NULL;
+  vERPAuftragsArtNew VLAUFTRAGSART.ERPAUFTRAGSART%TYPE := NULL;
+  vERPAuftragsArtOld VLAUFTRAGSART.ERPAUFTRAGSART%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('ME_ID <'   || pi_MAT.ME_ID    ||
+                    '> FA_NR <' || pi_FauNew.FA_NR || '>'  , LOCATION);
+
+  po_FauOld := NULL;
+  -- find  last material with  diffrent PO
+  BEGIN
+    SELECT *  INTO vMatHist
+      FROM MATHIST
+     WHERE MatHistId = (SELECT  MAX(MathistId)
+                        FROM  MatHist
+                        WHERE ME_ID = pi_MAT.ME_ID);
+
+    IF vMatHist.FA_NRIST IS NULL THEN
+      -- Mat is connected the first time
+      gloLogPrj.detail('first time connect' , LOCATION);
+      vIsPoSwitch := FALSE;
+
+    ELSIF  pi_MAT.FA_NR  = vMatHist.FA_NRIST  THEN
+      -- Mat is connected to same PO - no PO switch
+      gloLogPrj.detail('reconnect to same PO' , LOCATION);
+      po_FauOld := pi_FauNew;
+      vIsPoSwitch := FALSE;
+
+    ELSE
+      -- different POs
+      BEGIN
+      tabFau.sel(vMatHist.FA_NRIST, po_FauOld);
+
+      -- check for ERP order type
+      IF    kmpERPPP.isERPPOkind(pi_FauNew.AuftragsArt, vERPAuftragsArtNew)
+        AND kmpERPPP.isERPPOkind(po_FauOld.AuftragsArt, vERPAuftragsArtOld)
+      THEN
+        --  both POs  are  ERP related POs
+        gloLogPrj.detail('PO switch from FA_NR/AuftragsArt <'||
+                          po_FauOld.FA_NR ||'/' ||po_FauOld.AuftragsArt||
+                          '> to <'        ||
+                          pi_FauNew.FA_NR ||'/' ||pi_FauNew.AuftragsArt||
+                          '>', LOCATION);
+
+        vIsPoSwitch := TRUE;
+      ELSE
+
+        -- at least one PO is not an ERP order type
+        gloLogPrj.detail('PO switch not allowed from FA_NR/ERPAuftragsArt <'||
+                         po_FauOld.FA_NR ||'/' ||vERPAuftragsArtOld||
+                         '> to <'        ||
+                         pi_FauNew.FA_NR ||'/' ||vERPAuftragsArtNew||
+                         '>', LOCATION);
+
+        vIsPoSwitch := FALSE;
+
+      END IF; -- check order type
+
+      EXCEPTION
+        -- for any reason e.g. because of cleanup FAU refered to in MATHIST
+        -- does not exist  no PO Switch is decided
+        WHEN gloErr4GLO.RowNotExist THEN
+           vIsPoSwitch := FALSE;
+      END;
+
+    END IF;
+
+  EXCEPTION WHEN NO_DATA_FOUND THEN
+    -- no POswitch  totally new material
+    vIsPoSwitch := FALSE;
+  END ;
+
+  gloLogPrj.traceOut('vPoSwitch <'|| glo.to_Varchar(vIsPoSwitch)|| '>', LOCATION);
+  RETURN (vIsPoSwitch);
+
+END isPOswitch; -- ============================================================
+--
+-- ============================================================================
+--
+-- FUNCTION:    isERPPoSwitch
+--
+-- DESCRIPTION: Checks if the ERP PO was switched between MAT and MATHIST
+--
+--              NOTE: ERP PO switch identification is a default identification
+--                    and need to be adjusted to project requirements
+-- PARAMETER:
+-- @param       pi_MAT IN MAT%ROWTYPE    material record
+--
+-- @return      BOOLEAN if PO swiched TRUE; else FALSE
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     bg 2011-04-30 change to ERP
+--
+-- =========================================================================
+FUNCTION isERPPoSwitch(
+  pi_MAT      IN  MAT%ROWTYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'isERPPoSwitch';
+  vIsPoSwitch       BOOLEAN         := FALSE;
+  vMatHist          MATHIST%ROWTYPE := NULL;
+  vFAUnew           FAU%ROWTYPE     := NULL;
+  vFAUold           FAU%ROWTYPE     := NULL;
+  vFAGnew           FAG%ROWTYPE     := NULL;
+  vFAGold           FAG%ROWTYPE     := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('ME_ID <'|| pi_MAT.ME_ID ||'>', LOCATION);
+
+  -- find  last material with  diffrent PO
+  SELECT *  INTO vMatHist
+    FROM MATHIST
+    WHERE MatHistId IN
+      (SELECT  MAX(MathistId)
+        FROM  MatHist
+        WHERE ME_ID = pi_MAT.ME_ID);
+
+  IF vMatHist.FA_NR IS NULL THEN
+    gloLogPrj.traceOut('new time connect - no switch' , LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  IF pi_MAT.FA_NR  = vMatHist.FA_NR
+  AND   pi_MAT.AG_ID  = vMatHist.AG_ID THEN
+    gloLogPrj.traceOut('same PO step - no switch' , LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  IF NOT tabFAG.exist(pi_MAT.FA_NR,pi_MAT.AG_ID) THEN
+    gloLogPrj.traceOut('PO step not found <' ||pi_MAT.FA_NR || '/'  || pi_MAT.AG_ID
+        || '> - no switch' , LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  IF NOT tabFAG.exist(vMatHist.FA_NR,vMatHist.AG_ID) THEN
+    gloLogPrj.traceOut('PO step not found <' ||vMatHist.FA_NR || '/'  || vMatHist.AG_ID
+        || '> - no switch' , LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  tabFAU.sel(pi_MAT.FA_NR,vFAUnew);
+  tabFAU.sel(vMatHist.FA_NRIST,vFAUold);
+
+  IF NOT kmpERPPP.isERPPOkind(vFAUnew.AuftragsArt) THEN
+    gloLogPrj.traceOut('No ERP order type < ' || vFAUnew.AuftragsArt || '> - no switch'
+      , LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  IF NOT kmpERPPP.isERPPOkind(vFAUold.AuftragsArt) THEN
+    gloLogPrj.traceOut('No ERP order type < ' || vFAUold.AuftragsArt || '> - no switch'
+      , LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  tabFAG.sel(pi_MAT.FA_NR,pi_MAT.AG_ID,vFAGnew);
+  tabFAG.sel(vMatHist.FA_NR,vMatHist.AG_ID,vFAGold);
+
+  IF vFAUnew.ERPFA_NR = vFAUold.ERPFA_NR THEN
+    gloLogPrj.traceOut('Equal ERP order < ' || vFAUnew.ERPFA_NR || '> - no switch'
+      , LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('PoSwitch ok', LOCATION);
+  RETURN TRUE;
+
+  EXCEPTION WHEN NO_DATA_FOUND THEN
+    -- no POswitch  totally new material
+    gloLogPrj.traceOut('MATHIST not found - no switch', LOCATION);
+    vIsPoSwitch := FALSE;
+
+END isERPPoSwitch; -- ======================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isERPPOopen4Booking
+--
+-- DESCRIPTION: Checks if an ERP PO  condition allows to store
+--              the goods movements or time tickets to the ERP PO
+--
+--
+-- HISTORY:     bg 2011-05-05 created
+--
+-- @param  pi_ERPFA_NR  ERP PO number to check
+-- @return BOOLEAN      TRUE if ERP PO open for booking ; else FALSE
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION isERPPOopen4Booking(
+   pi_ERPFA_NR   IN  FAG.ERPFA_NR%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME || 'isERPPOopen4Booking';
+  vAllowed  BOOLEAN := TRUE;
+BEGIN
+  gloLogPrj.traceIn('ERPFA_NR <'|| pi_ERPFA_NR || '>', LOCATION);
+
+  -- <<-- <<< SIBB-CUSTOMIZE >>> - adapt project specifically>>
+-- ERP_POCHAIN is  deprecated wf 2012-01-19
+--  FOR vERP_POCHAIN IN
+--    (SELECT ERPSTATE
+--      FROM ERP_POCHAIN
+--      WHERE ERPFA_NR = pi_ERPFA_Nr
+--      AND SYS_KZ = gloDEF.SYS_KZ_AKTIV)
+--  LOOP
+--    IF vERP_POCHAIN.ERPSTATE = KMPERPDEFPRJ.PO_KSTATUS_TECO THEN
+--      gloLogPrj.traceOut('Order closed', LOCATION);
+--      RETURN FALSE;
+--    END IF;
+--  END LOOP;
+  gloLogPrj.traceOut('vAllowed <'||glo.to_VARCHAR(vAllowed)||'>', LOCATION);
+  RETURN (vAllowed);
+
+END isERPPOopen4Booking; -- ================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isTT2Confirm
+--
+-- DESCRIPTION: checks PJ relevance for production step
+--              to adapt project specific
+--
+-- PARAMETER:
+-- @param       pi_FA_NR IN FAG.FA_NR%TYP production order number
+-- @param       pi_AG_ID IN FAG.AG_ID%TYP production step id
+-- @return      TRUE: if ready for confirm; FALSE: else
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-28 created
+--
+--==========================================================================
+FUNCTION isTT2Confirm(
+   pi_FA_NR  IN FAG.FA_NR%TYPE
+  ,pi_AG_ID  IN FAG.AG_ID%TYPE
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isTT2Confirm';
+  vFAU      FAU%ROWTYPE;
+  vFAG      FAG%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR/AG_ID <'|| pi_FA_NR || '/' || pi_AG_ID || '>'
+                  , LOCATION);
+
+  -- <<-- <<< SIBB-CUSTOMIZE >>>- adapt project specifically>>
+
+  -- confirm all steps with ERPFA_NR and ERPVORGANGSNR
+  IF NOT tabFAG.exist(pi_FA_NR,pi_AG_ID) THEN
+    gloLogPrj.traceOut('PO step not exist', LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  tabFAU.sel(pi_FA_NR,vFAU);
+  tabFAG.sel(pi_FA_NR,pi_AG_ID,vFAG);
+
+  -- check ERP operation
+  IF vFAG.ERPFA_NR IS NULL
+  OR vFAG.ERPVORGANGSNR IS NULL THEN
+    gloLogPrj.traceOut('No ERP operation ERPFA_NR/ERPVORGANGSNR <'
+          || vFAG.ERPFA_NR || '/' || vFAG.ERPVORGANGSNR || '>'
+          ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP Order type
+  IF NOT kmpERPPP.isERPPOkind(vFAU.AuftragsArt) THEN
+    gloLogPrj.traceOut('No ERP order type <' ||  vFAU.AuftragsArt || '>'
+      ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- to customize project specificly
+  -- check special control key
+
+  gloLogPrj.traceOut('TT is to Confirm ', LOCATION);
+
+  RETURN TRUE;
+
+END isTT2Confirm; --========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookTT
+--
+-- DESCRIPTION: book time ticket
+--
+-- PARAMETER:
+-- @param       pi_PJ       IN  PRODUCTIONJOURNAL%ROWTYPE       productionjournal record
+-- @param       pi_ERPFA_NR IN  FAU.ERPFA_NR%TYPE               booking to ERP order
+-- @param       pi_ContId   IN  ERP_CONTROL.CONTAINERID%TYPE    control container ID
+-- @param       pi_EK       IN  gloDefPrj.typEreigniskontextPrj event context
+-- @param       po_EC       OUT ERP_CONTROL%ROWTYPE             new ERP control
+
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-06-10 created
+--
+--==========================================================================
+PROCEDURE bookTT(
+  pi_PJ       IN  PRODUCTIONJOURNAL%ROWTYPE
+ ,pi_ERPFA_NR IN  FAU.ERPFA_NR%TYPE
+ ,pi_ContId   IN  ERP_CONTROL.CONTAINERID%TYPE
+ ,pi_EK       IN  gloDefPrj.typEreigniskontextPrj
+ ,po_EC       OUT ERP_CONTROL%ROWTYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookTT';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj := pi_EK;
+  vResult   BOOLEAN;
+
+BEGIN
+
+  gloLogPrj.traceIn('PJID <'|| pi_PJ.PJID || '>'
+                  , LOCATION);
+
+  entERP_Control.init(
+     pio_ERP_CONTROL  =>  vEC
+    ,pi_EK            =>  vEK
+    ,pi_ContId        =>  pi_Contid
+    ,pi_newRecord     =>  TRUE
+  );
+  vEC.FA_NR       := pi_PJ.FA_NR;
+  vEC.ERPFA_NR    := pi_ERPFA_NR;
+  vEC.SEARCHINFO  := entERP_Control.SEARCHINFO_TIME_TICKET;
+  tabERP_CONTROL.ins(vEC,TRUE);
+
+  -- update PJ
+  UPDATE PRODUCTIONJOURNAL
+    SET CONTROLID = vEC.CONTROLID
+    --WHERE FA_NR = pi_PJ.FA_NR
+    --AND AG_ID = pi_PJ.AG_ID;
+    WHERE PJID = pi_PJ.PJID;
+
+  -- send to ERP
+  kmpERPUtilsPrj.send2ERP(
+     pi_ProcName  =>  'sendForPOConfirm'
+    ,pi_EC        =>  vEC
+    ,po_Result    =>  vResult
+  );
+
+  po_EC := vEC;
+  gloLogPrj.traceOut('Last CONTROLID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookTT; -- =============================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   cancelTT
+--
+-- DESCRIPTION: do the time ticket cancellation
+--
+-- PARAMETER:
+-- @param       pi_ECCancel IN  ERP_CONTROL%ROWTYPE             ERP control to cancel
+-- @param       pi_ContId   IN  ERP_CONTROL.CONTAINERID%TYPE    control container ID
+-- @param       pi_EK       IN  gloDefPrj.typEreigniskontextPrj event context
+-- @param       po_EC       OUT ERP_CONTROL%ROWTYPE             new ERP control
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-05-03 created
+--
+--==========================================================================
+PROCEDURE cancelTT(
+  pi_ECCancel IN  ERP_CONTROL%ROWTYPE
+ ,pi_ContId   IN  ERP_CONTROL.CONTAINERID%TYPE
+ ,pi_EK       IN  gloDefPrj.typEreigniskontextPrj
+ ,po_EC       OUT ERP_CONTROL%ROWTYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'cancelTT';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj := pi_EK;
+  vECCancel ERP_CONTROL%ROWTYPE := pi_ECCancel;
+  vResult   BOOLEAN;
+
+BEGIN
+
+  gloLogPrj.traceIn('last CONTROLID <'|| pi_ECCancel.CONTROLID || '>'
+                  , LOCATION);
+
+  -- create cancel time ticket record
+  entERP_Control.init(
+     pio_ERP_CONTROL  =>  vEC
+    ,pi_EK            =>  vEK
+    ,pi_ContId        =>  pi_Contid
+    ,pi_newRecord     =>  TRUE
+  );
+  vEC.ERPFA_NR          := vECCancel.ERPFA_NR;
+  vEC.FA_NR             := vECCancel.FA_NR;
+  vEC.ME_ID             := vECCancel.ME_ID;
+  vEC.CONTROLIDREVERSE  := vECCancel.CONTROLID;
+  vEC.ERPCONFNO         := vECCancel.ERPCONFNO;
+  vEC.DOCNUMBER         := vECCancel.DOCNUMBER;
+  tabERP_CONTROL.ins(vEC,TRUE);
+
+  vECCancel.CONTROLIDREVERSE  := vEC.CONTROLID;
+  tabERP_CONTROL.upd(vECCancel,TRUE);
+
+  -- send cancellation
+  kmpERPUtilsPrj.send2ERP(
+     pi_ProcName  =>  'sendForPOConfCancel'
+    ,pi_EC        =>  vEC
+    ,po_Result    =>  vResult
+  );
+
+  -- update PJ
+  UPDATE PRODUCTIONJOURNAL
+    SET CONTROLID = vEC.CONTROLID
+    WHERE CONTROLID = vECCancel.CONTROLID;
+
+  po_EC := vEC;
+  gloLogPrj.traceOut('Last CONTROLID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END cancelTT; -- ===========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    getSalesOrderVersion
+--
+-- DESCRIPTION: gets the lastest TAUP TAPVersion
+--
+-- PARAMETER:
+-- @param       pi_AU_NR   IN  TAUP.AU_NR%TYPE    sales order
+-- @param       pi_UPOS_NR IN  TAUP.UPOS_NR%TYPE  sales order item
+--
+-- @return      TAUP.TAPVersion%TYPE sales order version
+--
+-- HISTORY:     BG 2011-04-18 created
+--
+-- =========================================================================
+FUNCTION getSalesOrderVersion(
+   pi_AU_NR   IN  TAUP.AU_NR%TYPE
+  ,pi_UPOS_NR IN  TAUP.UPOS_NR%TYPE
+)
+RETURN TAUP.TAPVersion%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getSalesOrderVersion';
+  vVersion  TAUP.TAPVersion%TYPE := -1;
+  vTAP      TAP%ROWTYPE;
+  vTAUP     TAUP%ROWTYPE;
+  vCount    NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('AU_NR <' || pi_AU_NR || '>', LOCATION);
+
+  IF pi_AU_NR IS NULL THEN
+    gloLogPrj.err('Sales order not valid!', LOCATION);
+    RETURN (vVersion);
+  END IF;
+
+  SELECT NVL(MAX(TAPVersion),-1) INTO vVersion
+    FROM TAUP
+    WHERE TAUP.AU_NR   = pi_AU_NR
+      AND TAUP.UPOS_NR = pi_UPOS_NR
+      AND SYS_KZ       = gloDef.SYS_KZ_AKTIV;
+
+  -- insert  in just of case
+  IF vVersion < 0 THEN
+    SELECT NVL(MAX(TAPVersion),-1) INTO vVersion
+      FROM TAUP
+      WHERE TAUP.AU_NR   = pi_AU_NR
+        AND TAUP.UPOS_NR = pi_UPOS_NR;
+
+    IF vVersion < 0 THEN
+      FOR viTAP IN (SELECT * FROM TAP WHERE AU_NR = pi_AU_NR)
+      LOOP
+        vTAP := viTAP;
+      END LOOP;
+      IF vTAP.AU_NR IS NOT NULL THEN
+        tabTAP.sel(vTAP.AU_NR, vTAP.TAPVersion, vTAP);
+        vTAP.SYS_KZ := gloDef.SYS_KZ_AKTIV;
+        tabTAP.upd(vTAP);
+      ELSE
+        tabTAP.init(vTAP);
+        vTAP.AU_NR      := pi_AU_NR;
+        vTAP.TAPVersion := 1;
+        vTAP.SYS_KZ     := gloDef.SYS_KZ_AKTIV;
+        tabTAP.ins(vTAP);
+      END IF;
+      vVersion :=  vTAP.TAPVersion;
+      tabTAUP.init(vTAUP);
+      vTAUP.AU_NR      := pi_AU_NR;
+      vTAUP.TAPVersion := vVersion;
+      vTAUP.UPOS_NR    := pi_UPOS_NR;
+      vTAUP.SYS_KZ     := gloDef.SYS_KZ_AKTIV;
+      tabTAUP.ins(vTAUP);
+    ELSE
+      tabTAP.sel(pi_AU_NR, vVersion, vTAP);
+      vTAP.SYS_KZ := gloDef.SYS_KZ_AKTIV;
+      tabTAP.upd(vTAP);
+      tabTAUP.sel(pi_AU_NR,vVersion,pi_UPOS_NR,vTAUP);
+      vTAUP.SYS_KZ := gloDef.SYS_KZ_AKTIV;
+      tabTAUP.upd(vTAUP);
+    END IF;
+
+  END IF;
+
+  gloLogPrj.traceOut('Sales Order Version <' || vVersion || '>', LOCATION);
+
+  RETURN (vVersion);
+
+END getSalesOrderVersion; -- ===============================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:   logtFag
+--
+-- DESCRIPTION: write logging for entries of FAG array.
+--
+--
+-- HISTORY:     wf 2012-01-21 created
+--
+-- @param pi_tFAG  Array of FAG row entries
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE logtFag (
+  pi_tFAG         IN      tabFAG.typTabRow
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'logtFag';
+BEGIN
+  -- gloLogPrj.traceIn(' ', LOCATION);
+
+  gloLogPrj.traceIn(gloTxt.repeat('=',38),LOCATION);
+  FOR vi IN  1..pi_tFAG.COUNT
+  LOOP
+    gloLogPrj.trace('pi_tFAG('||vi||').FA_NR <'||pi_tFAG(vi).FA_NR ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAG('||vi||').AG_ID <'||pi_tFAG(vi).AG_ID ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAG('||vi||').AGTYP <'||pi_tFAG(vi).AGTYP ||'>', LOCATION);
+
+    gloLogPrj.trace('pi_tFAG('||vi||').ERPVorgangsNr   <'||pi_tFAG(vi).ERPVORGANGSNR   ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAG('||vi||').ERPRueckmeldeNR <'||pi_tFAG(vi).ERPRueckMeldeNR ||'>', LOCATION);
+    gloLogPrj.trace(gloTxt.repeat('-',40),LOCATION);
+  END LOOP;
+  gloLogPrj.traceOut(gloTxt.repeat('=',38),LOCATION);
+  -- gloLogPrj.traceOut(' ', LOCATION);
+END logtFag; --=============================================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:   logtFau
+--
+-- DESCRIPTION: write logging for entries of FAU array.
+--
+--
+-- HISTORY:     wf 2013-07-05 created
+--
+-- @param pi_tFAU  Array of FAU row entries
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE logtFau (
+  pi_tFAU         IN      tabFAU.typTabRow
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'logtFau';
+BEGIN
+  -- gloLogPrj.traceIn(' ', LOCATION);
+
+  gloLogPrj.traceIn(gloTxt.repeat('=',38),LOCATION);
+  FOR vi IN  1..pi_tFAU.COUNT
+  LOOP
+    gloLogPrj.trace('pi_tFAU('||vi||').FA_NR    <'||pi_tFAU(vi).FA_NR    ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAU('||vi||').ERPFA_NR <'||pi_tFAU(vi).ERPFA_NR ||'>', LOCATION);
+
+    gloLogPrj.trace('pi_tFAU('||vi||').AuftragsArt <'||pi_tFAU(vi).AUFTRAGSART ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAU('||vi||').FA_TYP   <'   ||pi_tFAU(vi).FA_TYP      ||'>', LOCATION);
+    gloLogPrj.trace(gloTxt.repeat('-',40),LOCATION);
+  END LOOP;
+  gloLogPrj.traceOut(gloTxt.repeat('=',38),LOCATION);
+  -- gloLogPrj.traceOut(' ', LOCATION);
+END logtFau; --=============================================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:   logtERP_FAUZ_V
+--
+-- DESCRIPTION: writelogging for entries of ERP_FAUZ_V array.
+--
+--
+-- HISTORY:     wf 2013-07-05 created
+--
+-- @param pi_tERP_FAUZ_V  Array of ERP_FAUZ_V row entries
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE logtERP_FAUZ_V (
+  pi_tERP_FAUZ_V         IN      kmpERPDefPrj.typtabERP_FAUZ_V
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'logtERP_FAUZ_V';
+BEGIN
+  -- gloLogPrj.traceIn(' ', LOCATION);
+
+  gloLogPrj.traceIn(gloTxt.repeat('=',38),LOCATION);
+  FOR vi IN  1..pi_tERP_FAUZ_V.COUNT
+  LOOP
+    gloLogPrj.trace('pi_tERP_FAUZ_V('||vi||').FA_NR    <'||pi_tERP_FAUZ_V(vi).FA_NR    ||'>', LOCATION);
+    gloLogPrj.trace('pi_tERP_FAUZ_V('||vi||').FA_NR_REF <'||pi_tERP_FAUZ_V(vi).FA_NR_REF ||'>', LOCATION);
+
+    gloLogPrj.trace('pi_tERP_FAUZ_V('||vi||').ERPRUECKMELDENR_REF <'||pi_tERP_FAUZ_V(vi).ERPRUECKMELDENR_REF ||'>', LOCATION);
+    gloLogPrj.trace('pi_tERP_FAUZ_V('||vi||').ERPVORGANGSNR_REF   <'||pi_tERP_FAUZ_V(vi).ERPVORGANGSNR_REF   ||'>', LOCATION);
+    gloLogPrj.trace('pi_tERP_FAUZ_V('||vi||').CHANGEINDICATOR     <'||pi_tERP_FAUZ_V(vi).CHANGEINDICATOR     ||'>', LOCATION);
+    gloLogPrj.trace(gloTxt.repeat('-',40),LOCATION);
+  END LOOP;
+  gloLogPrj.traceOut(gloTxt.repeat('=',38),LOCATION);
+  -- gloLogPrj.traceOut(' ', LOCATION);
+END logtERP_FAUZ_V; --======================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   logtFAGVP
+--
+-- DESCRIPTION: writelogging for entries of FAGVP array.
+--
+--
+-- HISTORY:     wf 2013-07-05 created
+--
+-- @param pi_tFAGVP  Array of FAGVP row entries
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE logtFAGVP (
+  pi_tFAGVP         IN      tabFAGVP.typTabRow
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'logtFAGVP';
+BEGIN
+  -- gloLogPrj.traceIn(' ', LOCATION);
+
+  gloLogPrj.traceIn(gloTxt.repeat('=',38),LOCATION);
+  FOR vi IN  1..pi_tFAGVP.COUNT
+  LOOP
+    gloLogPrj.trace('pi_tFAGVP('||vi||').FA_NR  <'||pi_tFAGVP(vi).FA_NR ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAGVP('||vi||').AG_ID  <'||pi_tFAGVP(vi).AG_ID ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAGVP('||vi||').PRIO   <'||pi_tFAGVP(vi).PRIO  ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAGVP('||vi||').Anlage <'||pi_tFAGVP(vi).Anlage||'>', LOCATION);
+
+    gloLogPrj.trace(gloTxt.repeat('-',40),LOCATION);
+  END LOOP;
+  gloLogPrj.traceOut(gloTxt.repeat('=',38),LOCATION);
+  -- gloLogPrj.traceOut(' ', LOCATION);
+END logtFAGVP; --===========================================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:   logtFauAnalysis
+--
+-- DESCRIPTION: write logging for entries of FAUAnalysis
+--
+--
+-- HISTORY:     wf 2013-07-05 created
+--
+-- @param pi_tFAUAnalysisof FAUAnalysis ies
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE logtFauAnalysis (
+  pi_tFAUAnalysis         IN      tabFAUAnalysis.typTabRow
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'logtFauAnalysis';
+BEGIN
+  -- gloLogPrj.traceIn(' ', LOCATION);
+
+  gloLogPrj.traceIn('count = '|| pi_tFAUAnalysis.COUNT ||' '|| gloTxt.repeat('=',38),LOCATION);
+  FOR vi IN  1..pi_tFAUAnalysis.COUNT
+  LOOP
+    gloLogPrj.trace('pi_tFAUAnalysis('||vi||').FA_NR  <'||pi_tFAUAnalysis(vi).FA_NR  ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAUAnalysis('||vi||').AGTYP  <'||pi_tFAUAnalysis(vi).AGTYP  ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAUAnalysis('||vi||').ANACOD <'||pi_tFAUAnalysis(vi).ANACOD ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAUAnalysis('||vi||').ANATYP <'||pi_tFAUAnalysis(vi).ANATYP ||'>', LOCATION);
+    gloLogPrj.trace('pi_tFAUAnalysis('||vi||').ANAREF <'||pi_tFAUAnalysis(vi).ANAREF ||'>', LOCATION);
+
+    gloLogPrj.trace(gloTxt.repeat('-',40),LOCATION);
+  END LOOP;
+  gloLogPrj.traceOut(gloTxt.repeat('=',38),LOCATION);
+  -- gloLogPrj.traceOut(' ', LOCATION);
+END logtFauAnalysis; --=====================================================
+
+
+-- =========================================================================
+--
+-- FUNCTION:    keepERPPOStepNo
+--
+-- DESCRIPTION: RETURNS TRUE if ERP given PO step number should be
+--              used with FAG.AG_ID
+--
+--              Return DEFAULT IS FALSE
+--
+--
+-- HISTORY:     wf 2013-07-31 created
+--
+-- @param pi_AG_ID          Value ofthe given POStep number
+-- @param pi_ERPVORGANGSNR  ERP step identification
+-- @param pi_SIBBSystem     for multiple system use DEFAULT NULL
+-- @return  BOOLEAN         TRUE if the stepnumber should be kept
+--                          otherwise and DEFAULT FALSE
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION keepERPPOStepNo(
+  pi_AG_ID          IN  FAG.AG_ID%TYPE
+ ,pi_ERPVORGANGSNR  IN  FAG.ERPVORGANGSNR%TYPE
+ ,pi_SIBBSYSTEM     IN  ERP_CONTROL.SIBBSYSTEM%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'keepERPPOStepNo';
+  vKeep  BOOLEAN := FALSE;
+
+BEGIN
+--  gloLogPrj.traceIn('AG_ID <'||pi_AG_ID ||'> ERPVorgangsNR <'||pi_ERPVORGANGSNR||
+--                  '> SIBB system <'|| pi_SIBBSYSTEM ||'>', LOCATION);
+  -- <<< SIBB-CUSTOMIZE >>>
+  -- example  for the final step comming with the configuraztion for POnet
+--  IF     pi_AG_ID = entPOLDefPrj.AG_ID_FINAL
+--    AND pi_ERPVorgangsNr = entPOLDefPrj.ERPVORGANGSNR_FINAL
+--  THEN
+--    vKeep := TRUE;
+--  END IF;
+
+--  gloLogPrj.traceOut('vKeep <'|| glo.to_Varchar(vKeep)|| '>', LOCATION);
+  RETURN (vKeep);
+END keepERPPOStepNo; -- ==================================================
+
+-- =========================================================================
+END kmpERPPPPrj;
+
+
+
+/
+

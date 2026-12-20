@@ -1,0 +1,657 @@
+CREATE OR REPLACE PACKAGE BODY kmpPCKGLArbPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpPCKGLArbPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+
+-- local constants
+PACK_NAME CONSTANT VARCHAR2(32) := 'kmpPCKGLArbPrj.';
+SUBSYSTEM CONSTANT VARCHAR2(32) := 'L2';
+-- =========================================================================
+--
+-- FUNCTION:    L_setMask4BookProd
+--
+-- DESCRIPTION: set category and reference masks.
+--
+--
+-- @param  pi_EK  event context.
+-- @param  po_PParCatMask process parameter category mask
+-- @param  po_PParRefMask process parameter reference mask
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE L_setMask4BookProd(
+  pio_EC          IN OUT NOCOPY gloDefPrj.typEreigniskontextPrj,
+  po_PParCatMask  OUT           gloDefPPar.typPParCategoryMask,
+  po_PParRefMask  OUT           gloDefPPar.typPParReferenceMask)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_setMask4BookProd';
+BEGIN
+  gloLogPrj.traceIn('--->L_setMask4BookProd', LOCATION);
+
+  po_PParCatMask.CATEGORYTYPE := gloDEFPPAR.CATEGORYTYPE_PO_STEP_MAT;
+  po_PParCatMask.CATEGORY     := pio_EC.AGTYP;
+  po_PParCatMask.SUBCATEGORY  := gloDEFPPAR.SUBCATEGORY_DEFAULT;
+
+  po_PParRefMask.ME_IDInput   := NULL;
+  po_PParRefMask.ME_IDOutput  := NULL;
+  po_PParRefMask.FA_NR        := pio_EC.FA_NR;
+  po_PParRefMask.AG_ID        := pio_EC.AG_ID;
+  po_PParRefMask.Anlage       := pio_EC.Anlage;
+  po_PParRefMask.ProcessId    := entPParPES.PROCESSID_PRODUCTION;
+  po_PParRefMask.ProcessPhase := NULL;
+
+  gloLogPrj.traceOut('<---L_setMask4BookProd', LOCATION);
+END L_setMask4BookProd;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgReqPrcDataPCKGL2MES
+--
+-- DESCRIPTION: Request process data
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgReqPrcDataPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION        CONSTANT gloLog.typLocation := PACK_NAME||'processTlgReqPrcDataPCKGL2MES';
+  vTlg            tlgMESxPCKGL.TReqPrcDataPCKGL2MES;
+  vTlgData        gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo        gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vMatId          tlgMESxPCKGL.TTypeMatId;
+  vME_ID          MAT.ME_ID%TYPE;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgReqPrcDataPCKGL2MES ...', LOCATION);
+
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  vTlgInfo.Attr1 := entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId)
+                ||' L2 Request data of MatId: '|| vTlg.MatId.LocalId;
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  --send pdi or line sequence
+  IF vTlg.ReqCategory = 'PG' THEN
+    kmpPCKGLGenPrj.callSendLineSeqMES2PCKGL(entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId),
+                                            vTlg.ReqKey, 'RELEASE');
+  ELSIF vTlg.ReqCategory = 'MAT' THEN
+    entMatPES.getME_ID2Bezeichnung(vTlg.MatId.LocalId, vME_ID);
+    kmpPCKGLGenPrj.callSendPrcDataMES2PCKGL(vME_ID);
+  ELSE
+    NULL;
+  END IF;
+
+    --send response to L2
+  kmpPCKGLGenPrj.callSendGeneralAckMES2PCKGL(vTlg.Header.TelegramSeqNo, 'OK');
+  gloLogPrj.TraceOut('<---Exit processTlgReqPrcDataPCKGL2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPrcStaPCKGL2MES
+--
+-- DESCRIPTION: state of processing
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPrcStaPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION        CONSTANT gloLog.typLocation := PACK_NAME||'processTlgPrcStaPCKGL2MES';
+  vTlg            tlgMESxPCKGL.TPrcStaPCKGL2MES;
+  vTlgData        gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo        gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vMatPrjRec      gloDefPrj.typMatPrjRec;
+  vMat            MAT%ROWTYPE;
+  vME_ID          MAT.ME_ID%TYPE;
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vAnlage         Anlage%ROWTYPE;
+  vPParCatMask    gloDefPPAR.typPParCategoryMask;
+  vPParRefMask    gloDefPPAR.typPParReferenceMask;
+  vTPPar          TypTPPar:=TypTPPar();
+  vParameter      tlgMESxPCKGL.TTypeParameterList;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgPrcStaPCKGL2MES ...', LOCATION);
+
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  vTlgInfo.Attr1 := 'MatId is: '|| vTlg.MatId.LocalId;
+  vTlgInfo.Attr2 := 'Line is: '|| entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  entMatPES.getME_ID2Bezeichnung(vTlg.MatId.LocalId, vME_ID);
+  tabMat.sel(vME_ID, vMat);
+  tabAnlage.sel(entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId), vAnlage);
+
+  -- some plausi checks
+  kmpCheckPES.checkMatAngebunden (vMat);
+  gloLogPrj.dbg('--->Finish checkMatAngebunden' || LOCATION);
+  kmpCheckPES.checkMatProduktiv (vMat);
+  gloLogPrj.dbg('--->Finish checkMatProduktiv' || LOCATION);
+
+  FOR i IN 1..vTlg.CountEventParameter
+  LOOP
+    tlgMESxPCKGL.load(vTlg.ParameterList(i), vParameter);
+    IF vParameter.ParameterName = 'SHIFT_ID' THEN
+      vEK.SCHICHT := vParameter.ParameterValueString;
+    ELSIF vParameter.ParameterName = 'CREW_ID' THEN
+      --vEK.TEAM := vParameter.ParameterValueString;
+      NULL;
+    ELSIF vParameter.ParameterName = 'REMARK' THEN
+      vEK.Bemerkung := vParameter.ParameterValueString;
+    ELSE
+      NULL;
+    END IF;
+  END LOOP;
+
+  vEK.DTBeginn    := kmpL2UtilPrj.dateTlg2Date(vTlg.EventTime.vTimeStamp);
+  vEK.Subsystem   := SUBSYSTEM;
+  vEK.Anlage      := vAnlage.Anlage;
+  vEK.FA_NR       := vMat.FA_NR;
+  vEK.AG_ID       := vMat.AG_ID;
+  vEK.Bereich     := vAnlage.Bereich;
+  vEK.Ausloeser   := vAnlage.Anlage;
+  --vEK.Bemerkung   := LOCATION;
+  --vEK.SCHICHT     := kmpL2UtilPrj.getShiftString4LineDate (vEK.Anlage, vEK.DTBeginn);
+
+  kmpUtilsPES.ergaenzeFAGEreigniskontext(vMat, vEK);
+  kmpUtilsPES.ergaenzeSubsysEreigniskontext(vEK, vAnlage, true);
+
+  L_setMask4BookProd(vEK, vPParCatMask, vPParRefMask);
+
+  tabMat.sel(vME_ID, vMatPrjRec.vMat);
+
+  kmpProdPES.bookCharging(pi_Anlage            =>  vAnlage
+                         ,pio_MatPrjRec        =>  vMatPrjRec
+                         ,pio_EK               =>  vEK
+                         ,pio_PParCatMask      =>  vPParCatMask
+                         ,pio_PParRefMask      =>  vPParRefMask
+                         ,pio_TPPar            =>  vTPPar);
+
+  --todo: send response to L2
+  kmpPCKGLGenPrj.callSendGeneralAckMES2PCKGL(vTlg.Header.TelegramSeqNo, 'OK');
+
+  gloLogPrj.TraceOut('<---Exit processTlgPrcStaPCKGL2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgProdRptPCKGL2MES
+--
+-- DESCRIPTION: Production report
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgProdRptPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION              CONSTANT gloLog.typLocation := PACK_NAME||'processTlgProdRptPCKGL2MES';
+  vTlg                  tlgMESxPCKGL.TProdRptPCKGL2MES;
+  vTlgData              gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo              gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  --vTlgMatInput          tlgMESxPCKGL.TTypeMatId;
+  vAnlage               ANLAGE%ROWTYPE;
+  vMat                  MAT%ROWTYPE;
+  vLager                LAGER%ROWTYPE;
+  vEK                   gloDefPrj.typEreigniskontextprj;
+  vParameter            tlgMESxPCKGL.TTypeParameterList;
+  vPParCategoryMask     gloDefPPAR.typPParCategoryMask;
+  vPParReferenceMask    gloDefPPAR.typPParReferenceMask;
+  vPPAR                 TypTPPAR := TypTPPAR();
+  vME_ID_L              gloDefPES.typME_ID_L;
+  vMatFehler_L          gloDefPES.typMatFehler_L;
+  vDefect               tlgMESxPCKGL.TTypeDefectList;
+  vGeomDiff             gloDefPES.typGeom_L;
+  vMatOutputPrjRec_L    gloDefPrj.typMatPrjRec_L;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgProdRptPCKGL2MES ...', LOCATION);
+  --load tlg data
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  --set related info
+  --in PCKGL line, there is only 1:1 production
+  vTlgInfo.Attr1 := 'InputMat is: ' || vTlg.InputMat.LocalId;
+  vTlgInfo.Attr2 := 'OutputMat is: ' || vTlg.OutputMat.MatId.LocalId;
+  vTlgInfo.Attr3 := 'Line is:' || entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  tabAnlage.sel(entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId),  vAnlage);
+  entMATPES.getME_ID2Bezeichnung(vTlg.OutputMat.MatId.LocalId, vMat.ME_ID);
+  tabLager.sel(vMat.ME_ID, vLager);
+  tabMat.sel(vMat.ME_ID, vMat);
+
+  -- some plausi checks
+  kmpCheckPES.checkMatAngebunden(vMat);
+  gloLogPrj.dbg('--->Finish checkMatAngebunden' || LOCATION);
+  kmpCheckPES.checkMatProduktiv(vMat);
+  gloLogPrj.dbg('--->Finish checkMatProduktiv' || LOCATION);
+  kmpCheckPES.checkMatInAnlage(vMat, vLager, vAnlage);
+  gloLogPrj.dbg('--->Finish checkMatInAnlage' || LOCATION);
+
+  --handle event
+  --vEK.MatBezeichnungOutput := vTlg.OutputMatLocalNo;
+  vEK.DtBeginn             := kmpL2UtilPrj.dateTlg2date(vTlg.OutputMat.ProdStart.vTimeStamp);
+  vEK.DtEnde               := kmpL2UtilPrj.dateTlg2date(vTlg.OutputMat.ProdEnd.vTimeStamp);
+  vEK.DAUER                := vTlg.OutputMat.ProdDuration;
+  vEK.ANLAGE               := vAnlage.ANLAGE;
+  vEK.SUBSYSTEM            := SUBSYSTEM;
+  vEK.FA_NR                := vMat.fa_nr;
+  vEK.AG_ID                := vMat.ag_id;
+  vEK.SCHICHT              := vAnlage.SCHICHT;
+  --vEK.TEAM                 := vTlg.Crew;
+  --in PCKGL line, there is only 1:1 production
+  --ProdCode is always NORMAL
+  vEK.FlagComplete         := TRUE;
+
+  kmpUtilsPES.ergaenzeSubsysEreigniskontext(vEK, vAnlage, true);
+
+  FOR i IN 1..vTlg.OutputMat.CountOutputParameter
+  LOOP
+    tlgMESxPCKGL.load(vTlg.OutputMat.ParameterList(i), vParameter);
+    IF vParameter.ParameterValueString IS NOT NULL THEN
+      entPPAR.addStringParam(
+              pio_TPPar        => vPPar,
+              pi_ParameterName => vParameter.ParameterName,
+              pi_Value         => vParameter.ParameterValueString,
+              pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+              pi_PParCatMask   => vPParCategoryMask,
+              pi_PParRefMask   => vPParReferenceMask,
+              pi_UsePPar2Cat   => FALSE);
+    ELSIF vParameter.ParameterValueNumber IS NOT NULL THEN
+      entPPAR.addNumberParam(
+              pio_TPPar        => vPPar,
+              pi_ParameterName => vParameter.ParameterName,
+              pi_Value         => vParameter.ParameterValueNumber,
+              pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+              pi_PParCatMask   => vPParCategoryMask,
+              pi_PParRefMask   => vPParReferenceMask,
+              pi_UsePPar2Cat   => FALSE);
+    ELSIF vParameter.ParameterDate.vTimeStamp IS NOT NULL THEN
+      entPPAR.addDateParam(
+              pio_TPPar        => vPPar,
+              pi_ParameterName => vParameter.ParameterName,
+              pi_Value         => kmpL2UtilPrj.dateTlg2date(vParameter.ParameterDate.vTimeStamp),
+              pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+              pi_PParCatMask   => vPParCategoryMask,
+              pi_PParRefMask   => vPParReferenceMask,
+              pi_UsePPar2Cat   => FALSE);
+    ELSE
+      null;
+    END IF;
+  END lOOP;
+
+  vME_ID_L.DELETE;
+  vMatFehler_L.Delete;
+  vME_ID_L(1) := vMat.ME_ID;
+
+  IF NVL(vTlg.OutputMat.CountOutputDefects, 0) >0 THEN
+    FOR i IN 1.. vTlg.OutputMat.CountOutputDefects
+    LOOP
+      tlgMESxPCKGL.load(vTlg.OutputMat.OutputDefectList(i), vDefect);
+      vMatFehler_L(i).ME_ID       := vMat.ME_ID;
+      vMatFehler_L(i).FehlerTyp   := vDefect.DefectCode;
+      vMatFehler_L(i).Auspraegung := vDefect.DefectSeverity;
+      vMatFehler_L(i).XPosVon     := vDefect.DefectLengthStartPos;
+      vMatFehler_L(i).XPosBis     := vDefect.DefectLengthStartPos + vDefect.DefectLength;
+      vMatFehler_L(i).YPosVon     := vDefect.DefectWidthStartPos;
+      vMatFehler_L(i).YPosBis     := vDefect.DefectWidthStartPos + vDefect.DefectWidth;
+    END LOOP;
+  END IF;
+
+  kmpProdPES.bookProduction( pi_MEIDList          => vME_ID_L
+                            ,pio_EK               => vEK
+                            ,pio_PParCatMask      => vPParCategoryMask
+                            ,pio_PParRefMask      => vPParReferenceMask
+                            ,pio_TPPar            => vPPar
+                            ,pi_MatFehler_L       => vMatFehler_L
+                            ,pi_Scrap_L           => vGeomDiff
+                            ,po_MatOutputPrjRec_L => vMatOutputPRJRec_L);
+
+  --todo: send response to L2
+  kmpPCKGLGenPrj.callSendGeneralAckMES2PCKGL(vTlg.Header.TelegramSeqNo, 'OK');
+
+  gloLogPrj.TraceOut('<---Exit processTlgProdRptPCKGL2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgDlyRptPCKGL2MES
+--
+-- DESCRIPTION: Delay report
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgDlyRptPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION      CONSTANT gloLog.typLocation := PACK_NAME||'processTlgDlyRptPCKGL2MES';
+  vTlg          tlgMESxPCKGL.TDlyRptPCKGL2MES;
+  vTlgData      gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vAnlage       ANLAGE%ROWTYPE;
+  vAZ           Anlagenzeit%ROWTYPE;
+  vParameter    tlgMESxPCKGL.TTypeParameterList;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgDlyRptPCKGL2MES ...', LOCATION);
+
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  vTlgInfo.Attr1 := 'Downtime Code 1: ' || vTlg.DelayCode1;
+  vTlgInfo.Attr2 := 'Downtime Code 2: ' || vTlg.DelayCode2;
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  tabAnlage.sel(entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId), vAnlage);
+
+  FOR i IN 1..vTlg.CountDelayParameter
+  LOOP
+    tlgMESxPCKGL.load(vTlg.ParameterList(i), vParameter);
+    IF vParameter.ParameterName = 'SHIFT_ID' THEN
+      vAZ.SCHICHT := vParameter.ParameterValueString;
+    ELSIF vParameter.ParameterName = 'CREW_ID' THEN
+      --vAZ.TEAM := vParameter.ParameterValueString;
+      NULL;
+    ELSE
+      NULL;
+    END IF;
+  END LOOP;
+
+  vAZ.BEREICH     := vAnlage.BEREICH;
+  vAZ.ANLAGE      := vAnlage.ANLAGE;
+  vAZ.SUBSYSTEM   := SUBSYSTEM;
+  vAZ.DTBEGINN    := kmpL2UtilPrj.dateTlg2date(vTlg.DelayStart.vTimeStamp);
+  vAZ.DTENDE      := kmpL2UtilPrj.dateTlg2date(vTlg.DelayEnd.vTimeStamp);
+  --vAZ.SCHICHT     := kmpL2UtilPrj.getShiftString4LineDate (vaz.Anlage, vaz.DTBeginn);
+  --vAZ.TEAM        := vTlg.Crew;
+  vAZ.BEMERKUNG   := vTlg.DelayCode1 || '-' || vTlg.DelayCode2;
+
+  IF (vAZ.DTBEGINN IS NULL) THEN
+    vAZ.DTBEGINN := SYSDATE;
+  END IF;
+
+  kmpOTPES.checkTimes(vAZ);
+  gloLogPrj.dbg('--->Finish checkTimes' || LOCATION);
+
+  kmpOTPesPrj.BeginDownTime(vAZ);
+
+  --todo: send response to L2
+  kmpPCKGLGenPrj.callSendGeneralAckMES2PCKGL(vTlg.Header.TelegramSeqNo, 'OK');
+
+  gloLogPrj.TraceOut('<---Exit processTlgDlyRptPCKGL2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgStkImgPCKGL2MES
+--
+-- DESCRIPTION: Stock image
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgStkImgPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION        CONSTANT gloLog.typLocation := PACK_NAME||'processTlgStkImgPCKGL2MES';
+  vTlg            tlgMESxPCKGL.TStkImgPCKGL2MES;
+  vTlgData        gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo        gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vEK             gloDefPrj.typEreigniskontextprj;
+  vAnlage         ANLAGE%ROWTYPE;
+  vLocation       tlgMESxPCKGL.TTypeLocationList;
+  vImage          tlgMESxPCKGL.TTypeImageList;
+  vMat            MAT%ROWTYPE;
+  vMatPrjRec      gloDefPrj.typMatPrjRec;
+  vLO             gloDefPES.typLagerort;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgStkImgPCKGL2MES ...', LOCATION);
+
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  vTlgInfo.Attr1 := 'Stock Image at: '
+                    ||vTlg.LocationScope.Field
+                    ||'-'||vTlg.LocationScope.vRow
+                    ||'-'||vTlg.LocationScope.Slot
+                    ||'-'||vTlg.LocationScope.Layer;
+  vTlgInfo.Attr2 := 'Total material amount is: '||vTlg.CountLocation;
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  tabAnlage.sel(entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId), vAnlage);
+  --handle event
+  --vEK.MatBezeichnungOutput := vTlg.OutputMatLocalNo;
+  vEK.DtBeginn             := kmpL2UtilPrj.dateTlg2date(vTlg.EventTime.vTimeStamp);
+  vEK.DtEnde               := kmpL2UtilPrj.dateTlg2date(vTlg.EventTime.vTimeStamp);
+  --vEK.DAUER                := vTlg.OutputMat.ProdDuration;
+  vEK.ANLAGE               := vAnlage.ANLAGE;
+  vEK.SUBSYSTEM            := SUBSYSTEM;
+  --vEK.FA_NR                := vMat.fa_nr;
+  --vEK.AG_ID                := vMat.ag_id;
+  vEK.SCHICHT              := vAnlage.SCHICHT;
+
+  FOR i IN 1..vTlg.CountLocation
+  LOOP
+    tlgMESxPCKGL.load(vTlg.LocationList(i), vLocation);
+    FOR j IN 1..vLocation.CountImage
+    LOOP
+      tlgMESxPCKGL.load(vLocation.ImageList(j), vImage);
+      entMatPES.selByName(vImage.MatId.LocalId, vMat);
+      vLO.FeldBez  := vLocation.Location.Field;
+      vLO.ReiheBez := vLocation.Location.vRow;
+      vLO.PlatzBez := vLocation.Location.Slot;
+      vLO.LageNr   := vLocation.Location.Layer;
+      tabMat.sel(vMat.Me_Id, vMatPrjRec.vMat);
+
+      -- when unknown, create the location
+      entLagerPES.checkExistPosition(vLO);
+      vEK.SubSystemId := NULL;
+
+      IF (vMatPrjRec.vMat.P_STATUS = entMatPES.P_STATUS_AVISIERT) THEN
+        kmpPES.MatVereinnahmung(vMatPrjRec, vEK, vEAttr_L,  vLO);
+      ELSE
+        kmpPES.MatLagern(vMatPrjRec, vEK, vEAttr_L, vLO);
+      END IF;
+    END LOOP;
+  END lOOP;
+
+  --todo: send response to L2
+  kmpPCKGLGenPrj.callSendGeneralAckMES2PCKGL(vTlg.Header.TelegramSeqNo, 'OK');
+
+  gloLogPrj.TraceOut('<---Exit processTlgStkImgPCKGL2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgSftCsptPCKGL2MES
+--
+-- DESCRIPTION: Shift consumption
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgSftCsptPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION              CONSTANT gloLog.typLocation := PACK_NAME||'processTlgSftCsptPCKGL2MES';
+  vTlg                  tlgMESxPCKGL.TSftCsptPCKGL2MES;
+  vTlgData              gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo              gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vAnlage               ANLAGE%ROWTYPE;
+  vEK                   gloDefPrj.typEreigniskontextprj;
+  vParameter            tlgMESxPCKGL.TTypeParameterList;
+  vPParCategoryMask     gloDefPPAR.typPParCategoryMask;
+  vPParReferenceMask    gloDefPPAR.typPParReferenceMask;
+  vPPAR                 TypTPPAR := TypTPPAR();
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgSftCsptPCKGL2MES ...', LOCATION);
+
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  tabAnlage.sel(entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId), vAnlage);
+  vTlgInfo.Attr1 := 'Shift Consumption at Line: '||vAnlage.ANLAGE;
+  vTlgInfo.Attr2 := 'Shift is: '||vTlg.Shift_ID;
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+  --handle event
+  --vEK.MatBezeichnungOutput := vTlg.OutputMatLocalNo;
+  --vEK.DtBeginn             := kmpL2UtilPrj.dateTlg2date(vTlg.OutputMat.ProdStart.vTimeStamp);
+  --vEK.DtEnde               := kmpL2UtilPrj.dateTlg2date(vTlg.OutputMat.ProdEnd.vTimeStamp);
+  --vEK.DAUER                := vTlg.OutputMat.ProdDuration;
+  vEK.ANLAGE               := vAnlage.ANLAGE;
+  vEK.SUBSYSTEM            := SUBSYSTEM;
+  --vEK.FA_NR                := vMat.fa_nr;
+  --vEK.AG_ID                := vMat.ag_id;
+  vEK.SCHICHT              := vAnlage.SCHICHT;
+  --vEK.TEAM                 := vTlg.Crew;
+
+  FOR i IN 1..vTlg.CountEventParameter
+  LOOP
+    tlgMESxPCKGL.load(vTlg.ParameterList(i), vParameter);
+    entPPAR.addNumberParam(
+              pio_TPPar        => vPPar,
+              pi_ParameterName => vParameter.ParameterName,
+              pi_Value         => vParameter.ParameterValueNumber,
+              pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+              pi_PParCatMask   => vPParCategoryMask,
+              pi_PParRefMask   => vPParReferenceMask,
+              pi_UsePPar2Cat   => FALSE);
+  END lOOP;
+
+  --Warning
+  --Parameters must be set here before using storeParValues()
+  FOR vi IN 1..vPPAR.COUNT
+  LOOP
+    vPPAR(vi).CATEGORY     := gloDefPPAR.CATEGORY_DEFAULT;
+    vPPAR(vi).CATEGORYTYPE := gloDefPPAR.CATEGORYTYPE_LINE;
+    vPPAR(vi).SUBCATEGORY  := vAnlage.ANLAGE;
+    vPPAR(vi).SCOPE        := gloDefPPAR.CATEGORYTYPE_LINE;
+    vPPAR(vi).PROCESSID    := vAnlage.ANLAGE;
+    vPPAR(vi).SOURCEACT    := gloDefPPAR.SOURCECODE_MEA;
+    vPPAR(vi).PROCESSPHASE := vTlg.Header.vTimeStamp.vTimeStamp;
+  END LOOP;
+
+  kmpPPar.storeParValues(
+    pi_TypTPPar     => vPPar
+   ,pi_Ek           => vEK
+   ,pi_Raise        => TRUE);
+
+  gloLogPrj.TraceOut('<---Exit processTlgSftCsptPCKGL2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPingPCKGL2MES
+--
+-- DESCRIPTION: Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPingPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgPingPCKGL2MES';
+  vTlg tlgMESxPCKGL.TPingPCKGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter processTlgPingPCKGL2MES ...', LOCATION);
+
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  kmpPCKGLGenPrj.callSendPingAckMES2PCKGL(vTlg.Header.TelegramSeqNo, 'OK');
+
+  gloLogPrj.TraceOut('<---Exit processTlgPingPCKGL2MES ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPingAckPCKGL2MES
+--
+-- DESCRIPTION: Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPingAckPCKGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg tlgMESxPCKGL.TPingAckPCKGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  --do nothing here
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgHeaderTlg
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgHeaderTlg(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg tlgMESxPCKGL.THeaderTlg;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  tlgMESxPCKGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+BEGIN
+  gloLogPRJ.err('Fehler <'||pi_SQLCode||'> bei Verarb. von TlgType <' || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Fehlermeldung: '|| pi_ErrMesg ||'>.', LOCATION);
+END;
+
+END;
+/
+show errors

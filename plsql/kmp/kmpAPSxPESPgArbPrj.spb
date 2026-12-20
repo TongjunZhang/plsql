@@ -1,0 +1,1603 @@
+CREATE OR REPLACE PACKAGE BODY kmpAPSxPESPgArbPrj AS
+-- ===========================================================================
+-- PACKAGE:     kmpAPSxPESPgArbPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Fri May 09 08:42:45 CEST 2008
+--
+-- ===========================================================================
+-- local constants
+PACKNAME CONSTANT VARCHAR2(32) := 'kmpAPSxPESPgArbPrj.';
+
+TEMPL_SETCHAR CONSTANT VARCHAR2(2000) :=
+  'BEGIN {TABSTRUCT}.{COLNAME} := kmpAPSxPESPgArbPrj.vgAPSAttrValue; END;';
+TEMPL_SETNUM CONSTANT VARCHAR2(2000) :=
+  'BEGIN {TABSTRUCT}.{COLNAME} := kmpAPSxPES.APS_to_number(kmpAPSxPESPgArbPrj.vgAPSAttrValue); END;';
+TEMPL_SETDATE CONSTANT VARCHAR2(2000) :=
+  'BEGIN {TABSTRUCT}.{COLNAME} := to_date(kmpAPSxPESPgArbPrj.vgAPSAttrValue, kmpAPSDef.FORMAT_TIMESTAMP); END;';
+
+TASKID_PRREQ  VARCHAR2(40) := 'PURCHASEREQ';
+-- ===========================================================================
+--
+-- PROCEDURE:    L_addPgzAttribs
+--
+-- BESCHREIBUNG: fill additional attributes in PGZrec for further actions
+--
+-- HISTORIE:     hau 22.04.2010 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE L_addPgzAttribs(
+  pio_PGZPrj      IN OUT gloDefPrj.typPgzPrjRec
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'L_addPgzAttribs';
+BEGIN
+  -- PGZTYP, set only if empty
+  IF pio_PGZPrj.vPgz.PgzTyp IS NULL  THEN
+    IF pio_PGZPrj.vPgz.ME_Id IS NOT NULL  THEN
+      pio_PGZPrj.vPgz.PgzTyp := entSEMDef.PgzTyp_Material;
+    ELSE
+      pio_PGZPrj.vPgz.PgzTyp := entSEMDef.PgzTyp_Auftrag;
+    END IF;
+  END IF;
+END L_addPgzAttribs;
+--
+-- PROCEDURE:    copy2PGPrj
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record
+--
+-- HISTORIE:     hau 03.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2PGPrj(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pio_PGPrj         IN OUT gloDefPrj.typPgPrjRec
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2PGPrj';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+  vStmt                VARCHAR2(2000);
+  vCheckRet            INTEGER := 0;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/ '||pi_APSAttrValue||'/', LOCATION);
+  vgPgPrjRec := pio_PGPrj;
+  vgAPSAttrValue := pi_APSAttrValue;
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUM','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+--
+    IF vDataType = 'DATE' THEN
+      vStmt := TEMPL_SETDATE;
+    ELSIF vDataType = 'NUMBER' THEN
+      vStmt := TEMPL_SETNUM;
+    ELSE
+      vStmt := TEMPL_SETCHAR;
+    END IF;
+
+    vStmt := REPLACE(vStmt, '{TABSTRUCT}', 'kmpAPSxPESPgArbPrj.vgPgPrjRec.vPG');
+    vStmt := REPLACE(vStmt, '{COLNAME}', vColName);
+
+    BEGIN
+      gloLogPrj.libDbg('Executing compare statement <'||vStmt||'>',LOCATION);
+      EXECUTE IMMEDIATE vStmt;
+    EXCEPTION WHEN OTHERS THEN
+      IF gloErr.loopOnSQLCode(SQLCODE) THEN
+        RAISE;
+      END IF;
+      gloLogPrj.warn('Exception with statement <'||vStmt||'>' ,LOCATION);
+      gloLogPrj.warn('SQLERRM: '||SQLERRM ,LOCATION);
+      vCheckRet := -1;
+    END;
+  END IF;
+  pio_PGPrj := vgPgPrjRec;
+
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+
+  -- eigentlich: generiertes Package aufrufen ......
+
+END copy2PGPrj;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    copy2PGZPrj_L
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record list
+--
+-- HISTORIE:     hau 03.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2PGZPrj_L(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pi_Ind            IN     number ,
+  pio_PGZPrj_L      IN OUT gloDefPrj.typPgzPrjRec_L
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2PGZPrj_L';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+  vStmt                VARCHAR2(2000);
+  vCheckRet            INTEGER := 0;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/'||pi_APSAttrValue||'/', LOCATION);
+  vgPgzPrjL := pio_PGZPrj_L;
+  vgAPSAttrValue := pi_APSAttrValue;
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUM','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+    --
+    IF vDataType = 'DATE' THEN
+      vStmt := TEMPL_SETDATE;
+    ELSIF vDataType = 'NUMBER' THEN
+      vStmt := TEMPL_SETNUM;
+    ELSE
+      vStmt := TEMPL_SETCHAR;
+    END IF;
+
+    vStmt := REPLACE(vStmt, '{TABSTRUCT}', 'kmpAPSxPESPgArbPrj.vgPgzPrjL('||pi_Ind||').vPgz');
+    vStmt := REPLACE(vStmt, '{COLNAME}', vColName);
+
+    BEGIN
+      gloLogPrj.libDbg('Executing compare statement <'||vStmt||'>',LOCATION);
+      EXECUTE IMMEDIATE vStmt;
+    EXCEPTION WHEN OTHERS THEN
+      IF gloErr.loopOnSQLCode(SQLCODE) THEN
+        RAISE;
+      END IF;
+      gloLogPrj.warn('Exception with statement <'||vStmt||'>' ,LOCATION);
+      gloLogPrj.warn('SQLERRM: '||SQLERRM ,LOCATION);
+      vCheckRet := -1;
+    END;
+  END IF;
+  pio_PGZPrj_L := vgPgzPrjL;
+
+  --gloLogPrj.trace('->   end of vColName/Value'||'/'||vColName
+  --  ||'/ '||pi_APSAttrValue||'/', LOCATION);
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+
+  -- eigentlich: generiertes Package aufrufen ......
+END copy2PGZPrj_L;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    copy2PGZA_L
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record list
+--
+-- HISTORIE:     hau 03.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2PGZA_L(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pi_Ind            IN     number ,
+  pio_PGZA_L        IN OUT entSEMDef.typPgzA_L
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2PGZA_L';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+  vStmt                VARCHAR2(2000);
+  vCheckRet            INTEGER := 0;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/'||pi_APSAttrValue||'/', LOCATION);
+  vgPgzaL := pio_PGZA_L;
+  vgAPSAttrValue := pi_APSAttrValue;
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+      --, ddOnl_Attr.apsattrid, ddOnl_Attr.objname, ddOnl_Attr.attrname, ddonl_obj.tblname
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUN','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+--
+    IF vDataType = 'DATE' THEN
+      vStmt := TEMPL_SETDATE;
+    ELSIF vDataType = 'NUMBER' THEN
+      vStmt := TEMPL_SETNUM;
+    ELSE
+      vStmt := TEMPL_SETCHAR;
+    END IF;
+
+    vStmt := REPLACE(vStmt, '{TABSTRUCT}', 'kmpAPSxPESPgArbPrj.vgPgzaL('||pi_Ind||')');
+    vStmt := REPLACE(vStmt, '{COLNAME}', vColName);
+
+    BEGIN
+      gloLogPrj.libDbg('Executing compare statement <'||vStmt||'>',LOCATION);
+      EXECUTE IMMEDIATE vStmt;
+    EXCEPTION WHEN OTHERS THEN
+      IF gloErr.loopOnSQLCode(SQLCODE) THEN
+        RAISE;
+      END IF;
+      gloLogPrj.warn('Exception with statement <'||vStmt||'>' ,LOCATION);
+      gloLogPrj.warn('SQLERRM: '||SQLERRM ,LOCATION);
+      vCheckRet := -1;
+    END;
+  END IF;
+  pio_PGZA_L := vgPgzaL;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+
+END copy2PGZA_L;
+
+
+--TODO: use a central package (entPGZprj) for evaluating
+--      the first changable position in a line sequence
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    getFirstChgPgz
+--
+-- BESCHREIBUNG: Ermittelt die erste aenderbare PGZ zu gegebener PG_ID
+--
+-- HISTORIE:     hau 23.06.06 Ersterstellung   (von gro uebernommen)
+--               hau 10.10.06 Untersuchung PG auf Status 'abgebrochen' von
+--                            DynamicGetFirstChgPgz nach GetFirstChgPgz
+--
+-- ===========================================================================
+PROCEDURE getFirstChgPgz (
+   pi_Pg_Id             IN   PGZ.PG_ID%TYPE,
+   po_Lfd_Zeile         OUT  PGZ.LFD_ZEILE%TYPE,
+   po_Lfd_Zeile_Sub     OUT  PGZ.LFD_ZEILE_SUB%TYPE
+  )
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME||'getFirstChgPgz';
+  v_MaxLine            NUMBER := NULL;
+  vPg                  PG%ROWTYPE;
+BEGIN
+
+  -- check existence of PG
+  tabPG.sel (pi_Pg_Id, vPg);
+  --
+  -- PG auf Status 'beendet' oder 'abgebrochen' untersuchen
+  IF vPG.P_Status IN (entSEMDef.PGP_STATUS_GELOESCHT
+                    , entSEMDef.PGP_STATUS_ABGEBROCHEN) THEN
+     gloLogPRJ.detail ('Program PG_ID <'||pi_Pg_Id||'> in status '
+       ||entSEMDef.PGP_STATUS_GELOESCHT||' oder '||entSEMDef.PGP_STATUS_ABGEBROCHEN
+       ||' !', LOCATION);
+     -- darf komplett geloscht werden
+    po_Lfd_Zeile     := 0;
+    po_Lfd_Zeile_Sub := 0;
+  ELSE
+    FOR viPGZ IN (SELECT * FROM PGZ
+                   WHERE PG_ID = pi_PG_ID
+                   ORDER BY PG_ID, Lfd_Zeile DESC, Lfd_Zeile_Sub DESC)
+    LOOP
+      IF v_MaxLine IS NULL THEN
+        v_MaxLine := viPGZ.Lfd_Zeile;
+      END IF;
+      --
+      IF viPGZ.Sys_Kz <> gloDEF.Sys_Kz_Aktiv
+         OR viPGZ.P_Status NOT IN (entSEMDef.PGZP_STATUS_GEBUCHT
+                                 , entSEMDef.PGZP_STATUS_GEPLANT) THEN
+        -- die darf nicht mehr ge鋘dert werden, fertig
+        EXIT;
+      END IF;
+
+      po_Lfd_Zeile     := viPGZ.Lfd_Zeile;
+      po_Lfd_Zeile_Sub := viPGZ.Lfd_Zeile_Sub;
+    END LOOP;
+  END IF;
+    --
+  IF po_Lfd_Zeile IS NULL THEN
+    po_Lfd_Zeile := NVL(v_MaxLine,0) + 1;
+    po_Lfd_Zeile_Sub := 0;
+  END IF;
+
+  --gloLogPRJ.detail( 'PO_LFD_ZEILE = ' ||  PO_LFD_ZEILE);
+  --gloLogPRJ.detail( 'PO_LFD_ZEILE_SUB = ' ||  PO_LFD_ZEILE_SUB);
+
+END getFirstChgPgz;
+
+--TODO: use a central package (entPGZprj) for deleting
+--      line sequence rows from a given position
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    delFromPos
+--
+-- BESCHREIBUNG: delete line sequence rows from a given position
+--
+-- HISTORIE:     hau 10.07.08 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE delFromPos (
+   pi_Pg_Id             IN   PG.PG_ID%TYPE,
+   pi_Anlage_Sub        IN   PGZ.ANLAGE_SUB%TYPE,
+   pi_Lfd_Zeile         IN   PGZ.LFD_ZEILE%TYPE,
+   pi_Lfd_Zeile_Sub     IN   PGZ.LFD_ZEILE_SUB%TYPE,
+   pi_Lfd_Nr_PgzA       IN   PGZA.LFD_NR_PGZA%TYPE,
+   pi_Version           IN   PG.VERSION%TYPE
+  )
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME||'delFromPos';
+  vTableName      VARCHAR2(64);
+  vVersion        pg.version%TYPE;
+  vLfd_Zeile_Start      pgz.Lfd_Zeile%TYPE;
+  vLfd_Zeile_Sub_Start  pgz.Lfd_Zeile_Sub%TYPE;
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+--  v_MaxLine            NUMBER := NULL;
+--  vPg                  PG%ROWTYPE;
+  vPgPrjRec       gloDefPrj.typPgPrjRec;
+  vPgzPrjRec      gloDefPrj.typPgzPrjRec;
+  vPgzPrjRec_L    gloDefPrj.typPgzPrjRec_L;
+  vPGZA_L         gloDefPgPES.typPgza_L;
+BEGIN
+
+    gloLogPrj.trace('-> del from Pos: PG_Id/Version '||pi_PG_Id||'/'||pi_Version
+      ||'  Anlage_Sub/Lfd_Zeile/_Sub/_Nr_PGZA '||pi_Anlage_Sub||'/'
+      ||pi_Lfd_Zeile||'/'||pi_Lfd_Zeile_Sub||'/'||pi_Lfd_Nr_PgzA, LOCATION);
+    -- initialize
+    vPgPrjRec := NULL;
+    vPgzPrjRec_L.DELETE;
+    vPgzA_L.DELETE;
+    --
+    -- read PG  to Tlg.PgId
+    IF pi_Pg_Id  IS NOT NULL  THEN
+      entPG.sel (pi_Pg_Id, vPgPrjRec);
+    ELSE
+      -- rollback if key is empty
+      -- TODO: NotExist fuer PG definieren
+      -- GloErr4PES.RaisePGNotExist(pi_Pg_Id);
+      gloErr4Glo.raiseRowNotExist (vTableName,pi_Pg_Id);
+    END IF;
+    -- check current version
+--TODO: entPgPESprj.checkPGVersion verwenden ?
+/*
+    vVersion := vPgPrjRec.vPg.Version;
+    kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                 , pi_VERSIONOLD => pi_Version
+                 , pi_KEY => pi_Pg_Id
+                 , pi_TableName => vTableName);
+*/
+    --
+    -- check PG.P_STATUS for DEL-FROM-POS is allowed
+    -- TODO: check PG.P_STATUS
+    --
+    -- PO step rows
+    -- first delete complete line sequence POstep rows, get first position
+    IF pi_lfd_Zeile_Sub = 0  THEN
+      -- complete POstep rows to delete
+      vLfd_Zeile_Start := pi_lfd_Zeile;
+    ELSE
+      vLfd_Zeile_Start := pi_lfd_Zeile + 1;
+    END IF;
+    --
+    vPgzPrjRec_L.DELETE;
+    FOR viPGZ IN (SELECT * FROM PGZ
+                   WHERE PG_ID = pi_Pg_Id
+                     AND NVL(ANLAGE_SUB,'ALL') = NVL(pi_Anlage_Sub,'ALL')
+                     AND LFD_ZEILE >= vLfd_Zeile_Start
+                     AND LFD_ZEILE_SUB = 0
+                   ORDER BY PG_ID, Lfd_Zeile DESC, Lfd_Zeile_Sub DESC)
+    LOOP
+      gloLogPrj.trace('-> Loop PO_step rows (_SUB = 0) PG_Id/Anlage_Sub/Lfd_Zeile/_Sub: '
+        ||viPGZ.Anlage_Sub||'/'||viPGZ.PG_Id||'/'||viPGZ.Lfd_Zeile||'/'
+        ||viPGZ.Lfd_Zeile_Sub, LOCATION);
+      entPGZ.sel (viPGZ.PG_Id, viPGZ.Lfd_Zeile, viPGZ.Lfd_Zeile_Sub, vPgzPrjRec );
+      vPgzPrjRec_L (vPgzPrjRec_L.Count + 1) := vPgzPrjRec;
+    END LOOP;
+    --
+    -- delete list of complete line sequence po-step rows
+    IF vPgzPrjRec_L.Count > 0  THEN
+      gloLogPrj.trace('-> deleteFAG: PG_Id/_LCount /'||vPgPrjRec.vPG.PG_Id||'/'
+        ||vPgzPrjRec_L.Count||'/  starting PG_Id/Lfd_Zeile/_Sub: '||'/'
+        ||vPgzPrjRec_L(vPgzPrjRec_L.Count).vPGZ.PG_Id||'/'
+        ||vPgzPrjRec_L(vPgzPrjRec_L.Count).vPGZ.Lfd_Zeile||'/'
+        ||vPgzPrjRec_L(vPgzPrjRec_L.Count).vPGZ.Lfd_Zeile_Sub, LOCATION);
+      kmpSEMPe.deleteFAG (vPgPrjRec, vPgzPrjRec_L, vEK, vEAttr_L);
+    END IF;
+    --
+--
+--TODO: Delete PGZA-Eintraege ab pi_Lfd_Nr_PgzA
+--
+    -- MAT step rows
+    -- second delete line sequence mat rows from the first po-step row to delete
+    vPgzPrjRec_L.DELETE;
+    IF pi_lfd_Zeile_Sub > 0  THEN
+      -- MAT-rows to delete
+      vLfd_Zeile_Start     := pi_lfd_Zeile;
+      vLfd_Zeile_Sub_Start := pi_lfd_Zeile_Sub;
+      FOR viPGZ IN (SELECT * FROM PGZ
+                     WHERE PG_ID = pi_Pg_Id
+                       AND NVL(ANLAGE_SUB,'ALL') = NVL(pi_Anlage_Sub,'ALL')
+                       AND LFD_ZEILE = vLfd_Zeile_Start
+                       AND LFD_ZEILE_SUB >= vLfd_Zeile_Sub_Start
+                     ORDER BY PG_ID, Lfd_Zeile DESC, Lfd_Zeile_Sub DESC)
+      LOOP
+        gloLogPrj.trace('-> Loop MAT rows (_SUB > 0) PG_Id/Anlage_Sub/Lfd_Zeile/_Sub: '
+          ||viPGZ.Anlage_Sub||'/'||viPGZ.PG_Id||'/'||viPGZ.Lfd_Zeile||'/'
+          ||viPGZ.Lfd_Zeile_Sub, LOCATION);
+        entPGZ.sel (viPGZ.PG_Id, viPGZ.Lfd_Zeile, viPGZ.Lfd_Zeile_Sub, vPgzPrjRec );
+        vPgzPrjRec_L (vPgzPrjRec_L.Count + 1) := vPgzPrjRec;
+      END LOOP;
+      -- delete list of line sequence mat rows
+      IF vPgzPrjRec_L.Count > 0  THEN
+      gloLogPrj.trace('-> deleteMAT: PG_Id/_LCount /'||vPgPrjRec.vPG.PG_Id||'/'
+        ||vPgzPrjRec_L.Count||'/  PG_Id/Lfd_Zeile/_Sub: '||'/'
+        ||vPgzPrjRec_L(vPgzPrjRec_L.Count).vPGZ.PG_Id||'/'
+        ||vPgzPrjRec_L(vPgzPrjRec_L.Count).vPGZ.Lfd_Zeile||'/'
+        ||vPgzPrjRec_L(vPgzPrjRec_L.Count).vPGZ.Lfd_Zeile_Sub, LOCATION);
+        kmpSEMPe.deleteMAT (vPgPrjRec, vPgzPrjRec_L, vEK, vEAttr_L);
+      END IF;
+    END IF;
+    --
+    -- check Status and increase version
+    kmpSEMPg.checkStatus (vPgPrjRec.vPg.PG_Id, NULL, NULL);
+    --
+END delFromPos;
+
+--
+-- ===========================================================================
+-- PROCEDURE:   processTlgPgChange
+--
+-- DESCRIPTION: changing a list of line sequences (insert, update or delete)
+--
+-- HISTORY:     Hau 30.06.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPgChange(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPgChange';
+  vTlg tlgAPSxPES.TPgChange;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  vTableName      VARCHAR2(64);
+  vWhereCond      VARCHAR2(1000);
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vPgPrjRec       gloDefPrj.typPgPrjRec;
+  vPgzPrjRec      gloDefPrj.typPgzPrjRec;
+  vPgzPrjRec_L    gloDefPrj.typPgzPrjRec_L;
+  vPGZA_L         entSEMDef.typPgza_L;
+  vME_ID_L        entSEMDef.typME_ID_L;
+  vPg             pg%ROWTYPE;
+  vLfd_Zeile_Start      pgz.Lfd_Zeile%TYPE;
+  vLfd_Zeile_Sub_Start  pgz.Lfd_Zeile_Sub%TYPE;
+  vTlgText        tlgAPSxPES.TTextChange;
+  vLfdPgza        NUMBER;
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  --<TODO>: na der Aul鰏er ist doch 黚erall die Tlg Schnittstelle
+  vEK.Ausloeser := NVL(vEK.Ausloeser, KMPSEMPEPRJ.Ausloeser_DlgPGMan);
+  vEK.Subsystem := NVL(vEK.SubSystem, gloDefPES.SUBSYSTEM_APS);
+  vEK.FreieInfo1 := LOCATION;
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPgPrj.PgChangePre(vTlg, bExecStdArb);
+  IF bExecStdArb  THEN
+    --
+    -- 1. loop over all affected line sequences to execute a DelFromPos
+    --
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPgChange,'0')) LOOP
+      gloLogprj.trace ('  1. Loop DelFromPos, PG Idx: '||vIdx||' of '
+        ||vTlg.CntPgChange||':  changeType/pgId/version/delFromPos/cntPgzData: '
+        || vTlg.PgChangeData(vIdx).Changetype
+        ||' / '|| vTlg.PgChangeData(vIdx).PgData.Pg.PgId
+        ||' / '|| vTlg.PgChangeData(vIdx).PgData.Pg.Version
+        ||' / '|| vTlg.PgChangeData(vIdx).FlagDelFromPos
+        ||' / '|| vTlg.PgChangeData(vIdx).PgData.cntPgRowData
+        ||' / ', LOCATION);
+      vTableName := 'PG';
+
+      -- only UPDATE
+      IF vTlg.PgChangeData(vIdx).ChangeType = kmpAPSDef.PG_UPD  THEN
+        gloLogprj.trace ('  1.1 DelFromPos, PG Idx: '||vIdx||' of '
+          ||vTlg.CntPgChange||':  changeType/pgId/version/delFromPos/cntPgzData: '
+          || vTlg.PgChangeData(vIdx).Changetype
+          ||' / '|| vTlg.PgChangeData(vIdx).PgData.Pg.PgId
+          ||' / '|| vTlg.PgChangeData(vIdx).PgData.Pg.Version
+          ||' / '|| vTlg.PgChangeData(vIdx).FlagDelFromPos
+          ||' / '|| vTlg.PgChangeData(vIdx).PgData.cntPgRowData
+          ||' / ', LOCATION);
+        -- initialize
+        kmpAPSxPES.initStmt;
+        vPgPrjRec := NULL;
+        --
+        -- read PG to Tlg.PgId
+        IF vTlg.PgChangeData(vIdx).PgData.Pg.PgId  IS NOT NULL  THEN
+          entPG.sel (vTlg.PgChangeData(vIdx).PgData.Pg.PgId, vPgPrjRec);
+        ELSE
+          -- rollback if key is empty
+          -- TODO: NotExist fuer PG definieren
+          -- GloErr4PES.RaisePGNotExist(vTlg.PgChangeData(vIdx).PgData.Pg.PgId);
+          gloErr4Glo.raiseRowNotExist (vTableName
+            ,vTlg.PgChangeData(vIdx).PgData.Pg.PgId);
+        END IF;
+        vEK.Anlage    := NVL(vPgPrjRec.vPg.Anlage, vEK.Anlage);
+        vEK.PG_Id     := NVL(vPgPrjRec.vPg.PG_Id, vEK.PG_Id);
+
+        -- check current version
+        vVersion := vPgPrjRec.vPg.Version;
+  --TODO: entPgPESprj.checkPGVersion verwenden ?
+        kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                     , pi_VERSIONOLD => vTlg.PgChangeData(vIdx).PgData.Pg.version
+                     , pi_KEY => vTlg.PgChangeData(vIdx).PgData.Pg.pgId
+                     , pi_TableName => vTableName);
+        --
+        -- execute del from Pos if flag was set
+        IF vTlg.PgChangeData(vIdx).FlagDelFromPos = glo.flag_Yes  THEN
+          -- delete part of line sequence first, loop over each aggregate part
+          FOR vIdy IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).CntPgRowDelFromPos,'0')) LOOP
+            delFromPos (NVL(vTlg.PgChangeData(vIdx).PgIdDelFromPos
+                           ,vTlg.PgChangeData(vIdx).PgData.Pg.PgId)
+                           ,vTlg.PgChangeData(vIdx).PgRowDelFromPos(vIdy).SubLine
+                           ,vTlg.PgChangeData(vIdx).PgRowDelFromPos(vIdy).SerialNumberDelFromPos
+                           ,vTlg.PgChangeData(vIdx).PgRowDelFromPos(vIdy).SerialNumberSubDelFromPos
+                           ,vTlg.PgChangeData(vIdx).PgRowDelFromPos(vIdy).SerialNumberPgRowOutDelFromPos
+                           ,vTlg.PgChangeData(vIdx).PgData.Pg.Version
+                           );
+            -- get actual PG-Data
+            entPG.sel (vTlg.PgChangeData(vIdx).PgData.Pg.PgId, vPgPrjRec);
+          END LOOP;
+        END IF;
+        --
+      END IF;
+    END LOOP;
+
+    -- 2. loop over all affected line sequences to Insert, Update or Delete
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPgChange,'0')) LOOP
+      gloLogprj.trace ('  2. Ins, Upd, Del, PG Idx: '||vIdx||' of '
+        ||vTlg.CntPgChange||':  changeType/pgId/version/delFromPos/cntPgzData: '
+        || vTlg.PgChangeData(vIdx).ChangeType
+        ||' / '|| vTlg.PgChangeData(vIdx).PgData.Pg.PgId
+        ||' / '|| vTlg.PgChangeData(vIdx).PgData.Pg.Version
+        ||' / '|| vTlg.PgChangeData(vIdx).FlagDelFromPos
+        ||' / '|| vTlg.PgChangeData(vIdx).PgData.cntPgRowData||' / ', LOCATION);
+      vTableName := 'PG';
+
+      -- I N S E R T
+      IF vTlg.PgChangeData(vIdx).ChangeType = kmpAPSDef.PG_INS  THEN
+        -- initialize
+        kmpAPSxPES.initStmt;
+        vPgPrjRec := NULL;
+        vPgzPrjRec_L.DELETE;
+        vPGZA_L.DELETE;
+        --
+        -- build list of columns for insert/update statement, loop over attributes of PG
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.Pg.CntAttribute,'0')) LOOP
+          gloLogprj.trace ('  PG AttrIdx: '||vIdy||' of '
+            ||vTlg.PgChangeData(vIdx).PgData.Pg.CntAttribute
+            ||':  AttributeName/Id/value: '
+            || vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeName||' / '
+            || vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId||' / '
+            || vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeValue
+            ||' / ', LOCATION);
+          IF vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId
+             NOT IN (kmpAPSDef.PG_PG_ID_ATTR_ID)  THEN
+            copy2PGPrj(vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId
+                      , vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeValue
+                      , vPgPrjRec);
+          ELSE
+            gloLogPrj.trace('-> PG: KeyColumn in attribute list is not used'||'/'
+              ||vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId||' / '
+              ||vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeName||' / '
+              ||vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeValue
+              ||'/', LOCATION);
+          END IF;
+        END LOOP;  -- Pg.CntAttribute
+        --
+        -- set identifikation and version
+        vPgPrjRec.vPG.PG_Id := vTlg.PgChangeData(vIdx).PgData.Pg.pgId;
+        vPgPrjRec.vPG.Version := 1;
+        vLfdPgza := 0;
+        --
+        -- PGZ
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.cntPgRowData,'0')) LOOP
+          gloLogprj.trace ('    PGZ Idx: '||vIdy||' of '
+            ||vTlg.PgChangeData(vIdx).PgData.cntPgRowData
+            ||':  pgId/lfd_Zeile/lfd_Zeile_Sub: '
+            || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.pgId||' / '
+            || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.SerialNumber||' / '
+            || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.SerialNumberSub
+            ||' / ', LOCATION);
+
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    PGZ AttrIdx: '||vIdy||'/'||vIdz||' of '
+              ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeName
+              ||' / '||  vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.PGZ_PG_ID_ATTR_ID
+                     , kmpAPSDef.PGZ_LFD_ZEILE_ATTR_ID
+                     , kmpAPSDef.PGZ_LFD_ZEILE_SUB_ATTR_ID)  THEN
+              copy2PGZPrj_L(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+                          , vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vPgzPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> PGZ: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- PGZ Attrib
+          -- set identifikation
+          vPgzPrjRec_L(vIdy).vPGZ.PG_Id
+            := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.pgId;
+          vPgzPrjRec_L(vIdy).vPGZ.Lfd_Zeile
+            := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.serialNumber;
+          vPgzPrjRec_L(vIdy).vPGZ.Lfd_Zeile_Sub
+            := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.serialNumberSub;
+          L_addPgzAttribs(vPgzPrjRec_L(vIdy));
+          -- PGZA
+          FOR vIda IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).CntPgRowOutputData,'0')) LOOP
+            gloLogprj.trace ('      PGZA Idx: '||vIda||' of '
+              ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).CntPgRowOutputData
+              ||':  pgId/lfd_Zeile/lfd_Zeile_Sub/lfd_Nr_PGZA: '
+              || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).pgId||' / '
+              || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumber||' / '
+              || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberSub||' / '
+              || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberPgRowOutput
+              ||' / ', LOCATION);
+
+            FOR vIdb IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).CntAttribute,'0')) LOOP
+              gloLogprj.trace ('      PGZA AttrIdx: '||vIdb||' of '
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).CntAttribute
+                ||':  AttributeName/Id/value: '
+                || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeName
+                ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId
+                ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeValue
+                ||' / ', LOCATION);
+              IF vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId
+                 NOT IN (kmpAPSDef.PGZA_PG_ID_ATTR_ID
+                       , kmpAPSDef.PGZA_LFD_ZEILE_ATTR_ID
+                       , kmpAPSDef.PGZA_LFD_ZEILE_SUB_ATTR_ID
+                       , kmpAPSDef.PGZA_LFD_NR_PGZA_ATTR_ID)  THEN
+                copy2PGZA_L(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId
+                            , vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeValue
+                            , vLfdPgza + vIda
+                            , vPGZA_L);
+              ELSE
+                gloLogPrj.trace('-> PG: KeyColumn in attribute list is not used'||'/'
+                  ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId||' / '
+                  ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeName||' / '
+                  ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeValue
+                  ||'/', LOCATION);
+              END IF;
+            END LOOP; -- PGZA Attrib
+            -- set identifikation
+            vPGZA_L(vLfdPgza + vIda).PG_Id
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).PgId;
+            vPGZA_L(vLfdPgza + vIda).Lfd_Zeile
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumber;
+            vPGZA_L(vLfdPgza + vIda).Lfd_Zeile_Sub
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberSub;
+            vPGZA_L(vLfdPgza + vIda).Lfd_Nr_PGZA
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberPgRowOutput;
+          END LOOP; -- PGZA
+          vLfdPgza := vLfdPgza + to_number(NVL(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).CntPgRowOutputData,'0'));
+        END LOOP; -- PGZ
+        --
+        -- Insert new line sequence
+        kmpSEMPe.createPG(vPgPrjRec, vPgzPrjRec_L, vPGZA_L, vEK, vEAttr_L);
+
+      -- U P D A T E
+      --TODO: hier ist noch festzulegen, wie ein Update erfolgen soll
+      --
+      ELSIF vTlg.PgChangeData(vIdx).Changetype = kmpAPSDef.PG_UPD  THEN
+        -- initialize
+        kmpAPSxPES.initStmt;
+        vPgPrjRec := NULL;
+        vPgzPrjRec_L.DELETE;
+        vPGZA_L.DELETE;
+        --
+        -- read PG to Tlg.PgId
+        IF vTlg.PgChangeData(vIdx).PgData.Pg.PgId  IS NOT NULL  THEN
+          --tabPG.sel (vTlg.PgChangeData(vIdx).PgData.Pg.PgId, vPg);
+          entPG.sel (vTlg.PgChangeData(vIdx).PgData.Pg.PgId, vPgPrjRec);
+        ELSE
+          -- rollback if key is empty
+          -- TODO: NotExist fuer PG definieren
+          -- GloErr4PES.RaisePGNotExist(vTlg.PgChangeData(vIdx).PgData.Pg.PgId);
+          gloErr4Glo.raiseRowNotExist (vTableName
+            ,vTlg.PgChangeData(vIdx).PgData.Pg.PgId);
+        END IF;
+
+        -- check current version, if not UPDATE with DelFromPos
+        vVersion := vPgPrjRec.vPg.Version;
+        -- execute del from Pos if flag was set
+        IF vTlg.PgChangeData(vIdx).FlagDelFromPos = glo.flag_Yes  THEN
+          -- current version was checked with DelFromPos
+          NULL;
+        ELSE
+  --TODO: entPgPESprj.checkPGVersion verwenden ?
+          kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                       , pi_VERSIONOLD => vTlg.PgChangeData(vIdx).PgData.Pg.version
+                       , pi_KEY => vTlg.PgChangeData(vIdx).PgData.Pg.pgId
+                       , pi_TableName => vTableName);
+        END IF;
+        --
+        -- build list of columns for update statement, loop over attributes of PG
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.Pg.CntAttribute,'0')) LOOP
+          gloLogprj.trace ('  PG AttrIdx: '||vIdy||' of '
+            ||vTlg.PgChangeData(vIdx).PgData.Pg.CntAttribute
+            ||':  AttributeName/Id/value: '
+            || vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeName||' / '
+            || vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId||' / '
+            || vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeValue
+            ||' / ', LOCATION);
+          IF vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId
+             NOT IN (kmpAPSDef.PG_PG_ID_ATTR_ID)  THEN
+            copy2PGPrj(vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId
+                      , vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeValue
+                      , vPgPrjRec);
+            kmpAPSxPES.buildUpdateStmt(vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeId,
+                            vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeValue);
+          ELSE
+            gloLogPrj.trace('-> Object '||vTableName
+              ||'  PgId in attribute list is not used'||'/'
+              ||vTlg.PgChangeData(vIdx).PgData.Pg.pgId||' / '
+              ||vTlg.PgChangeData(vIdx).PgData.Pg.Attribute(vIdy).AttributeValue
+              ||'/', LOCATION);
+          END IF;
+        END LOOP;  -- Pg.CntAttribute
+        --
+        -- increase version for update
+        vVersion := NVL(MOD(vVersion + 1,10000),1);
+        -- complete statement (version, ..)
+        kmpAPSxPES.completeUpdateStmt(vVersion);
+        -- build where condition and execute statement
+        -- TODO: soll der Tabellenname aus ddonl_attr/ddonl_obj ermittelt werden?
+        vWhereCond := 'PG_ID = '||''''||vTlg.PgChangeData(vIdx).PgData.Pg.pgId||'''' ;
+
+  -- TODO: new PES-function to update PgPRJrec instead of kmpAPSxPES.execUpdateStmt
+        kmpAPSxPES.execUpdateStmt  (vTableName, vWhereCond);
+        -- get actual PG-Data
+        entPG.sel (vTlg.PgChangeData(vIdx).PgData.Pg.PgId, vPgPrjRec);
+
+
+        -- PGZ
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.cntPgRowData,'0')) LOOP
+          gloLogprj.trace ('    PGZ Idx: '||vIdy||' of '
+            ||vTlg.PgChangeData(vIdx).PgData.cntPgRowData
+            ||':  pgId/lfd_Zeile/lfd_Zeile_Sub: '
+            || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.pgId
+            ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.serialNumber
+            ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.serialNumberSub
+            ||' / ', LOCATION);
+
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    PGZ AttrIdx: '||vIdz||' of '
+              ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeName
+              ||' / '||  vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.PGZ_PG_ID_ATTR_ID
+                     , kmpAPSDef.PGZ_LFD_ZEILE_ATTR_ID
+                     , kmpAPSDef.PGZ_LFD_ZEILE_SUB_ATTR_ID)  THEN
+              copy2PGZPrj_L(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+                          , vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vPgzPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> PGZ: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+            IF vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId IN ('6509')  THEN
+              -- ME_Id in Liste 黚ernehmen
+              vME_ID_L.DELETE;
+              vME_ID_L(1)
+                := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue;
+            END IF;
+          END LOOP; -- PGZ Attrib
+          -- set identifikation
+          vPgzPrjRec_L(vIdy).vPGZ.PG_Id
+            := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.pgId;
+          vPgzPrjRec_L(vIdy).vPGZ.Lfd_Zeile
+            := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.serialNumber;
+          vPgzPrjRec_L(vIdy).vPGZ.Lfd_Zeile_Sub
+            := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRow.serialNumberSub;
+          L_addPgzAttribs(vPgzPrjRec_L(vIdy));
+          -- insert
+          IF vPgzPrjRec_L(vIdy).vPGZ.Lfd_Zeile_Sub = 0  THEN
+            -- PO step row
+            kmpSEMPe.insertFAG(vPgPrjRec, vPgzPrjRec_L(vIdy), vEK, vEAttr_L);
+          ELSE
+            -- input material row
+            kmpSEMPe.appendMat(vPgPrjRec, vPgzPrjRec_L(vIdy).vPGZ.Lfd_Zeile
+              , vME_ID_L, vEK, vEAttr_L);
+            entPGZ.upd(vPgzPrjRec_L(vIdy));
+          END IF;
+
+          -- PGZA
+          FOR vIda IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).CntPgRowOutputData,'0')) LOOP
+            gloLogprj.trace ('      PGZA Idx: '||vIda||' of '
+              ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).CntPgRowOutputData
+              ||':  pgId/lfd_Zeile/lfd_Zeile_Sub/lfd_Nr_PGZA: '
+              || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).pgId
+              ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumber
+              ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberSub
+              ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberPgRowOutput
+              ||' / ', LOCATION);
+
+            FOR vIdb IN 1 .. to_number(NVL(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).CntAttribute,'0')) LOOP
+              gloLogprj.trace ('      PGZA AttrIdx: '||vIdb||' of '
+                ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).CntAttribute
+                ||':  AttributeName/Id/value: '
+                || vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeName
+                ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId
+                ||' / '|| vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeValue
+                ||' / ', LOCATION);
+              IF vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId
+                 NOT IN (kmpAPSDef.PGZA_PG_ID_ATTR_ID
+                       , kmpAPSDef.PGZA_LFD_ZEILE_ATTR_ID
+                       , kmpAPSDef.PGZA_LFD_ZEILE_SUB_ATTR_ID
+                       , kmpAPSDef.PGZA_LFD_NR_PGZA_ATTR_ID)  THEN
+                copy2PGZA_L(vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId
+                            , vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeValue
+                            , vIda
+                            , vPGZA_L);
+              ELSE
+                gloLogPrj.trace('-> PG: KeyColumn in attribute list is not used'||'/'
+                  ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeId||' / '
+                  ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeName||' / '
+                  ||vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).Attribute(vIdb).AttributeValue
+                  ||'/', LOCATION);
+              END IF;
+            END LOOP; -- PGZA Attrib
+            -- set identifikation
+            vPGZA_L(vIda).PG_Id
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).PgId;
+            vPGZA_L(vIda).Lfd_Zeile
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumber;
+            vPGZA_L(vIda).Lfd_Zeile_Sub
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberSub;
+            vPGZA_L(vIda).Lfd_Nr_PGZA
+              := vTlg.PgChangeData(vIdx).PgData.PgRowData(vIdy).PgRowOutputData(vIda).SerialNumberPgRowOutput;
+  -- TODO: PES-procedure to insert a PGZA
+            -- insert output material row
+            tabPGZA.ins(vPGZA_L(vIda));
+          END LOOP; -- PGZA
+        END LOOP; -- PGZ
+        -- nun alle MatZeilen, FAUZeilen und PG neu berechnen
+        kmpSEMPg.checkStatus(vPgPrjRec.vPG.PG_Id);
+
+
+  -- nicht mehr als eigene Funktion!
+      -- D E L  F R O M  P O S
+      -- ELSIF vTlg.PgChangeData(vIdx).Changetype = kmpAPSDef.PG_DEL_FROM_POS  THEN
+
+      -- D E L E T E
+      ELSIF vTlg.PgChangeData(vIdx).Changetype = kmpAPSDef.PG_DEL  THEN
+        -- initialize
+        kmpAPSxPES.initStmt;
+        vPgPrjRec := NULL;
+        vPgzPrjRec_L.DELETE;
+        vPGZA_L.DELETE;
+        --
+        gloLogPrj.trace('->  Delete PG:  PgId/Version'||'/'
+          ||vTlg.PgChangeData(vIdx).PgData.Pg.PgId||'/'
+          ||vTlg.PgChangeData(vIdx).PgData.Pg.version||'/', LOCATION);
+        -- read PG to Tlg.PgId
+        IF vTlg.PgChangeData(vIdx).PgData.Pg.PgId  IS NOT NULL  THEN
+          --tabPG.sel (vTlg.PgChangeData(vIdx).PgData.Pg.PgId, vPg);
+          entPG.sel (vTlg.PgChangeData(vIdx).PgData.Pg.PgId, vPgPrjRec);
+          vEK.Anlage    := NVL(vPgPrjRec.vPg.Anlage, vEK.Anlage);
+          vEK.PG_Id     := NVL(vPgPrjRec.vPg.PG_Id, vEK.PG_Id);
+        ELSE
+          -- rollback if key is empty
+          -- TODO: NotExist fuer PG definieren
+          -- GloErr4PES.RaisePGNotExist(vTlg.PgChangeData(vIdx).PgData.Pg.PgId);
+          gloErr4Glo.raiseRowNotExist (vTableName
+            ,vTlg.PgChangeData(vIdx).PgData.Pg.PgId);
+        END IF;
+        -- check current version
+        vVersion := vPgPrjRec.vPg.Version;
+  --TODO: entPgPESprj.checkPGVersion verwenden ?
+        kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                     , pi_VERSIONOLD => vTlg.PgChangeData(vIdx).PgData.Pg.version
+                     , pi_KEY => vTlg.PgChangeData(vIdx).PgData.Pg.PgId
+                     , pi_TableName => vTableName);
+        --
+        -- set identifikation and version
+        vPgPrjRec.vPG.PG_Id := vTlg.PgChangeData(vIdx).PgData.Pg.pgId;
+        vPgPrjRec.vPG.Version := vTlg.PgChangeData(vIdx).PgData.Pg.version;
+  -- TODO: die kmpPEPES(oder -PRJ)-Funktion muss entscheiden, welches Loeschen erfolgen soll
+        -- delete line sequence
+        IF SUBSTR(vPgPrjRec.vPG.P_Status,1,1) IN (entSEMDef.PGP_STATUS_GEPLANT,
+             entSEMDef.PGP_STATUS_GEBUCHT)  THEN
+          -- delete physically, if no production events
+          kmpSEMPe.deletePGPhys(vPgPrjRec, vEK, vEAttr_L);
+        ELSE
+          -- delete logically, in other cases
+          -- (undo release first will be done by statechange procedures)
+          kmpSEMPe.changePGState (pi_ANLAGE        => vPgPrjRec.vPG.Anlage,
+                                  pi_P_STATUSOLD   => vPgPrjRec.vPG.P_Status,
+                                  pi_P_STATUSNEW   => entSEMDef.PGP_STATUS_GELOESCHT,
+                                  pio_EK           => vEK,
+                                  pio_EAttr_L      => vEAttr_L);
+        END IF;
+      ELSE -- unknown ChangeType in Tlg
+        gloLogprj.trace ('  Pg Idx: '||vIdx||' of '||vTlg.CntPgChange
+          ||':  unknown changeType : '|| vTlg.PgChangeData(vIdx).Changetype
+          ||' for pgId/version/cntPgData: '|| vTlg.PgChangeData(vIdx).PgData.Pg.pgId
+          ||' / '|| vTlg.PgChangeData(vIdx).PgData.Pg.version
+          ||' / '|| vTlg.CntPgChange||' / ', LOCATION);
+      END IF;
+    END LOOP;  -- cntPgChange
+    --
+    -- changes on table TEXT
+    -- meve texte into the structure of an Text telegram
+    --
+    vTlgText.cntTextChange := to_number(NVL(vTlg.CntTextChange, '0'));
+    gloLogprj.trace ('TextChange: vTlgText.cntTextChange '
+      ||vTlgText.cntTextChange||' / ', LOCATION);
+    FOR vIdx IN 1 .. to_number(NVL(vTlgText.cntTextChange,'0')) LOOP
+      vTlgText.TextChangeData(vIdx) := vTlg.TextChange(vIdx);
+    END LOOP;
+    gloLogprj.trace ('End TextChange', LOCATION);
+    --
+    kmpAPSxPESTextArbPrj.changeText(vTlgText);
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPgPrj.PgChangePost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPgChange;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPgState
+--
+-- DESCRIPTION: changing p_status of line sequences
+--
+-- HISTORY:     Hau 16.07.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPgState(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPgState';
+  vTlg tlgAPSxPES.TPgState;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'PG';
+  vPgPrjRec       gloDefPrj.typPgPrjRec;
+BEGIN
+  -- load data from telegram
+  gloLogPrj.traceIn('load data',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  vEK.Ausloeser := NVL(vEK.Ausloeser, KMPSEMPEPRJ.Ausloeser_DlgPGMan);
+  vEK.Subsystem := NVL(vEK.SubSystem, gloDefPES.SUBSYSTEM_APS);
+  vEK.FreieInfo1 := LOCATION;
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPgPrj.PgStatePre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all affected line sequences
+    --
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPgState,'0')) LOOP
+      gloLogprj.trace ('  PGStat Idx: '||vIdx||' of '||vTlg.CntPgState
+        ||':  pgId/version/status/status_old: '|| vTlg.PgStateData(vIdx).PgId
+        ||' / '|| vTlg.PgStateData(vIdx).Version
+        ||' / '|| vTlg.PgStateData(vIdx).PgState
+        ||' / '|| vTlg.PgStateData(vIdx).PgStateOld||' / ', LOCATION);
+      --
+      -- initialize
+      vPgPrjRec := NULL;
+      --
+      -- read PG to Tlg.PgId
+      IF vTlg.PgStateData(vIdx).PgId  IS NOT NULL  THEN
+        entPG.sel (vTlg.PgStateData(vIdx).PgId, vPgPrjRec);
+      ELSE
+        -- rollback if key is empty
+        -- TODO: NotExist fuer PG definieren
+        -- GloErr4PES.RaisePGNotExist(vTlg.PgStateData(vIdx).PgId);
+        gloErr4Glo.raiseRowNotExist (vTableName,vTlg.PgStateData(vIdx).PgId);
+      END IF;
+      -- check current version
+      vVersion := vPgPrjRec.vPG.Version;
+  --TODO: entPgPESprj.checkPGVersion verwenden ?
+      kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                   , pi_VERSIONOLD => vTlg.PgStateData(vIdx).Version
+                   , pi_KEY => vTlg.PgStateData(vIdx).PgId
+                   , pi_TableName => vTableName);
+      --
+      vEK.Anlage    := NVL(vPgPrjRec.vPg.Anlage, vEK.Anlage);
+      vEK.PG_Id     := NVL(vPgPrjRec.vPg.PG_Id, vEK.PG_Id);
+      -- Update PG.P_Status
+      gloLogprj.trace ('  PGStat Idx: '||vIdx||' of '||vTlg.CntPgState
+        ||':   pgId/version / line: '|| vTlg.PgStateData(vIdx).PgId
+        ||'/'|| vTlg.PgStateData(vIdx).Version||' / '|| vEK.Anlage
+        ||' set P_Status from <'|| tabVLPGP_STATUS.getDISPLAYTEXT(vPgPrjRec.vPg.P_Status)
+        ||' ('||vPgPrjRec.vPg.P_Status||')> to '
+        ||'<'||tabVLPGP_STATUS.getDISPLAYTEXT(vTlg.PgStateData(vIdx).PgState)
+        ||' ('||vTlg.PgStateData(vIdx).PgState||')>', LOCATION);
+      kmpSEMPe.changePGState (pi_ANLAGE        => vPgPrjRec.vPG.Anlage,
+                              pi_P_STATUSOLD   => vPgPrjRec.vPG.P_Status,
+                              pi_P_STATUSNEW   => vTlg.PgStateData(vIdx).PgState,
+                              pio_EK           => vEK,
+                              pio_EAttr_L      => vEAttr_L);
+      --
+    END LOOP;  -- cntPgStat
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPgPrj.PgStatePost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      --gloLogprj.warn('EXCEPTION: '||dbms_utility.format_call_stack,LOCATION);
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPgState;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgProgramSequence
+--
+-- DESCRIPTION: changing line and date for a list of line sequences
+--
+-- HISTORY:     Hau 27.10.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgProgramSequence(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgProgramSequence';
+  vTlg tlgAPSxPES.TProgramSequence;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  vTableName      VARCHAR2(64);
+  vWhereCond      VARCHAR2(1000);
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vPgPrjRec       gloDefPrj.typPgPrjRec;
+  vAnlageOld      PG.Anlage%TYPE;
+  vPgzPrjRec      gloDefPrj.typPgzPrjRec;
+  vPgzPrjRec_L    gloDefPrj.typPgzPrjRec_L;
+  vPGZA_L         gloDefPgPES.typPgza_L;
+  vPg             pg%ROWTYPE;
+
+BEGIN
+
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  --    dlgToolsPESprj.copyrEKprj2EKprj(pi_Ereigniskontext, vEK);
+  --    dlgToolsPES.copytEA2EreignisAttr_L(entDynMerkmalPES.Partner_BDE,
+    --      pi_Ereignisattribute, vEAttr_L);
+  vEK.Ausloeser := NVL(vEK.Ausloeser, KMPSEMPEPRJ.Ausloeser_DlgPGMan);
+
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPgPrj.ProgramSequencePre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all affected line sequences to update
+    gloLogPrj.trace('-> loop PG, Cnt: '||to_number(NVL(vTlg.cntPg,'0'))
+      , LOCATION);
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.cntPg,'0')) LOOP
+      gloLogprj.trace (' Update sequence, PG Idx: '||vIdx||' of '||vTlg.CntPg
+        ||':  pgId/version/cntPgzData: '||' / '|| vTlg.PgData(vIdx).Pg.PgId
+        ||' / '|| vTlg.PgData(vIdx).Pg.Version
+        ||' / '|| vTlg.PgData(vIdx).CntPgRowData||' / ', LOCATION);
+      vTableName := 'PG';
+
+  --TODO: hier noch festzulegen, wie ein Update als PES-Funktion erfolgen soll
+      --
+      -- initialize
+      kmpAPSxPES.initStmt;
+      vPgPrjRec := NULL;
+      --
+      -- read PG to Tlg.PgId
+      IF vTlg.PgData(vIdx).Pg.PgId  IS NOT NULL  THEN
+        entPG.sel (vTlg.PgData(vIdx).Pg.PgId, vPgPrjRec);
+        vAnlageOld := vPgPrjRec.vPg.anlage;
+      ELSE
+        -- rollback if key is empty
+        -- TODO: NotExist fuer PG definieren
+        -- GloErr4PES.RaisePGNotExist(vTlg.PgData(vIdx).Pg.PgId);
+        gloErr4Glo.raiseRowNotExist (vTableName,vTlg.PgData(vIdx).Pg.PgId);
+      END IF;
+
+      -- check current version
+  --TODO: entPgPESprj.checkPGVersion verwenden ?
+      kmpAPSxPES.checkVersion ( pi_VERSIONACT => vPgPrjRec.vPg.Version
+                   , pi_VERSIONOLD => vTlg.PgData(vIdx).Pg.version
+                   , pi_KEY => vTlg.PgData(vIdx).Pg.pgId
+                   , pi_TableName => vTableName);
+      --
+      -- build list of columns for update statement, loop over attributes of PG
+      FOR vIdy IN 1 .. to_number(NVL(vTlg.PgData(vIdx).Pg.CntAttribute,'0')) LOOP
+        gloLogprj.trace ('  PG AttrIdx: '||vIdy||' of '
+          ||vTlg.PgData(vIdx).Pg.CntAttribute
+          ||':  AttributeName/Id/value: '
+          || vTlg.PgData(vIdx).Pg.Attribute(vIdy).AttributeName
+          ||' / '|| vTlg.PgData(vIdx).Pg.Attribute(vIdy).AttributeId
+          ||' / '|| vTlg.PgData(vIdx).Pg.Attribute(vIdy).AttributeValue
+          ||' / ', LOCATION);
+        IF vTlg.PgData(vIdx).Pg.Attribute(vIdy).AttributeId
+           NOT IN (kmpAPSDef.PG_PG_ID_ATTR_ID)  THEN
+          copy2PGPrj(vTlg.PgData(vIdx).Pg.Attribute(vIdy).AttributeId
+                    , vTlg.PgData(vIdx).Pg.Attribute(vIdy).AttributeValue
+                    , vPgPrjRec);
+        ELSE
+          gloLogPrj.trace('-> Object '||vTableName
+            ||'  PgId in attribute list is not used'||'/'
+            ||vTlg.PgData(vIdx).Pg.pgId||' / '
+            ||vTlg.PgData(vIdx).Pg.Attribute(vIdy).AttributeValue
+            ||'/', LOCATION);
+        END IF;
+      END LOOP;  -- Pg.CntAttribute
+      --
+      -- increase version only if the line was changed (not with date changes)
+      IF vAnlageOld != vPgPrjRec.vPg.Anlage  THEN
+        vPgPrjRec.vPg.Version := NVL(vPgPrjRec.vPg.Version + 1,1);
+      END IF;
+
+  -- TODO: new PES-function to change/update Pg
+      gloLogprj.trace (' Update sequence, PG Idx: '||vIdx||' of '||vTlg.cntPg
+        ||':  pgId/old/new version: '
+        ||' / '|| vTlg.PgData(vIdx).Pg.pgId||' / '|| vTlg.PgData(vIdx).Pg.version
+        ||' / '|| vPgPrjRec.vPg.Version||' / ', LOCATION);
+      entPG.upd (vPgPrjRec);
+
+      -- PGZ
+      vPgzPrjRec_L.DELETE;
+      gloLogPrj.trace('->  loop PGZ, Cnt: '
+        ||to_number(NVL(vTlg.PgData(vIdx).CntPgRowData,'0')), LOCATION);
+      FOR vIdy IN 1 .. to_number(NVL(vTlg.PgData(vIdx).CntPgRowData,'0')) LOOP
+        gloLogprj.trace ('    PGZ Idx: '||vIdy||' of '
+          ||vTlg.PgData(vIdx).CntPgRowData
+          ||':  pgId/lfd_Zeile/lfd_Zeile_Sub: '
+          || vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.PgId
+          ||' / '|| vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.SerialNumber
+          ||' / '|| vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.SerialNumberSub
+          ||' / ', LOCATION);
+        -- select PGZ
+        entPGZ.sel (vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.PgId,
+                    vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.SerialNumber,
+                    vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.SerialNumberSub,
+                    vPgzPrjRec);
+        vPgzPrjRec_L(vIdy) := vPgzPrjRec;
+        FOR vIdz IN 1 .. to_number(NVL(vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.CntAttribute,'0')) LOOP
+          gloLogprj.trace ('    PGZ AttrIdx: '||vIdz||' of '
+            ||vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.CntAttribute
+            ||':  AttributeName/Id/value: '
+            || vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeName
+            ||' / '||  vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+            ||' / '|| vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+            ||' / ', LOCATION);
+          IF vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+             NOT IN (kmpAPSDef.PGZ_PG_ID_ATTR_ID
+                   , kmpAPSDef.PGZ_LFD_ZEILE_ATTR_ID
+                   , kmpAPSDef.PGZ_LFD_ZEILE_SUB_ATTR_ID)  THEN
+            copy2PGZPrj_L(vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId
+                        , vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+                        , vIdy
+                        , vPgzPrjRec_L);
+          ELSE
+            gloLogPrj.trace('-> PGZ: KeyColumn in attribute list is not used'||'/'
+              ||vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeId||' / '
+              ||vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeName||' / '
+              ||vTlg.PgData(vIdx).PgRowData(vIdy).PgRow.Attribute(vIdz).AttributeValue
+              ||'/', LOCATION);
+          END IF;
+        END LOOP; -- PGZ Attrib
+        --gloLogPrj.trace('->   copy vPgzPrjRec_L, vIdy='||vIdy||'/', LOCATION);
+        vPgzPrjRec := vPgzPrjRec_L(vIdy);
+        --gloLogPrj.trace('->   update vPgzPrjRec, vIdy='||vIdy||'/', LOCATION);
+        entPGZ.upd (vPgzPrjRec_L(vIdy));
+
+        -- PGZA
+        gloLogprj.trace ('   PGZA changed with PGZ.Anlage: '
+          ||vPgzPrjRec_L(vIdy).vPGZ.PG_Id
+          ||':  pgId/lfd_Zeile/lfd_Zeile_Sub: '|| vPgzPrjRec_L(vIdy).vPgz.pg_Id
+          ||' / '|| vPgzPrjRec_L(vIdy).vPgz.lfd_Zeile
+          ||' / '|| vPgzPrjRec_L(vIdy).vPgz.lfd_Zeile_Sub
+          ||' / Idy='||vIdy||'/', LOCATION);
+  -- TODO: PES-procedure ... to change PGZA
+        -- update output material rows in  PGZA
+        UPDATE PGZA
+           SET anlage = vPgzPrjRec_L(vIdy).vPgz.anlage
+         WHERE pg_id = vPgzPrjRec_L(vIdy).vPgz.pg_id
+           AND lfd_zeile = vPgzPrjRec_L(vIdy).vPgz.lfd_zeile
+           AND lfd_zeile_sub = vPgzPrjRec_L(vIdy).vPgz.lfd_zeile_sub
+           AND anlage <> vPgzPrjRec_L(vIdy).vPgz.anlage
+           --AND sys_kz = klaeren, ob notwendig
+           ;
+        gloLogPrj.trace('->   end update PGZA', LOCATION);
+      END LOOP; -- PGZ
+      gloLogPrj.trace('->  end loop PGZ, Cnt: '
+        ||to_number(NVL(vTlg.PgData(vIdx).CntPgRowData,'0')), LOCATION);
+
+    END LOOP;  -- cntPrograms
+    gloLogPrj.trace('-> end loop PG, Cnt: '||to_number(NVL(vTlg.cntPg,'0'))
+      , LOCATION);
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPgPrj.ProgramSequencePost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgProgramSequence;
+
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgGetPgCapCheck
+--
+-- DESCRIPTION: processing a capacity check on a line sequence
+--
+-- HISTORY:     Hau 04.12.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgGetPgCapCheck(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgGetPgCapCheck';
+  vTlg tlgAPSxPES.TGetPgCapCheck;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  --
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPgPrj.GetPgCapCheckPre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    --
+    -- execute the database task
+    --
+    gloLog.trace('loop over '||vTlg.CntPgCapChkData
+      ||' capacity check(s) on line Sequence '||vTlg.PGId, LOCATION);
+    --
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPgCapChkData,'0')) LOOP
+      gloLog.trace('execute capacity check '||vIdx||' (of '||vTlg.CntPgCapChkData
+        ||')  on line Sequence '||vTlg.PGId, LOCATION);
+      --
+      -- TODO: implement the capacity check on the line sequence
+      --
+      --
+    END LOOP;
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPgPrj.GetPgCapCheckPost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APSPgCapCheck(kmpAPSDef.SESSIONID, vTlg, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgGetPgCapCheck;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgDatabaseTask
+--
+-- DESCRIPTION: processing a database task (execution of SQL- or PL/SQL-code)
+--
+-- HISTORY:     Hau 04.12.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgDatabaseTask(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgDatabaseTask';
+  vTlg tlgAPSxPES.TDatabaseTask;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  --
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPgPrj.DatabaseTaskPre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- execute the database task
+    --
+    gloLog.trace('execute the database task: '||vTlg.TaskId
+                 ||'  with scope:'||vTlg.scope, LOCATION);
+    --
+    -- TODO: implement the database task execution
+    --
+    --
+	
+	IF (UPPER(vTlg.TaskId) = TASKID_PRREQ) THEN
+      gloLog.trace('calling kmpPuPOPrj.processCreatePuPO' , LOCATION);
+      kmpPRPrj.processCreatePrPO (vTlg, pi_Date);
+    END IF;
+	
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPgPrj.DatabaseTaskPost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgDatabaseTask;
+
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Fri May 09 08:42:45 CEST 2008
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'ErrorHandler';
+  vMsgIdAnswer  PLS_INTEGER;
+BEGIN
+  gloLogPRJ.err('Fehler <'||pi_SQLCode||'> bei Verarb. von TlgType <'
+    || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Fehlermeldung: '|| pi_ErrMesg ||'>.', LOCATION);
+END ErrorHandler;
+
+END kmpAPSxPESPgArbPrj;
+/

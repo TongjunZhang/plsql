@@ -1,0 +1,1155 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+kmpODArbPrj  AS
+-- =========================================================================
+--              Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:     kmpODArbPrj
+--
+-- DESCRIPTION: generated package to handle downloaded data from OD
+--
+-- HISTORY:     VAMAMES 2013-12-06 11:05 generated
+--
+-- =========================================================================
+-- @NOWRAP
+
+-- Local constants
+-- ---------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpODArbPrj.';
+
+
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_storErrInfoOD2POL
+--
+-- DESCRIPTION:  for telegram received insert to ODT_tables and to ERP_CONTROL
+--               using oracle AUTONOMOUS TRANSACTION and set ControlId to TlgInfo
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_storErrInfoOD2POL(
+  pi_TlgName    IN  VARCHAR2
+ ,pi_Tlg        IN  tlgODxPOLPrj.TErrInfoOD2POL
+ ,po_ControlID  OUT ERP_CONTROL.ControlId%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_storErrInfoOD2POL';
+  PRAGMA AUTONOMOUS_TRANSACTION;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgID        VARCHAR2(80);
+  vSystem       VARCHAR2(32);
+  vTlgEnqDate   DATE;
+  vIsResent     BOOLEAN           := FALSE;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+
+BEGIN
+  gloLogPrj.traceIN('BEGIN autonomous transaction', LOCATION);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+  vTlgId      := NVL(pi_Tlg.ODHeader.TlgId, vTlgMsgID);
+  vSystem     := SIBBSYSTEM;
+
+  -- call  control package to set ControlId or get ControlID on resent
+  kmpERPControl.setControl4ARB(pi_TlgName, vTlgMsgId, vTlgId, vSystem, vControlID, vIsResent);
+
+  IF NOT vIsResent THEN
+    tlgODStoreForRcvPrj.storeErrInfoOD2POL(
+                      pi_Tlg         => pi_Tlg
+                     ,pi_ControlId   => vControlId
+                     ,pi_TlgMsgID    => vTlgMsgID
+                     ,pi_TlgEnq_Date => vTlgEnqDate);
+  END IF;
+
+  -- set controlId to TlgInfo Attr4 to be used with error handler
+  vTlgInfo.Attr4 := vControlId;
+  vTlgInfo.Attr1 := vControlId; -- to keep compatibility to previous handling
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  po_ControlID   := vControlId;
+
+  COMMIT; -- set commit to autonomous transaction
+  gloLogPrj.traceOut('COMMIT to autonomous transaction done', LOCATION);
+
+END L_storErrInfoOD2POL; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_storPOCombConfOD2POL
+--
+-- DESCRIPTION:  for telegram received insert to ODT_tables and to ERP_CONTROL
+--               using oracle AUTONOMOUS TRANSACTION and set ControlId to TlgInfo
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_storPOCombConfOD2POL(
+  pi_TlgName    IN  VARCHAR2
+ ,pi_Tlg        IN  tlgODxPOLPrj.TPOCombConfOD2POL
+ ,po_ControlID  OUT ERP_CONTROL.ControlId%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_storPOCombConfOD2POL';
+  PRAGMA AUTONOMOUS_TRANSACTION;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgID        VARCHAR2(80);
+  vSystem       VARCHAR2(32);
+  vTlgEnqDate   DATE;
+  vIsResent     BOOLEAN           := FALSE;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+
+BEGIN
+  gloLogPrj.traceIN('BEGIN autonomous transaction', LOCATION);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+  vTlgId      := NVL(pi_Tlg.ODHeader.TlgId, vTlgMsgID);
+  vSystem     := SIBBSYSTEM;
+
+  -- call  control package to set ControlId or get ControlID on resent
+  kmpERPControl.setControl4ARB(pi_TlgName, vTlgMsgId, vTlgId, vSystem, vControlID, vIsResent);
+
+  IF NOT vIsResent THEN
+    tlgODStoreForRcvPrj.storePOCombConfOD2POL(
+                      pi_Tlg         => pi_Tlg
+                     ,pi_ControlId   => vControlId
+                     ,pi_TlgMsgID    => vTlgMsgID
+                     ,pi_TlgEnq_Date => vTlgEnqDate);
+  END IF;
+
+  -- set controlId to TlgInfo Attr4 to be used with error handler
+  vTlgInfo.Attr4 := vControlId;
+  vTlgInfo.Attr1 := vControlId; -- to keep compatibility to previous handling
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  po_ControlID   := vControlId;
+
+  COMMIT; -- set commit to autonomous transaction
+  gloLogPrj.traceOut('COMMIT to autonomous transaction done', LOCATION);
+
+END L_storPOCombConfOD2POL; -- =============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_storPOCounterOD2POL
+--
+-- DESCRIPTION:  for telegram received insert to ODT_tables and to ERP_CONTROL
+--               using oracle AUTONOMOUS TRANSACTION and set ControlId to TlgInfo
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_storPOCounterOD2POL(
+  pi_TlgName    IN  VARCHAR2
+ ,pi_Tlg        IN  tlgODxPOLPrj.TPOCounterOD2POL
+ ,po_ControlID  OUT ERP_CONTROL.ControlId%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_storPOCounterOD2POL';
+  PRAGMA AUTONOMOUS_TRANSACTION;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgID        VARCHAR2(80);
+  vSystem       VARCHAR2(32);
+  vTlgEnqDate   DATE;
+  vIsResent     BOOLEAN           := FALSE;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+
+BEGIN
+  gloLogPrj.traceIN('BEGIN autonomous transaction', LOCATION);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+  vTlgId      := NVL(pi_Tlg.ODHeader.TlgId, vTlgMsgID);
+  vSystem     := SIBBSYSTEM;
+
+  -- call  control package to set ControlId or get ControlID on resent
+  kmpERPControl.setControl4ARB(pi_TlgName, vTlgMsgId, vTlgId, vSystem, vControlID, vIsResent);
+
+  IF NOT vIsResent THEN
+    tlgODStoreForRcvPrj.storePOCounterOD2POL(
+                      pi_Tlg         => pi_Tlg
+                     ,pi_ControlId   => vControlId
+                     ,pi_TlgMsgID    => vTlgMsgID
+                     ,pi_TlgEnq_Date => vTlgEnqDate);
+  END IF;
+
+  -- set controlId to TlgInfo Attr4 to be used with error handler
+  vTlgInfo.Attr4 := vControlId;
+  vTlgInfo.Attr1 := vControlId; -- to keep compatibility to previous handling
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  po_ControlID   := vControlId;
+
+  COMMIT; -- set commit to autonomous transaction
+  gloLogPrj.traceOut('COMMIT to autonomous transaction done', LOCATION);
+
+END L_storPOCounterOD2POL; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_storProdOrderOD2POL
+--
+-- DESCRIPTION:  for telegram received insert to ODT_tables and to ERP_CONTROL
+--               using oracle AUTONOMOUS TRANSACTION and set ControlId to TlgInfo
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_storProdOrderOD2POL(
+  pi_TlgName    IN  VARCHAR2
+ ,pi_Tlg        IN  tlgODxPOLPrj.TProdOrderOD2POL
+ ,po_ControlID  OUT ERP_CONTROL.ControlId%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_storProdOrderOD2POL';
+  PRAGMA AUTONOMOUS_TRANSACTION;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgID        VARCHAR2(80);
+  vSystem       VARCHAR2(32);
+  vTlgEnqDate   DATE;
+  vIsResent     BOOLEAN           := FALSE;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+
+BEGIN
+  gloLogPrj.traceIN('BEGIN autonomous transaction', LOCATION);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+  vTlgId      := NVL(pi_Tlg.ODHeader.TlgId, vTlgMsgID);
+  vSystem     := SIBBSYSTEM;
+
+  -- call  control package to set ControlId or get ControlID on resent
+  kmpERPControl.setControl4ARB(pi_TlgName, vTlgMsgId, vTlgId, vSystem, vControlID, vIsResent);
+
+  IF NOT vIsResent THEN
+    tlgODStoreForRcvPrj.storeProdOrderOD2POL(
+                      pi_Tlg         => pi_Tlg
+                     ,pi_ControlId   => vControlId
+                     ,pi_TlgMsgID    => vTlgMsgID
+                     ,pi_TlgEnq_Date => vTlgEnqDate);
+  END IF;
+
+  -- set controlId to TlgInfo Attr4 to be used with error handler
+  vTlgInfo.Attr4 := vControlId;
+  vTlgInfo.Attr1 := vControlId; -- to keep compatibility to previous handling
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  po_ControlID   := vControlId;
+
+  COMMIT; -- set commit to autonomous transaction
+  gloLogPrj.traceOut('COMMIT to autonomous transaction done', LOCATION);
+
+END L_storProdOrderOD2POL; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_storRequestPOCloseOD2POL
+--
+-- DESCRIPTION:  for telegram received insert to ODT_tables and to ERP_CONTROL
+--               using oracle AUTONOMOUS TRANSACTION and set ControlId to TlgInfo
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_storRequestPOCloseOD2POL(
+  pi_TlgName    IN  VARCHAR2
+ ,pi_Tlg        IN  tlgODxPOLPrj.TRequestPOCloseOD2POL
+ ,po_ControlID  OUT ERP_CONTROL.ControlId%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_storRequestPOCloseOD2POL';
+  PRAGMA AUTONOMOUS_TRANSACTION;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgID        VARCHAR2(80);
+  vSystem       VARCHAR2(32);
+  vTlgEnqDate   DATE;
+  vIsResent     BOOLEAN           := FALSE;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+
+BEGIN
+  gloLogPrj.traceIN('BEGIN autonomous transaction', LOCATION);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+  vTlgId      := NVL(pi_Tlg.ODHeader.TlgId, vTlgMsgID);
+  vSystem     := SIBBSYSTEM;
+
+  -- call  control package to set ControlId or get ControlID on resent
+  kmpERPControl.setControl4ARB(pi_TlgName, vTlgMsgId, vTlgId, vSystem, vControlID, vIsResent);
+
+  IF NOT vIsResent THEN
+    tlgODStoreForRcvPrj.storeRequestPOCloseOD2POL(
+                      pi_Tlg         => pi_Tlg
+                     ,pi_ControlId   => vControlId
+                     ,pi_TlgMsgID    => vTlgMsgID
+                     ,pi_TlgEnq_Date => vTlgEnqDate);
+  END IF;
+
+  -- set controlId to TlgInfo Attr4 to be used with error handler
+  vTlgInfo.Attr4 := vControlId;
+  vTlgInfo.Attr1 := vControlId; -- to keep compatibility to previous handling
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  po_ControlID   := vControlId;
+
+  COMMIT; -- set commit to autonomous transaction
+  gloLogPrj.traceOut('COMMIT to autonomous transaction done', LOCATION);
+
+END L_storRequestPOCloseOD2POL; -- =========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    handleErrInfoOD2POL
+--
+-- DESCRIPTION:  processing data for telegram ErrInfoOD2POL
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE handleErrInfoOD2POL(
+  pi_TlgType IN gloTlg.typTlgType
+ ,pi_TlgData IN gloTlg.typTlgData
+ ,pi_Date    IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'handleErrInfoOD2POL';
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vErrorText    VARCHAR2(1000);
+  vTlg          tlgODxPOLPrj.TErrInfoOD2POL;
+  vMsgBuf       tc_csvBuf2.TBuffer;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgEnqDate   DATE;
+  vTimestamp    TIMESTAMP;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+  vVerify       BOOLEAN := FALSE;
+  vHandleType   VARCHAR2(20);  -- new, update, delete
+  vAction       DDSAP_ACTION.ACTION%TYPE := pi_TlgType; -- telegram name is default
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtODT_ErrInfoOD2POL                     tabODT_ErrInfoOD2POL.typTabRow;
+  vtODT_ODErrDetail                       tabODT_ODErrDetail.typTabRow;
+  vtODT_ODHeader                          tabODT_ODHeader.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like ODT_
+
+BEGIN
+  gloLogPrj.trace('receive '|| pi_TlgType || ' MsgId <' ||
+                  TO_CHAR(vTlgInfo.Id)    || '> ----> '  ||
+                  TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+  vTimestamp := CURRENT_TIMESTAMP; -- set timestamp
+
+  -- trigger recompile of the package used within the error handler
+  -- because error handler does not do an automatic recompile and retry
+  kmpODErrorPrj.init;
+
+  -- get data from CLOB
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgODxPOLPrj.load (vMsgBuf, vTlg, NULL);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+
+  -- call store telegram content to DB using autonomous transaction
+  L_storErrInfoOD2POL(pi_TlgName   => pi_TlgType
+                     ,pi_Tlg       => vTlg
+                     ,po_ControlID => vControlId);
+
+  -- bulk collects to all tables used with the telegram
+  SELECT * BULK COLLECT INTO vtODT_ErrInfoOD2POL FROM ODT_ErrInfoOD2POL
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_ODErrDetail FROM ODT_ODErrDetail
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_ODHeader FROM ODT_ODHeader
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+
+  -- get action to be used with the telegram
+  vAction := kmpERPControl.getAndSetAction4Receive(pi_TlgName   => pi_TlgType
+                                                  ,pi_ControlId => vControlId);
+
+  -- verify received data
+  vVerify := kmpODArbVerifyPrj.isValidErrInfoOD2POL(
+                 pi_ControlId                 => vControlId
+                ,pi_tODT_ErrInfoOD2POL        => vtODT_ErrInfoOD2POL
+                ,pi_tODT_ODErrDetail          => vtODT_ODErrDetail
+                ,pi_tODT_ODHeader             => vtODT_ODHeader
+                ,po_HandleType                => vHandleType
+                ,po_ErrorText                 => vErrorText);
+
+  IF NOT vVerify THEN
+    gloERR4ERP.raiseERPMsgError(pi_Text => 'ErrInfoOD2POL verify not passed: '||
+                                           vErrorText);
+  END IF;
+
+  kmpODxPOL_INPrj.dispatchErrInfoOD2POL(
+                 pi_Action                     => vAction
+                ,pi_tODT_ERRINFOOD2POL         => vtODT_ERRINFOOD2POL
+                ,pi_tODT_ODERRDETAIL           => vtODT_ODERRDETAIL
+                ,pi_tODT_ODHEADER              => vtODT_ODHEADER
+      );
+
+  gloLogPrj.trace('start processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  kmpODRcvPrj.bookErrInfoOD2POL(
+                 pi_ControlId                  => vControlId
+                ,pi_HandleType                 => vHandleType
+      );
+
+  gloLogPrj.trace('end processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  -- handle after receive: update ERP_CONTROL for state finished
+  kmpERPControl.postTlgReceive(pi_ControlId => vControlId);
+
+  gloLogPrj.traceOut('<'||kmpERPUtilsPrj.getDiffTimeStr(vTimestamp, CURRENT_TIMESTAMP) ||
+                     '> total processing time to tlg '   ||pi_TlgType||
+                     ' MsgId <'    ||TO_CHAR(vTlgInfo.Id)||'> ', LOCATION);
+END handleErrInfoOD2POL; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    handlePOCombConfOD2POL
+--
+-- DESCRIPTION:  processing data for telegram POCombConfOD2POL
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE handlePOCombConfOD2POL(
+  pi_TlgType IN gloTlg.typTlgType
+ ,pi_TlgData IN gloTlg.typTlgData
+ ,pi_Date    IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'handlePOCombConfOD2POL';
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vErrorText    VARCHAR2(1000);
+  vTlg          tlgODxPOLPrj.TPOCombConfOD2POL;
+  vMsgBuf       tc_csvBuf2.TBuffer;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgEnqDate   DATE;
+  vTimestamp    TIMESTAMP;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+  vVerify       BOOLEAN := FALSE;
+  vHandleType   VARCHAR2(20);  -- new, update, delete
+  vAction       DDSAP_ACTION.ACTION%TYPE := pi_TlgType; -- telegram name is default
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtODT_ODHeader                          tabODT_ODHeader.typTabRow;
+  vtODT_POCombConfOD2POL                  tabODT_POCombConfOD2POL.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like ODT_
+  vtMAT                                   tabMAT.typTabRow;
+
+BEGIN
+  gloLogPrj.trace('receive '|| pi_TlgType || ' MsgId <' ||
+                  TO_CHAR(vTlgInfo.Id)    || '> ----> '  ||
+                  TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+  vTimestamp := CURRENT_TIMESTAMP; -- set timestamp
+
+  -- trigger recompile of the package used within the error handler
+  -- because error handler does not do an automatic recompile and retry
+  kmpODErrorPrj.init;
+
+  -- get data from CLOB
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgODxPOLPrj.load (vMsgBuf, vTlg, NULL);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+
+  -- call store telegram content to DB using autonomous transaction
+  L_storPOCombConfOD2POL(pi_TlgName   => pi_TlgType
+                        ,pi_Tlg       => vTlg
+                        ,po_ControlID => vControlId);
+
+  -- bulk collects to all tables used with the telegram
+  SELECT * BULK COLLECT INTO vtODT_ODHeader FROM ODT_ODHeader
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POCombConfOD2POL FROM ODT_POCombConfOD2POL
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+
+  -- get action to be used with the telegram
+  vAction := kmpERPControl.getAndSetAction4Receive(pi_TlgName   => pi_TlgType
+                                                  ,pi_ControlId => vControlId);
+
+  -- verify received data
+  vVerify := kmpODArbVerifyPrj.isValidPOCombConfOD2POL(
+                 pi_ControlId                 => vControlId
+                ,pi_tODT_ODHeader             => vtODT_ODHeader
+                ,pi_tODT_POCombConfOD2POL     => vtODT_POCombConfOD2POL
+                ,po_HandleType                => vHandleType
+                ,po_ErrorText                 => vErrorText);
+
+  IF NOT vVerify THEN
+    gloERR4ERP.raiseERPMsgError(pi_Text => 'POCombConfOD2POL verify not passed: '||
+                                           vErrorText);
+  END IF;
+
+  kmpODxPOL_INPrj.dispatchPOCombConfOD2POL(
+                 pi_Action                     => vAction
+                ,pi_tODT_ODHEADER              => vtODT_ODHEADER
+                ,pi_tODT_POCOMBCONFOD2POL      => vtODT_POCOMBCONFOD2POL
+                ,pio_tMAT                      => vtMAT
+      );
+
+  gloLogPrj.trace('start processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  kmpODRcvPrj.bookPOCombConfOD2POL(
+                 pi_ControlId                  => vControlId
+                ,pi_HandleType                 => vHandleType
+                ,pi_tMAT                       => vtMAT
+      );
+
+  gloLogPrj.trace('end processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  -- handle after receive: update ERP_CONTROL for state finished
+  kmpERPControl.postTlgReceive(pi_ControlId => vControlId);
+
+  gloLogPrj.traceOut('<'||kmpERPUtilsPrj.getDiffTimeStr(vTimestamp, CURRENT_TIMESTAMP) ||
+                     '> total processing time to tlg '   ||pi_TlgType||
+                     ' MsgId <'    ||TO_CHAR(vTlgInfo.Id)||'> ', LOCATION);
+END handlePOCombConfOD2POL; -- =============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    handlePOCounterOD2POL
+--
+-- DESCRIPTION:  processing data for telegram POCounterOD2POL
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE handlePOCounterOD2POL(
+  pi_TlgType IN gloTlg.typTlgType
+ ,pi_TlgData IN gloTlg.typTlgData
+ ,pi_Date    IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'handlePOCounterOD2POL';
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vErrorText    VARCHAR2(1000);
+  vTlg          tlgODxPOLPrj.TPOCounterOD2POL;
+  vMsgBuf       tc_csvBuf2.TBuffer;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgEnqDate   DATE;
+  vTimestamp    TIMESTAMP;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+  vVerify       BOOLEAN := FALSE;
+  vHandleType   VARCHAR2(20);  -- new, update, delete
+  vAction       DDSAP_ACTION.ACTION%TYPE := pi_TlgType; -- telegram name is default
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtODT_ODHeader                          tabODT_ODHeader.typTabRow;
+  vtODT_POCounterOD2POL                   tabODT_POCounterOD2POL.typTabRow;
+  vtODT_POOperationCounter                tabODT_POOperationCounter.typTabRow;
+  vtODT_ProdOrderCounter                  tabODT_ProdOrderCounter.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like ODT_
+  vtFAG                                   tabFAG.typTabRow;
+
+BEGIN
+  gloLogPrj.trace('receive '|| pi_TlgType || ' MsgId <' ||
+                  TO_CHAR(vTlgInfo.Id)    || '> ----> '  ||
+                  TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+  vTimestamp := CURRENT_TIMESTAMP; -- set timestamp
+
+  -- trigger recompile of the package used within the error handler
+  -- because error handler does not do an automatic recompile and retry
+  kmpODErrorPrj.init;
+
+  -- get data from CLOB
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgODxPOLPrj.load (vMsgBuf, vTlg, NULL);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+
+  -- call store telegram content to DB using autonomous transaction
+  L_storPOCounterOD2POL(pi_TlgName   => pi_TlgType
+                       ,pi_Tlg       => vTlg
+                       ,po_ControlID => vControlId);
+
+  -- bulk collects to all tables used with the telegram
+  SELECT * BULK COLLECT INTO vtODT_ODHeader FROM ODT_ODHeader
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POCounterOD2POL FROM ODT_POCounterOD2POL
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POOperationCounter FROM ODT_POOperationCounter
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_ProdOrderCounter FROM ODT_ProdOrderCounter
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+
+  -- get action to be used with the telegram
+  vAction := kmpERPControl.getAndSetAction4Receive(pi_TlgName   => pi_TlgType
+                                                  ,pi_ControlId => vControlId);
+
+  -- verify received data
+  vVerify := kmpODArbVerifyPrj.isValidPOCounterOD2POL(
+                 pi_ControlId                 => vControlId
+                ,pi_tODT_ODHeader             => vtODT_ODHeader
+                ,pi_tODT_POCounterOD2POL      => vtODT_POCounterOD2POL
+                ,pi_tODT_POOperationCounter   => vtODT_POOperationCounter
+                ,pi_tODT_ProdOrderCounter     => vtODT_ProdOrderCounter
+                ,po_HandleType                => vHandleType
+                ,po_ErrorText                 => vErrorText);
+
+  IF NOT vVerify THEN
+    gloERR4ERP.raiseERPMsgError(pi_Text => 'POCounterOD2POL verify not passed: '||
+                                           vErrorText);
+  END IF;
+
+  kmpODxPOL_INPrj.dispatchPOCounterOD2POL(
+                 pi_Action                     => vAction
+                ,pi_tODT_ODHEADER              => vtODT_ODHEADER
+                ,pi_tODT_POCOUNTEROD2POL       => vtODT_POCOUNTEROD2POL
+                ,pi_tODT_POOPERATIONCOUNTER    => vtODT_POOPERATIONCOUNTER
+                ,pi_tODT_PRODORDERCOUNTER      => vtODT_PRODORDERCOUNTER
+                ,pio_tFAG                      => vtFAG
+      );
+
+  gloLogPrj.trace('start processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  kmpODRcvPrj.bookPOCounterOD2POL(
+                 pi_ControlId                  => vControlId
+                ,pi_HandleType                 => vHandleType
+                ,pi_tFAG                       => vtFAG
+      );
+
+  gloLogPrj.trace('end processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  -- handle after receive: update ERP_CONTROL for state finished
+  kmpERPControl.postTlgReceive(pi_ControlId => vControlId);
+
+  gloLogPrj.traceOut('<'||kmpERPUtilsPrj.getDiffTimeStr(vTimestamp, CURRENT_TIMESTAMP) ||
+                     '> total processing time to tlg '   ||pi_TlgType||
+                     ' MsgId <'    ||TO_CHAR(vTlgInfo.Id)||'> ', LOCATION);
+END handlePOCounterOD2POL; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    handleProdOrderOD2POL
+--
+-- DESCRIPTION:  processing data for telegram ProdOrderOD2POL
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+--               2013-12-04 xp mapping OD job/resuource to POL agtyp/anlage
+--
+-- =========================================================================
+PROCEDURE handleProdOrderOD2POL(
+  pi_TlgType IN gloTlg.typTlgType
+ ,pi_TlgData IN gloTlg.typTlgData
+ ,pi_Date    IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'handleProdOrderOD2POL';
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vErrorText    VARCHAR2(1000);
+  vTlg          tlgODxPOLPrj.TProdOrderOD2POL;
+  vMsgBuf       tc_csvBuf2.TBuffer;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgEnqDate   DATE;
+  vTimestamp    TIMESTAMP;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+  vVerify       BOOLEAN := FALSE;
+  vHandleType   VARCHAR2(20);  -- new, update, delete
+  vAction       DDSAP_ACTION.ACTION%TYPE := pi_TlgType; -- telegram name is default
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtODT_CutPlan                           tabODT_CutPlan.typTabRow;
+  vtODT_InputMat                          tabODT_InputMat.typTabRow;
+  vtODT_InputMatChar                      tabODT_InputMatChar.typTabRow;
+  vtODT_MatTransform                      tabODT_MatTransform.typTabRow;
+  vtODT_ODHeader                          tabODT_ODHeader.typTabRow;
+  vtODT_OutputMat                         tabODT_OutputMat.typTabRow;
+  vtODT_OutputMatChar                     tabODT_OutputMatChar.typTabRow;
+  vtODT_POComponent                       tabODT_POComponent.typTabRow;
+  vtODT_POHeader                          tabODT_POHeader.typTabRow;
+  vtODT_POHeaderChar                      tabODT_POHeaderChar.typTabRow;
+  vtODT_POLineOperation                   tabODT_POLineOperation.typTabRow;
+  vtODT_POLineOperationChar               tabODT_POLineOperationChar.typTabRow;
+  vtODT_POOperation                       tabODT_POOperation.typTabRow;
+  vtODT_POOperationChar                   tabODT_POOperationChar.typTabRow;
+  vtODT_ProdOrder                         tabODT_ProdOrder.typTabRow;
+  vtODT_ProdOrderNet                      tabODT_ProdOrderNet.typTabRow;
+  vtODT_ProdOrderOD2POL                   tabODT_ProdOrderOD2POL.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like ODT_
+  vtERP_FAUZ_V                            kmpERPDefPrj.typTabERP_FAUZ_V;
+  vtFAG                                   tabFAG.typTabRow;
+  vtFAGMERKMAL                            tabFAGMERKMAL.typTabRow;
+  vtFAGVP                                 tabFAGVP.typTabRow;
+  vtFAGVPMERKMAL                          tabFAGVPMERKMAL.typTabRow;
+  vtFAU                                   tabFAU.typTabRow;
+  vtFAUANALYSIS                           tabFAUANALYSIS.typTabRow;
+  vtFAUMERKMAL                            tabFAUMERKMAL.typTabRow;
+  vtPPAR                                  tabPPAR.typTabRow;
+
+BEGIN
+  gloLogPrj.trace('receive '|| pi_TlgType || ' MsgId <' ||
+                  TO_CHAR(vTlgInfo.Id)    || '> ----> '  ||
+                  TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+  vTimestamp := CURRENT_TIMESTAMP; -- set timestamp
+
+  -- trigger recompile of the package used within the error handler
+  -- because error handler does not do an automatic recompile and retry
+  kmpODErrorPrj.init;
+
+  -- get data from CLOB
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgODxPOLPrj.load (vMsgBuf, vTlg, NULL);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+
+  -- call store telegram content to DB using autonomous transaction
+  L_storProdOrderOD2POL(pi_TlgName   => pi_TlgType
+                       ,pi_Tlg       => vTlg
+                       ,po_ControlID => vControlId);
+
+  -- bulk collects to all tables used with the telegram
+  SELECT * BULK COLLECT INTO vtODT_CutPlan FROM ODT_CutPlan
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_InputMat FROM ODT_InputMat
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_InputMatChar FROM ODT_InputMatChar
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_MatTransform FROM ODT_MatTransform
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_ODHeader FROM ODT_ODHeader
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_OutputMat FROM ODT_OutputMat
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_OutputMatChar FROM ODT_OutputMatChar
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POComponent FROM ODT_POComponent
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POHeader FROM ODT_POHeader
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POHeaderChar FROM ODT_POHeaderChar
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POLineOperation FROM ODT_POLineOperation
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POLineOperationChar FROM ODT_POLineOperationChar
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POOperation FROM ODT_POOperation
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_POOperationChar FROM ODT_POOperationChar
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_ProdOrder FROM ODT_ProdOrder
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_ProdOrderNet FROM ODT_ProdOrderNet
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_ProdOrderOD2POL FROM ODT_ProdOrderOD2POL
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+
+  -- 2013-12-04 xp mapping OD job/resuource to POL agtyp/anlage
+  kmpODMapping2PolPrj.mappingPOOperation(pio_POOperation => vtODT_POOperation);
+
+  kmpODMapping2PolPrj.mappingPOLineOperation(pio_POLineOperation => vtODT_POLineOperation);
+
+  -- get action to be used with the telegram
+  vAction := kmpERPControl.getAndSetAction4Receive(pi_TlgName   => pi_TlgType
+                                                  ,pi_ControlId => vControlId);
+
+  -- verify received data
+  vVerify := kmpODArbVerifyPrj.isValidProdOrderOD2POL(
+                 pi_ControlId                 => vControlId
+                ,pi_tODT_CutPlan              => vtODT_CutPlan
+                ,pi_tODT_InputMat             => vtODT_InputMat
+                ,pi_tODT_InputMatChar         => vtODT_InputMatChar
+                ,pi_tODT_MatTransform         => vtODT_MatTransform
+                ,pi_tODT_ODHeader             => vtODT_ODHeader
+                ,pi_tODT_OutputMat            => vtODT_OutputMat
+                ,pi_tODT_OutputMatChar        => vtODT_OutputMatChar
+                ,pi_tODT_POComponent          => vtODT_POComponent
+                ,pi_tODT_POHeader             => vtODT_POHeader
+                ,pi_tODT_POHeaderChar         => vtODT_POHeaderChar
+                ,pi_tODT_POLineOperation      => vtODT_POLineOperation
+                ,pi_tODT_POLineOperationChar  => vtODT_POLineOperationChar
+                ,pi_tODT_POOperation          => vtODT_POOperation
+                ,pi_tODT_POOperationChar      => vtODT_POOperationChar
+                ,pi_tODT_ProdOrder            => vtODT_ProdOrder
+                ,pi_tODT_ProdOrderNet         => vtODT_ProdOrderNet
+                ,pi_tODT_ProdOrderOD2POL      => vtODT_ProdOrderOD2POL
+                ,po_HandleType                => vHandleType
+                ,po_ErrorText                 => vErrorText);
+
+  IF NOT vVerify THEN
+    gloERR4ERP.raiseERPMsgError(pi_Text => 'ProdOrderOD2POL verify not passed: '||
+                                           vErrorText);
+  END IF;
+
+  kmpODxPOL_INPrj.dispatchProdOrderOD2POL(
+                 pi_Action                     => vAction
+                ,pi_tODT_CUTPLAN               => vtODT_CUTPLAN
+                ,pi_tODT_INPUTMAT              => vtODT_INPUTMAT
+                ,pi_tODT_INPUTMATCHAR          => vtODT_INPUTMATCHAR
+                ,pi_tODT_MATTRANSFORM          => vtODT_MATTRANSFORM
+                ,pi_tODT_ODHEADER              => vtODT_ODHEADER
+                ,pi_tODT_OUTPUTMAT             => vtODT_OUTPUTMAT
+                ,pi_tODT_OUTPUTMATCHAR         => vtODT_OUTPUTMATCHAR
+                ,pi_tODT_POCOMPONENT           => vtODT_POCOMPONENT
+                ,pi_tODT_POHEADER              => vtODT_POHEADER
+                ,pi_tODT_POHEADERCHAR          => vtODT_POHEADERCHAR
+                ,pi_tODT_POLINEOPERATION       => vtODT_POLINEOPERATION
+                ,pi_tODT_POLINEOPERATIONCHAR   => vtODT_POLINEOPERATIONCHAR
+                ,pi_tODT_POOPERATION           => vtODT_POOPERATION
+                ,pi_tODT_POOPERATIONCHAR       => vtODT_POOPERATIONCHAR
+                ,pi_tODT_PRODORDER             => vtODT_PRODORDER
+                ,pi_tODT_PRODORDERNET          => vtODT_PRODORDERNET
+                ,pi_tODT_PRODORDEROD2POL       => vtODT_PRODORDEROD2POL
+                ,pio_tERP_FAUZ_V               => vtERP_FAUZ_V
+                ,pio_tFAG                      => vtFAG
+                ,pio_tFAGMERKMAL               => vtFAGMERKMAL
+                ,pio_tFAGVP                    => vtFAGVP
+                ,pio_tFAGVPMERKMAL             => vtFAGVPMERKMAL
+                ,pio_tFAU                      => vtFAU
+                ,pio_tFAUANALYSIS              => vtFAUANALYSIS
+                ,pio_tFAUMERKMAL               => vtFAUMERKMAL
+                ,pio_tPPAR                     => vtPPAR
+      );
+
+  gloLogPrj.trace('start processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  kmpODRcvPrj.bookProdOrderOD2POL(
+                 pi_ControlId                  => vControlId
+                ,pi_HandleType                 => vHandleType
+                ,pi_tFAU                       => vtFAU
+                ,pi_tFAUMERKMAL                => vtFAUMERKMAL
+                ,pi_tFAG                       => vtFAG
+                ,pi_tFAGMERKMAL                => vtFAGMERKMAL
+                ,pi_tFAGVP                     => vtFAGVP
+                ,pi_tFAGVPMERKMAL              => vtFAGVPMERKMAL
+                ,pi_tPPAR                      => vtPPAR
+                ,pi_tFAUANALYSIS               => vtFAUANALYSIS
+                ,pi_tERP_FAUZ_V                => vtERP_FAUZ_V
+      );
+
+  gloLogPrj.trace('end processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  -- handle after receive: update ERP_CONTROL for state finished
+  kmpERPControl.postTlgReceive(pi_ControlId => vControlId);
+
+  gloLogPrj.traceOut('<'||kmpERPUtilsPrj.getDiffTimeStr(vTimestamp, CURRENT_TIMESTAMP) ||
+                     '> total processing time to tlg '   ||pi_TlgType||
+                     ' MsgId <'    ||TO_CHAR(vTlgInfo.Id)||'> ', LOCATION);
+END handleProdOrderOD2POL; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    handleRequestPOCloseOD2POL
+--
+-- DESCRIPTION:  processing data for telegram RequestPOCloseOD2POL
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE handleRequestPOCloseOD2POL(
+  pi_TlgType IN gloTlg.typTlgType
+ ,pi_TlgData IN gloTlg.typTlgData
+ ,pi_Date    IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'handleRequestPOCloseOD2POL';
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vErrorText    VARCHAR2(1000);
+  vTlg          tlgODxPOLPrj.TRequestPOCloseOD2POL;
+  vMsgBuf       tc_csvBuf2.TBuffer;
+  vTlgMsgID     VARCHAR2(20);
+  vTlgEnqDate   DATE;
+  vTimestamp    TIMESTAMP;
+  vControlId    ERP_CONTROL.ControlId%TYPE;
+  vVerify       BOOLEAN := FALSE;
+  vHandleType   VARCHAR2(20);  -- new, update, delete
+  vAction       DDSAP_ACTION.ACTION%TYPE := pi_TlgType; -- telegram name is default
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtODT_ODHeader                          tabODT_ODHeader.typTabRow;
+  vtODT_RequestPOCloseOD2POL              tabODT_RequestPOCloseOD2POL.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like ODT_
+  vtFAU                                   tabFAU.typTabRow;
+
+BEGIN
+  gloLogPrj.trace('receive '|| pi_TlgType || ' MsgId <' ||
+                  TO_CHAR(vTlgInfo.Id)    || '> ----> '  ||
+                  TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+  vTimestamp := CURRENT_TIMESTAMP; -- set timestamp
+
+  -- trigger recompile of the package used within the error handler
+  -- because error handler does not do an automatic recompile and retry
+  kmpODErrorPrj.init;
+
+  -- get data from CLOB
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgODxPOLPrj.load (vMsgBuf, vTlg, NULL);
+
+  -- set TlgEnqDate and TlgMsgId for ODT_tables
+  vTlgEnqDate := vTlgInfo.dtReceived;
+  vTlgMsgID   := TO_CHAR(vTlgInfo.Id);
+
+  -- call store telegram content to DB using autonomous transaction
+  L_storRequestPOCloseOD2POL(pi_TlgName   => pi_TlgType
+                            ,pi_Tlg       => vTlg
+                            ,po_ControlID => vControlId);
+
+  -- bulk collects to all tables used with the telegram
+  SELECT * BULK COLLECT INTO vtODT_ODHeader FROM ODT_ODHeader
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+  SELECT * BULK COLLECT INTO vtODT_RequestPOCloseOD2POL FROM ODT_RequestPOCloseOD2POL
+   WHERE TlgMsgID = vTlgMsgID AND TlgEnqDate = vTlgEnqDate AND CONTROLID = vControlID
+   ORDER BY SIBBID;
+
+  -- get action to be used with the telegram
+  vAction := kmpERPControl.getAndSetAction4Receive(pi_TlgName   => pi_TlgType
+                                                  ,pi_ControlId => vControlId);
+
+  -- verify received data
+  vVerify := kmpODArbVerifyPrj.isValidRequestPOCloseOD2POL(
+                 pi_ControlId                 => vControlId
+                ,pi_tODT_ODHeader             => vtODT_ODHeader
+                ,pi_tODT_RequestPOCloseOD2POL => vtODT_RequestPOCloseOD2POL
+                ,po_HandleType                => vHandleType
+                ,po_ErrorText                 => vErrorText);
+
+  IF NOT vVerify THEN
+    gloERR4ERP.raiseERPMsgError(pi_Text => 'RequestPOCloseOD2POL verify not passed: '||
+                                           vErrorText);
+  END IF;
+
+  kmpODxPOL_INPrj.dispatchRequestPOCloseOD2POL(
+                 pi_Action                     => vAction
+                ,pi_tODT_ODHEADER              => vtODT_ODHEADER
+                ,pi_tODT_REQUESTPOCLOSEOD2POL  => vtODT_REQUESTPOCLOSEOD2POL
+                ,pio_tFAU                      => vtFAU
+      );
+
+  gloLogPrj.trace('start processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  kmpODRcvPrj.bookRequestPOCloseOD2POL(
+                 pi_ControlId                  => vControlId
+                ,pi_HandleType                 => vHandleType
+                ,pi_tFAU                       => vtFAU
+      );
+
+  gloLogPrj.trace('end processing to ControlId <' || vControlId ||
+                  '> ' || TO_CHAR(SYSDATE, 'HH:MI:SS'), LOCATION);
+
+  -- handle after receive: update ERP_CONTROL for state finished
+  kmpERPControl.postTlgReceive(pi_ControlId => vControlId);
+
+  gloLogPrj.traceOut('<'||kmpERPUtilsPrj.getDiffTimeStr(vTimestamp, CURRENT_TIMESTAMP) ||
+                     '> total processing time to tlg '   ||pi_TlgType||
+                     ' MsgId <'    ||TO_CHAR(vTlgInfo.Id)||'> ', LOCATION);
+END handleRequestPOCloseOD2POL; -- =========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    ErrorHandler
+--
+-- DESCRIPTION:  Errors to tlg action is stored to ERP_CONTROL
+--               Error handling for each telegram
+--
+-- HISTORY:      fully generated
+-- @param        generated
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode   IN INTEGER
+ ,pi_ErrMesg   IN VARCHAR2
+ ,pi_TlgType   IN gloTlg.typTlgType
+ ,pi_Data      IN gloTlg.typTlgData
+ ,pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'ErrorHandler';
+  -- variables for telegram handling
+  vMsgBuf          tc_csvBuf2.TBuffer;
+  vTlgInfo         gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTelegramID      VARCHAR2(20);
+  vTelegramDate    DATE;
+
+  -- variables for Control handling
+  vEC              ERP_CONTROL%ROWTYPE;
+  vControlId       ERP_CONTROL.CONTROLID%TYPE;
+
+BEGIN
+  gloLogPrj.err('Error code <'  ||pi_SQLCode  ||'> on processing of TlgType <'
+                                || pi_TlgType ||'>.', LOCATION);
+  gloLogPrj.err('Errormessage <'|| pi_ErrMesg ||'>.', LOCATION);
+
+  -- get telgram identification and ControlId from TlgInfo
+  vTelegramDate := vTlgInfo.dtReceived;
+  vTelegramID   := TO_CHAR(vTlgInfo.Id);
+  vControlId    := vTlgInfo.Attr4;
+
+  -- all processing errors will be passed over to ERP_CONTROL
+  IF vControlId IS NULL
+  THEN  -- insert new entry
+    entERP_CONTROL.init(vEC);
+    vEC.MsgID       := vTelegramID;
+    vEC.MessageType := pi_TlgType;
+    vEC.Action      := pi_TlgType;
+    vEC.Sender      := kmpERPDefPrj.TLG_PARTNER_OD;
+    vEC.SearchInfo  := pi_SQLCode;
+    vEC.ErrorInfo   := SUBSTR(gloLang.translate(pi_ErrMesg),1,1000);
+    vEC.State       := entERP_CONTROL.STATE_ERROR;
+    vEC.SIBBSystem  := SIBBSYSTEM;
+    tabERP_CONTROL.ins(vEC, pi_update => TRUE );
+    gloLogPrj.info('ins ERP_CONTROL.ControlId <'||vEC.ControlId || '>', LOCATION);
+
+  ELSE -- update control table
+    tabERP_CONTROL.sel(vControlId, vEC);
+    vEC.SearchInfo  := pi_SQLCode;
+    vEC.ErrorInfo   := SUBSTR(gloLang.translate(pi_ErrMesg),1,1000);
+    vEC.State       := entERP_CONTROL.STATE_ERROR;
+    tabERP_CONTROL.upd(vEC);
+    gloLogPrj.info('upd ERP_CONTROL.ControlId <'||vEC.ControlId || '>', LOCATION);
+  END IF;
+
+  -- read from CLOB
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+
+  -- handle error to telegram
+  CASE (pi_TlgType)
+    WHEN  tlgODxPOLPrj.TLG_ErrInfoOD2POL                    THEN
+      DECLARE
+        vTlgErrInfoOD2POL  tlgODxPOLPrj.TErrInfoOD2POL;
+      BEGIN
+--      procedure does not exist in DB when generated: 2013-12-06 11:05
+        tlgODxPOLPrj.load (vMsgBuf, vTlgErrInfoOD2POL, NULL);
+--      kmpODErrorPrj.handleErrInfoOD2POL(vTlgErrInfoOD2POL, vEC);
+      END;
+
+    WHEN  tlgODxPOLPrj.TLG_POCombConfOD2POL                 THEN
+      DECLARE
+        vTlgPOCombConfOD2POL  tlgODxPOLPrj.TPOCombConfOD2POL;
+      BEGIN
+        tlgODxPOLPrj.load (vMsgBuf, vTlgPOCombConfOD2POL, NULL);
+        kmpODErrorPrj.handlePOCombConfOD2POL(vTlgPOCombConfOD2POL, vEC);
+      END;
+
+    WHEN  tlgODxPOLPrj.TLG_POCounterOD2POL                  THEN
+      DECLARE
+        vTlgPOCounterOD2POL  tlgODxPOLPrj.TPOCounterOD2POL;
+      BEGIN
+        tlgODxPOLPrj.load (vMsgBuf, vTlgPOCounterOD2POL, NULL);
+        kmpODErrorPrj.handlePOCounterOD2POL(vTlgPOCounterOD2POL, vEC);
+      END;
+
+    WHEN  tlgODxPOLPrj.TLG_ProdOrderOD2POL                  THEN
+      DECLARE
+        vTlgProdOrderOD2POL  tlgODxPOLPrj.TProdOrderOD2POL;
+      BEGIN
+        tlgODxPOLPrj.load (vMsgBuf, vTlgProdOrderOD2POL, NULL);
+        kmpODErrorPrj.handleProdOrderOD2POL(vTlgProdOrderOD2POL, vEC);
+      END;
+
+    WHEN  tlgODxPOLPrj.TLG_RequestPOCloseOD2POL             THEN
+      DECLARE
+        vTlgRequestPOCloseOD2POL  tlgODxPOLPrj.TRequestPOCloseOD2POL;
+      BEGIN
+        tlgODxPOLPrj.load (vMsgBuf, vTlgRequestPOCloseOD2POL, NULL);
+        kmpODErrorPrj.handleRequestPOCloseOD2POL(vTlgRequestPOCloseOD2POL, vEC);
+      END;
+
+
+    ELSE
+      gloLogPrj.err('unknown pi_TlgType ' || pi_TlgType, LOCATION);
+  END CASE;
+
+  -- handle after receive with error
+  kmpERPControl.postTlgReceive(vEC.ControlId, pi_Error => TRUE);
+
+EXCEPTION   -- handle exception e.g. telegram load has failed
+WHEN OTHERS THEN
+  -- do loop on SQL code to handle the exception e.g. for recompile invalid
+  IF gloErrPrj.loopOnSQLCode(SQLCODE) THEN
+    RAISE;
+  ELSE
+    -- update CONTROL table with new error message
+    vEC.SearchInfo  := SQLCODE;
+    vEC.ErrorInfo   := SUBSTR(sqlerrm,1,1000);
+    tabERP_CONTROL.upd(vEC );
+    -- handle after receive with error
+    kmpERPControl.postTlgReceive(vEC.ControlId, pi_Error => TRUE);
+  END IF;
+END ErrorHandler; -- =======================================================
+
+-- =========================================================================
+END kmpODArbPrj;
+/
+

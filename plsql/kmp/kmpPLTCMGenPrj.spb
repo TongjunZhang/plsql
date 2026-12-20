@@ -1,0 +1,1254 @@
+CREATE OR REPLACE PACKAGE BODY kmpPLTCMGenPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpPLTCMGenPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+
+
+
+PACKNAME       CONSTANT VARCHAR2(20) := 'kmpPLTCMGenPrj.';
+
+-- ===========================================================================
+-- PROCEDURE:   L_setHeader
+--
+-- DESCRIPTION: set telegram header
+--
+-- HISTORY:
+--
+-- ===========================================================================
+PROCEDURE L_setHeader(
+  pio_Header  IN OUT TlgMESxPLTCM.TTypeHeader,
+  pi_MsgType  IN     gloTlg.typTlgType
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'L_setHeader';
+
+BEGIN
+
+  SELECT GLO_SENTMSG_SQ.NEXTVAL INTO pio_Header.TelegramSeqNo FROM DUAL;
+
+  pio_Header.vTimeStamp.vTimeStamp  := To_Char(SYSDATE,'YYYYMMDDHH24MISS');
+  pio_Header.Sender     := 'MES';
+  pio_Header.Receiver   := 'PLTCM';
+  pio_Header.TelegramType :=  pi_MsgType;
+
+  -- Synchronisation zwischen Anweisung und Quittung
+
+  IF pi_MsgType = TlgMESxPLTCM.TLG_LabResMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_LabResMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_HeaChkMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_HeaChkMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckLENMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckLENMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckRmCMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckRmCMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckChaMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckChaMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckDisMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckDisMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckIISMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckIISMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckPDOMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckPDOMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckDTMMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckDTMMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckConMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckConMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckARPMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckARPMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckRoCMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckRoCMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_RolDatMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_RolDatMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_RLSPDIMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_RLSPDIMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_RLSSeqMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_RLSSeqMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_ReqSTIMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_ReqSTIMES2PLTCM;
+  ELSIF pi_MsgType = TlgMESxPLTCM.TLG_AckPDIMES2PLTCM THEN
+    pio_Header.TelegramLength := TlgMESxPLTCM.LEN_AckPDIMES2PLTCM;
+  ELSE
+      gloErr4Glo.raiseTlgIdNotExist (pi_TLGID =>  pi_MsgType);
+  END IF;
+
+ gloLogPrj.info('Haeder ' || pi_MsgType  ||
+                   ' for TlgId <' || pio_Header.TelegramSeqNo || '> filled.', LOCATION);
+END;
+
+
+
+-- ===========================================================================
+--
+-- PROCEDURE:    L_enqueue
+--
+-- BESCHREIBUNG: enqueues th given telegramm
+--
+-- HISTORIE:     lchang 2013-09-01 creation
+--
+-- ===========================================================================
+PROCEDURE L_enqueue(
+     pi_TlgData      IN   gloTlg.typTlgData,
+     pi_MsgType      IN   gloTlg.typTlgType,
+     pi_Attr1        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr2        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr3        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     po_MsgId        OUT  INTEGER
+     )
+IS
+  vAttr1  gloTlg.typTlgAttr := pi_Attr1;
+  vAttr2  gloTlg.typTlgAttr := pi_Attr2;
+  vAttr3  gloTlg.typTlgAttr := pi_Attr3;
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'L_enqueue';
+BEGIN
+
+  tc_q.enqueue (
+       queue_name => 'TCQ_PLTCM_S',
+       payload    => pi_TlgData,
+       msgtype    => pi_MsgType,
+       sender     => 'MES',
+       attr1      => vAttr1,
+       attr2      => vAttr2,
+       attr3      => vAttr3,
+       msgid      => po_MsgId
+       );
+
+ gloLogPrj.info('Tlg ' || pi_MsgType  ||
+                   ' with MsgId <' || po_MsgId || '> enqueued.', LOCATION);
+
+END L_enqueue;
+
+
+-- ===========================================================================
+-- PROCEDURE:   L_callSend
+--
+-- DESCRIPTION: informiert den Gen-Prozess asynchron
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_callSend(
+  pi_TlgId    IN gloTlg.typTlgType,
+  pio_MesgBuf IN OUT gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+BEGIN
+  pio_MesgBuf.TlgId := pi_TlgId;
+  gloIpcPRJ.sendMesg_PLTCM(pio_MesgBuf.TlgId,pio_MesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendHeaderTlg
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg TlgMESxPLTCM.THeaderTlg;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendLabResMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendLabResMES2PLTCM(
+  pi_MesgBuf IN   gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TLabResMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendHeaChkMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendHeaChkMES2PLTCM(
+  pi_MesgBuf IN   gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.THeaChkMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_HeaChkMES2PLTCM);
+
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_HeaChkMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckLENMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckLENMES2PLTCM(
+  pi_MesgBuf IN   gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckLENMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckLENMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckLENMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckRmCMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckRmCMES2PLTCM(
+  pi_MesgBuf IN   gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckRmCMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckRmCMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckRmCMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckChaMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckChaMES2PLTCM(
+  pi_MesgBuf IN   gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckChaMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckChaMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckChaMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckDisMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckDisMES2PLTCM(
+  pi_MesgBuf IN   gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckDisMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckDisMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckDisMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckIISMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckIISMES2PLTCM(
+  pi_MesgBuf IN   gloIPCprj.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckIISMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckIISMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckIISMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckPDOMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckPDOMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckPDOMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckPDOMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckPDOMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckDTMMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckDTMMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckDTMMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckDTMMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckDTMMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckConMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckConMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckConMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckConMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckConMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckARPMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckARPMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckARPMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckARPMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckARPMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckRoCMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckRoCMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckRoCMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckRoCMES2PLTCM);
+  vTlg.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.AckState     := pi_MesgBuf.AckState;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckRoCMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendRolDatMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendRolDatMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TRolDatMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendRLSPDIMES2PLTCM
+--
+-- DESCRIPTION: Senden von Process data
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendRLSPDIMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg              TlgMESxPLTCM.TRLSPDIMES2PLTCM;
+  vTlgData          gloTlg.typTlgData;
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'L_sendRLSPDIMES2PLTCM';
+  vME_ID            MAT.ME_ID%TYPE;
+  vMat_Number       MAT.BEZEICHNUNG%TYPE;
+  vMat              MAT%ROWTYPE;
+  vFag              FAG%ROWTYPE;
+  vFAU              FAU%ROWTYPE;
+  vFAU_PRJ_REC      gloDefPrj.typFauPrjRec;
+  vPPAR_Id          NUMBER;
+  vPPAR             PPAR%ROWTYPE;
+  vTlgMatDefects    TlgMESxPLTCM.TRLSPDIMES2PLTCMDefects;
+  l_NumberDefects      NUMBER := 0;
+BEGIN
+
+  --L_setHeader(pi_MesgBuf,pi_MesgBuf.TlgId);
+
+  vMat_Number := pi_MesgBuf.BEZEICHNUNG;
+  entMatPES.getME_ID2Bezeichnung(vMat_Number,vME_ID);
+  tabMat.sel(vME_ID,vMat);
+  tabFag.sel(vMat.FA_NR,vMat.AG_ID,vFag);
+
+  vTlg.LineId  := entAnlagePESPrj.GetL2Anlage2MES('PLTCM1');
+  vTlg.Event := 'ProcessData';
+  vTlg.Coil_Id := vMat_Number;
+  vTlg.WeightEntry := vMat.GEW;
+  vTlg.InnerDiameter :=NVL(vMat.INNENDM,0) ;
+  vTlg.OuterDiameter := NVL(vMat.DIAGONALE,0);
+  vTlg.ThicknessEntry := vMat.DICKE;
+  vTlg.LengthEntry := vMat.LAENGE;
+  --get PDI from PPAR;
+  vTlg.PROFILE_X0  :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'PROFILE_X0');
+  vTlg.PROFILE_X1  :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'PROFILE_X1');
+  vTlg.PROFILE_X2  :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'PROFILE_X2');
+  vTlg.PROFILE_X3  :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'PROFILE_X3');
+  vTlg.PROFILE_X4  :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'PROFILE_X4');
+  vTlg.HHSMEXIT    :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'HHSMEXIT');
+  vTlg.THSMFM      :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'THSMFM');
+  vTlg.THSMCOILER  :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'THSMCOILER');
+  vTlg.NumDefects  := 10;
+
+   --GET mat defects.
+  FOR viMatFehler IN
+          (
+          SELECT F.*
+          FROM   MATFEHLER F
+          WHERE  F.ME_ID = vMat.ME_ID
+          AND    F.XPOSVON > 0
+          AND    F.DtErledigung IS NOT NULL
+          AND    F.DtStorno IS  NULL
+          )
+      LOOP
+        gloLogPrj.info ('Found defacts for ME_ID<' || vMat.ME_ID
+                              || '>', LOCATION);
+        --count the defects
+        l_NumberDefects := l_NumberDefects + 1;
+
+        --fill the Defects Record
+        vTlgMatDefects.DefectSide                :='T';--TODO: T/B?
+        vTlgMatDefects.DefectSeverity            := 'M'; -- TODO: H/M/L?
+        vTlgMatDefects.DefectLengthStartPos      := round(viMatFehler.XPOSVON / 1000);
+        vTlgMatDefects.DefectLengthEndPod        := round(viMatFehler.XPOSBIS / 1000);
+        vTlgMatDefects.DefectCode                := viMatFehler.FehlerTyp;
+
+        vTlg.Defects(l_NumberDefects) := vTlgMatDefects;
+
+        -- is the maximum number of defects reached?
+        IF l_NumberDefects = 10 THEN
+          gloLogPrj.info ('#############################', LOCATION);
+          gloLogPrj.info ('######### Max. Number of Defects='|| '10' || ' is reached', LOCATION);
+          gloLogPrj.info ('######### No more defects will be sent!!!!!!', LOCATION);
+          gloLogPrj.info ('#############################', LOCATION);
+          EXIT;
+        END IF;
+      END LOOP;
+
+  vTlg.SteelGrade           := vMat.Grade;
+  vTlg.steelgradeInfo       :=NULL;
+  vTlg.alloyComponentsAvai := NULL;
+  IF   dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaAl') IS NOT NULL THEN
+    vTlg.alloyComponentsAvai  :='Y';
+  ELSE
+    vTlg.alloyComponentsAvai  :='N';
+  END IF;
+
+  IF vTlg.alloyComponentsAvai  ='Y' THEN
+    vTlg.CaAl :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaAl');
+    vTlg.CaAs :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaAs');
+    vTlg.CaB :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaB');
+    vTlg.CaC :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaC');
+    vTlg.CaCa :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaCa');
+    vTlg.CaCr :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaCr');
+    vTlg.CaCu :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaCu');
+    vTlg.CaMn :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaMn');
+    vTlg.CaMo :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaMo');
+    vTlg.CaN :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaN');
+    vTlg.CaNb :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaNb');
+    vTlg.CaP :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaP');
+    vTlg.CaS :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaS');
+    vTlg.CaSi :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaSi');
+    vTlg.CaSn :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaSn');
+    vTlg.CaTi :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaTi');
+    vTlg.CaV :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaV');
+    vTlg.CaZr :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'CaZr');
+
+  END IF;
+
+  vTlg.PreDevice :=NULL;
+  vTlg.manufactHS := NULL;--TODO:
+  vTlg.YieldStress :=NULL;--TODO:
+  vTlg.ThicknessExit := vFag.OUTTHICKNESSTGT;
+  vTlg.WidthExit := vFag.OUTWIDTHTGT;
+  vTlg.Trimming  := dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'Trimming');
+ /* vTlg.NextProcessCode  := kmpMatPESPrj.getNextLine(vME_ID);
+  vTlg.CutValue  := kmpMatPESPrj.getCutValue(vME_ID);
+  vTlg.HowToCut  := kmpMatPESPrj.getHowToCut(vME_ID);
+  vTlg.CutInfoAbs  := kmpMatPESPrj.getCutInfoAbs(vME_ID);
+  vTlg.InLineInspeciton :=kmpMatPESPrj.getInLineInspeciton(vME_ID);  */
+
+  vTlg.eLongPcl :=  dlgCommonsPrj.GetPDIVALUETAR(vME_ID,'eLongPcl');
+  vTlg.Order_No :=  vMat.AU_NRIST;
+  vTlg.SAMPLE_HEAD   :=   kmpL2UtilPrj.GetSampleHeadCount(vME_ID,pi_MesgBuf.Line);
+  vTlg.SAMPLE_MIDDLE :=   kmpL2UtilPrj.GetSampleMiddleCount(vME_ID,pi_MesgBuf.Line);
+  vTlg.SAMPLE_TAIL   :=   kmpL2UtilPrj.GetSampleTailCount(vME_ID,pi_MesgBuf.Line);
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_RLSPDIMES2PLTCM);
+
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_RLSPDIMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendRLSSeqMES2PLTCM
+--
+-- DESCRIPTION: Senden von line sequence
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendRLSSeqMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  LOCATION    gloLog.typContext := PACKNAME || 'L_sendRLSSeqMES2PLTCM';
+  vTlg        TlgMESxPLTCM.TRLSSeqMES2PLTCM;
+  vTlgData    gloTlg.typTlgData;
+  vLine       ANLAGE.ANLAGE%TYPE;
+  vPg         PG%ROWTYPE;
+  vPgCount    INTEGER:=0;
+  vPgz        PGZ%ROWTYPE;
+  vCoil       TlgMESxPLTCM.TRLSSeqMES2PLTCMCoil;
+  NumberMats  INTEGER := 0;
+  vMat        MAT%ROWTYPE;
+BEGIN
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+  vLine   := entAnlagePESPrj.GetL2Anlage2MES(pi_MesgBuf.Line);
+  vTlg.LineId := vLine;
+  vTlg.NumRep :=160;
+
+  SELECT COUNT(*) INTO vPgCount FROM PG
+    WHERE ANLAGE = vLine
+    AND PG_TYP='PR'
+    AND P_STATUS=2
+    AND ROWNUM<=1;
+  IF vPgCount = 1 THEN
+    SELECT  *  INTO vPg FROM PG
+    WHERE ANLAGE = vLine
+    AND PG_TYP='PR'
+    AND P_STATUS=2
+    AND ROWNUM<=1;
+    FOR viPgz IN (SELECT ME_ID FROM PGZ WHERE PG_ID = vPg.PG_ID) LOOP
+
+      IF NVL(viPgz.ME_ID,'*')<>'*' THEN
+        NumberMats := NumberMats+1;
+        tabMat.sel(viPgz.ME_ID,vMat);
+        vCoil.COIL_Id := vMat.BEZEICHNUNG;
+        vTlg.Coil(NumberMats) := vCoil;
+         IF NumberMats = 160 THEN
+          gloLogPrj.info ('#############################', LOCATION);
+          gloLogPrj.info ('######### Max. Number of COIL='|| 160 || ' is reached', LOCATION);
+          gloLogPrj.info ('######### No more coil will be sent!!!!!!', LOCATION);
+          gloLogPrj.info ('#############################', LOCATION);
+          EXIT;
+         END IF;
+
+      END IF;
+
+    END LOOP;
+
+  END IF;
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_RLSSeqMES2PLTCM);
+
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_RLSSeqMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendReqSTIMES2PLTCM
+--
+-- DESCRIPTION: Senden von Request stock image
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendReqSTIMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TReqSTIMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlg.Field := pi_MesgBuf.FELDBEZ;
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_ReqSTIMES2PLTCM);
+
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_ReqSTIMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendAckPDIMES2PLTCM
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendAckPDIMES2PLTCM(
+   pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_PLTCM
+)
+IS
+  vTlg TlgMESxPLTCM.TAckPDIMES2PLTCM;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_AckPDIMES2PLTCM);
+  vTlg.Header.TelegramSeqNo:= SUBSTR(pi_MesgBuf.Info,0,10);
+  vTlg.COIL_ID     := pi_MesgBuf.BEZEICHNUNG;
+  vTlgData := TlgMESxPLTCM.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_AckPDIMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendHeaderTlg
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+  --L_callSend(pi_TlgId => 'HeaderTlg', pi_Dummy => 0);
+  NULL;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendLabResMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendLabResMES2PLTCM(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+ -- L_callSend(pi_TlgId => 'LabResMES2PLTCM', pi_Dummy => 0);
+ NULL;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendHeaChkMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendHeaChkMES2PLTCM
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+  L_callSend('HeaChkMES2PLTCM', vMesgBuf);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckLENMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckLENMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckLENMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckRmCMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckRmCMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckRmCMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckChaMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckChaMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckChaMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckDisMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckDisMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckDisMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckIISMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckIISMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckIISMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckPDOMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckPDOMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckPDOMES2PLTCM', vMesgBuf);
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckDTMMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckDTMMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckDTMMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckConMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckConMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckConMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckARPMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckARPMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckARPMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckRoCMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckRoCMES2PLTCM(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.Info    := pi_SeqNo;
+  vMesgBuf.AckState:=pi_AckState;
+
+  L_callSend('AckRoCMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendRolDatMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE SendRolDatMES2PLTCM(
+  pi_Tlg IN OUT TlgMESxPLTCM.TRolDatMES2PLTCM
+)
+IS
+  vTlgData gloTlg.typTlgData;
+
+BEGIN
+  --L_callSend(pi_TlgId => 'RolDatMES2PLTCM', pi_Dummy => 0);
+  L_setHeader (pio_Header  =>  pi_Tlg.Header,
+               pi_MsgType  =>  TlgMESxPLTCM.TLG_RolDatMES2PLTCM);
+  vTlgData := TlgMESxPLTCM.serialize(pi_Tlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxPLTCM.TLG_RolDatMES2PLTCM,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => pi_Tlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendRLSPDIMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Process data
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendRLSPDIMES2PLTCM(
+  pi_Coil_Id IN VARCHAR2,
+  pi_Line    IN ANLAGE.ANLAGE%TYPE)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+  vMesgBuf.BEZEICHNUNG := pi_Coil_Id;
+  vMesgBuf.Line        := pi_Line;
+  L_callSend('RLSPDIMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendRLSSeqMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von line sequence
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendRLSSeqMES2PLTCM(
+pi_Line  IN ANLAGE.ANLAGE%TYPE
+)
+IS
+  vPG    PG%ROWTYPE;
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+  --vMesgBuf.BEZEICHNUNG := pi_Coil_Id;
+  vMesgBuf.Line        := pi_Line;
+  L_callSend('RLSSeqMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendReqSTIMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Request stock image
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendReqSTIMES2PLTCM(
+  pi_Field  IN FELD.FELDBEZ%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.FELDBEZ := pi_Field;
+
+  L_callSend('ReqSTIMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendAckPDIMES2PLTCM
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendAckPDIMES2PLTCM(
+  pi_Coil_Id IN VARCHAR2,
+  pi_Line    IN ANLAGE.ANLAGE%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+
+BEGIN
+
+  vMesgBuf.BEZEICHNUNG := pi_Coil_Id;
+  vMesgBuf.Line        := pi_Line;
+  L_callSend('AckPDIMES2PLTCM', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   dispatch
+--
+-- DESCRIPTION: Sendeauftrag abhaengig vom Code weiterleiten
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE dispatch(
+  pi_Ide IN INTEGER,
+  pi_Code IN gloIPC.typMesgCode,
+  pi_Data IN gloIPC.typMesgBuf,
+  pi_Sender IN gloIPC.typIPCName,
+  pi_Prio IN INTEGER,
+  pi_DTCreated IN DATE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_PLTCM;
+BEGIN
+  IF pi_Code = gloIPCPRJ.IPC_MESGCODE_PLTCM THEN
+    gloIpcPRJ.konvMesgBuf_PLTCM(pi_Data, vMesgBuf);
+ --   gloLogPrj.write('Auftrag zur Generierung von Tlg <' || vMesgBuf.TlgId || '> erhalten.', LOCATION);
+
+    IF vMesgBuf.TlgId = 'HeaderTlg' THEN
+     -- L_sendHeaderTlg(0);
+     NULL;
+    ELSIF vMesgBuf.TlgId = 'LabResMES2PLTCM' THEN
+      L_sendLabResMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'HeaChkMES2PLTCM' THEN
+      L_sendHeaChkMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckLENMES2PLTCM' THEN
+      L_sendAckLENMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckRmCMES2PLTCM' THEN
+      L_sendAckRmCMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckChaMES2PLTCM' THEN
+      L_sendAckChaMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckDisMES2PLTCM' THEN
+      L_sendAckDisMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckIISMES2PLTCM' THEN
+      L_sendAckIISMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckPDOMES2PLTCM' THEN
+      L_sendAckPDOMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckDTMMES2PLTCM' THEN
+      L_sendAckDTMMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckConMES2PLTCM' THEN
+      L_sendAckConMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckARPMES2PLTCM' THEN
+      L_sendAckARPMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckRoCMES2PLTCM' THEN
+      L_sendAckRoCMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'RolDatMES2PLTCM' THEN
+      L_sendRolDatMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'RLSPDIMES2PLTCM' THEN
+      L_sendRLSPDIMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'RLSSeqMES2PLTCM' THEN
+      L_sendRLSSeqMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'ReqSTIMES2PLTCM' THEN
+      L_sendReqSTIMES2PLTCM(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'AckPDIMES2PLTCM' THEN
+      L_sendAckPDIMES2PLTCM(vMesgBuf);
+    ELSE
+      gloErr.setPar('TLGID', vMesgBuf.TlgId);
+     -- gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.TlgIdNotExist);
+    END IF;
+  ELSE
+    gloErr.setPar('MSGCODE', pi_Code);
+   -- gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.UnknownMsgCode);
+  END IF;
+END;
+
+END;
+
+/

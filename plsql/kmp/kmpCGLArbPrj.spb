@@ -1,0 +1,2362 @@
+CREATE OR REPLACE PACKAGE BODY kmpCGLArbPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpCGLArbPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+
+-- local constants
+PACK_NAME  CONSTANT VARCHAR2(32) := 'kmpCGLArbPrj.';
+SUBSYSTEM  CONSTANT VARCHAR2(10) := 'L2';
+MAT_SCRAP  CONSTANT VARCHAR2(10) := 'SCRAP';
+MAT_OUTPUT CONSTANT VARCHAR2(10) := 'OUTPUT';
+MAT_SAMPLE CONSTANT VARCHAR2(10) := 'SAMPLE';
+-- ===========================================================================
+-- PROCEDURE:   processTlgHeaderTlg
+--
+-- DESCRIPTION:
+
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgHeaderTlg(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg TlgMESxCGL.THeaderTlg;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgReqLineSeqCGL2MES
+--
+-- DESCRIPTION: Request process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgReqLineSeqCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgReqLineSeqCGL2MES';
+  vTlg TlgMESxCGL.TReqLineSeqCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vLine    ANLAGE.ANLAGE%TYPE;
+  vPgId    PG.PG_ID%TYPE;
+BEGIN
+
+  gloLogPrj.Tracein('Entering process ReqLineSeqCGL2MES...',LOCATION);
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  vLine := entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+
+  IF NVL(vTlg.ReqKey,'*')<>'*' THEN
+    vPgId := SUBSTR(vTlg.ReqKey,1,20);
+  END IF;
+
+  gloLogPrj.info('req from CGL L2 PG_ID :<'||vPgId||'>',LOCATION);
+
+
+  --Send Sequence
+  kmpCGLGenPrj.callSendLinSeqMES2CGL(vLine,vPgId,gloTlgPrj.CALLBY_CGL_L2);
+
+  gloLogPrj.TraceOut('Out process ReqLineSeqCGL2MES...',LOCATION);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgReqProcDataCGL2MES
+--
+-- DESCRIPTION: Request process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgReqProcDataCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgReqProcDataCGL2MES';
+  vTlg TlgMESxCGL.TReqProcDataCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vME_Id   MAT.ME_ID%TYPE;
+BEGIN
+  gloLogPrj.Tracein('Entering process Tlg ReqProcDataCGL2MES... ',LOCATION);
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  gloLogPrj.info('mat localid is'||vTlg.MatId.LocalId,LOCATION);
+
+  entMatPes.getME_ID2Bezeichnung(vTlg.MatId.LocalId,vME_Id);
+
+  kmpCGLGenPrj.callSendProcessDataMES2CGL(  pi_Line     => entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId),
+                                            pi_ME_ID    => vME_Id,
+                                            pi_PG_ID    => NULL,
+                                            pi_Context  => gloTlgPRJ.CALLBY_CGL_L2);
+  gloLogPrj.Traceout('Out process Tlg ReqProcDataCGL2MES... ',LOCATION);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgSampleReportCGL2MES
+--
+-- DESCRIPTION: L2 sends taking of a sample to be registered by PSImetals and usually forwarded to the laboratory for testing.
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgSampleReportCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgSampleReportCGL2MES';
+  vTlg TlgMESxCGL.TSampleReportCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+  vSampIdent          Samp_Mat.Samp_Ident%TYPE;
+  vSampMat            Samp_Mat%ROWTYPE;
+  vSamplOccurCnt      INTEGER;
+  vTInstr_L           gloDefPesPrj.TestInstructionID_L;
+  vTestInstructions   TYPETTESTINSTRUCTION;
+  vFag                FAG%ROWTYPE;
+  vLine               ANLAGE.ANLAGE%TYPE;
+  vAnlage             ANLAGE%ROWTYPE;
+  vMat                MAT%ROWTYPE;
+  vME_Id              MAT.ME_ID%TYPE;
+  vEC                 gloDefPrj.typEreigniskontextPrj;
+
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  vLine := entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+
+  tabAnlage.sel(vLine,  vAnlage);
+
+  entMatPES.selByName(vTlg.MatId.LocalId,vMat);
+
+  --L_setEventContext(vEC);
+
+  vEC.FA_NR := vMat.FA_NR;
+  vEC.AG_ID := vMat.AG_ID;
+  vEC.ANLAGE := vLine;
+  vEC.DtBeginn := TO_DATE(vTlg.EventTime.vTimeStamp,'YYYYMMDDHH24MMSS');
+  vSampIdent := vTlg.SAMPLEID;
+  SELECT MAX(SAMPMATID) INTO vSampMat.SampMatId
+    FROM SAMP_MAT
+   WHERE SAMP_IDENT = vSampIdent
+     AND REFKEY = vMat.ME_ID
+     AND ANLAGE = vEC.Anlage
+     AND ROWNUM <= 1;
+  -- do we have a planned sample:5
+  IF (vSampMat.SampMatId IS NULL) THEN
+    -- init unplanned sample
+    -- -----------
+
+    vSampMat := NULL;
+    tabSamp_Mat.init(vSampMat);
+    vSampMat.Fa_nr          := vMat.Fa_Nr;
+    vSampMat.Ag_id          := vMat.Ag_id;
+    vSampMat.AgTyp          := entFagPes.getAGTyp2AG (vMat.Fa_Nr, vMat.Ag_id);
+    --vSampMat.PrStepRel      := vSamp_MatRec.PrStepRel;
+    --vSampMat.SampKind       := vSamp_MatRec.SampKind;
+    vSampMat.Anlage         := vEC.Anlage;
+    vSampMat.RefType        := entSampPes.REFTYPE_MAT;
+    vSampMat.RefLocalID     := vMat.Bezeichnung;
+    vSampMat.RefKey         := vMat.ME_ID;
+  ELSE
+    tabSAMP_MAT.sel(vSampMat.SampMatId, vSampMat);
+  END IF;
+
+  -- set comment
+  -- -----------
+  vSampMat.dtTaken  := TO_DATE(vTlg.EventTime.vTimeStamp,'YYYYMMDDHH24MMSS');
+  vSampMat.TestArea := vTlg.SAMPLEAREA;
+  vSampMat.SAMP_Length := vTlg.LENGTH;
+  vSampMat.SAMP_Weight := vTlg.WEIGHT;
+  vSampMat.SAMP_PLACE := vTlg.SAMPLEPOSITION;
+
+
+  -- mark sample as taken
+  -- -------------------
+  IF (vSampMat.SampMatId IS NOT NULL) THEN
+    tabSAMP_MAT.upd(vSampMat);
+    kmpSampPes.SampleTaken(vSampMat, vSampMat.Samp_Ident, vEC.DtBeginn, vEC);
+  ELSE
+    tabSAMP_MAT.ins(vSampMat);
+    --IF (L_getPPAR(kmpDDGTOMapCtx.tgPPAR, 'QMINSTRUCTION').VALUEACT != NULL) THEN
+      --kmpSampPes.SampleTaken(vSampMat, vSampMat.Samp_Ident, vEC.DtBeginn, vEC);
+    --ELSE
+
+  /*
+    L_createTestInstr (
+      pi_poId       => vEC.FA_NR,
+      pi_matId      => vMatPrjRec.vMat.Me_Id,
+      pio_tstInstrs => vTestInstructions);
+*/
+      kmpSampPES.SampleTaken(
+            pio_SampMat        => vSampMat
+           ,pi_TInstr_L        => vTInstr_L
+           ,pio_EK             => vEC );
+
+    kmpSampPes.RequestResults(vSampMat.SampMatID);
+
+    -- Lock material if required acc. to SampLock flag:
+    kmpSIVPES.callSampLockSIV(vSampMat.REFKEY, vSampMat.SampMatID, vEC);
+  END IF;
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgReqRollDataCGL2MES
+--
+-- DESCRIPTION: line sequence
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgReqRollDataCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgReqRollDataCGL2MES';
+  vTlg TlgMESxCGL.TReqRollDataCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vMesgBuf gloIpcPrj.typMesgBuf_GEN_RSMS;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  --vRollType := vTlg.RollType;
+  vMesgBuf.Line := entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+  vMesgBuf.StandNo := vTlg.Stand_No;
+  vMesgBuf.EQUIPMENTTYPE := vTlg.RollType;
+  --send request to RSMS
+  kmpRSMSGenPrj.SendReqRollDataMES2RSMS(vMesgBuf);
+
+
+  GloLogPrj.TraceOut('Out process ReqRolCGL2MES ...',LOCATION);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgLineEntryCGL2MES
+--
+-- DESCRIPTION: State of line
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgLineEntryCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgLineEntryCGL2MES';
+  vTlg TlgMESxCGL.TLineEntryCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vME_ID      MAT.ME_ID%TYPE;
+  vMat        MAT%ROWTYPE;
+  vAnlage     ANLAGE%ROWTYPE;
+  vContext    kmpLagerWTMPrj.typContext4ChangeMatPos;
+  vLine       ANLAGE.ANLAGE%TYPE;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+  vLine:= entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+  tabAnlage.sel(vLine,vAnlage);
+  entMatPES.getME_ID2Bezeichnung(vTlg.MatId.LocalId,vME_ID);
+
+  --Change mat pos to before line TODO: LinEnt SLOT SHOULD BE DEFINE FIRST!!!
+  --Currently, use FELDBEZZUGANG
+
+  IF vLine IN ('mCGL1') THEN
+    kmpLagerWTMPrj.changeMatPos (
+                                pi_ME_Id      => vME_ID,
+                                pi_FeldBez    => vAnlage.FELDBEZZUGANG,
+                                pi_ReiheBez   => NULL,
+                                pi_PlatzBez   => NULL,
+                                pi_LageNr     => NULL,
+                                pi_KoorX      => NULL,
+                                pi_KoorY      => NULL,
+                                pi_KoorZ      => NULL,
+                                pi_PIL        => NULL,
+                                pi_LVU        => NULL,
+                                pi_Context    => vContext);
+
+  END IF;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgRemoveCoilCGL2MES
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgRemoveCoilCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgRemoveCoilCGL2MES';
+  vTlg TlgMESxCGL.TRemoveCoilCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vAnlage     ANLAGE%ROWTYPE;
+  vEC         gloDefPrj.typEreigniskontextPrj;
+  vLO         gloDefPES.typLagerort;
+  vEAttr_L    gloDef.typEreignisAttr_L;
+  vMeId_L     gloDefPES.typME_ID_L;
+  vMatPrjRec  gloDefPrj.typMatPrjRec;
+  vMat        MAT%ROWTYPE;
+  vLineId     ANLAGE.ANLAGE%TYPE;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  vLineId:= entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+  gloLogPrj.info('LineId IS '||vLineId,LOCATION);
+  --gloLogPrj.info('Shift_ID IS '||vTlg.Shift_ID,LOCATION);
+  --gloLogPrj.info('Crew_ID IS '||vTlg.Crew_ID,LOCATION);
+  --gloLogPrj.info('Remove_Reason '||vTlg.Remove_Reason,LOCATION);
+  vEC.Subsystem            := SUBSYSTEM;
+  vEC.Ausloeser            := SUBSTR(LOCATION,1,30);
+  tabAnlage.sel(vLineId,vAnlage);
+  vLO.FeldBez  := vAnlage.FELDBEZZUGANG; --TODO:CHECK THE DEFAULT slot for removed coil
+
+  entMatPES.selByName(    pi_Bezeichnung  =>   vTlg.MatId.LocalId,
+                          po_Mat          =>   vMat);
+  tabMat.sel(vMat.Me_Id, vMatPrjRec.vMat);
+  IF (vMatPrjRec.vMat.P_STATUS = entMatPES.P_STATUS_AVISIERT) THEN
+    kmpPES.MatVereinnahmung(vMatPrjRec, vEC, vEAttr_L,  vLO);
+  ELSE
+    kmpPES.MatLagern(vMatPrjRec, vEC, vEAttr_L, vLO);
+  END IF;
+  gloLogPrj.TraceOut('out process TlgRemCoil Coil Number<'||vTlg.MatId.LocalId||'>',LOCATION);
+
+
+END;
+-- =========================================================================
+--
+-- FUNCTION:    L_setMask4BookProd
+--
+-- DESCRIPTION: set category and reference masks.
+--
+--
+-- @param  pi_EK  event context.
+-- @param  po_PParCatMask process parameter category mask
+-- @param  po_PParRefMask process parameter reference mask
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE L_setMask4BookProd(
+  pio_EC          IN OUT NOCOPY gloDefPrj.typEreigniskontextPrj,
+  po_PParCatMask  OUT           gloDefPPar.typPParCategoryMask,
+  po_PParRefMask  OUT           gloDefPPar.typPParReferenceMask)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_setMask4BookProd';
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  po_PParCatMask.CATEGORYTYPE := gloDEFPPAR.CATEGORYTYPE_PO_STEP_MAT;
+  po_PParCatMask.CATEGORY     := pio_EC.AGTYP;
+  po_PParCatMask.SUBCATEGORY  := gloDEFPPAR.SUBCATEGORY_DEFAULT;
+
+  po_PParRefMask.ME_IDInput   := NULL;
+  po_PParRefMask.ME_IDOutput  := NULL;
+  po_PParRefMask.FA_NR        := pio_EC.FA_NR;
+  po_PParRefMask.AG_ID        := pio_EC.AG_ID;
+  po_PParRefMask.Anlage       := pio_EC.Anlage;
+  po_PParRefMask.ProcessId    := entPParPES.PROCESSID_PRODUCTION;
+  po_PParRefMask.ProcessPhase := NULL;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_setMask4BookProd;
+-- ===========================================================================
+-- PROCEDURE:   processTlgChargingCGL2MES
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgChargingCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgChargingCGL2MES';
+  vTlg TlgMESxCGL.TChargingCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vEK               gloDefPrj.typEreigniskontextPrj;
+  vPParCatMask      gloDefPPAR.typPParCategoryMask;
+  vPParRefMask      gloDefPPAR.typPParReferenceMask;
+  vRPParInit        TypRPPar:=TypRPPar();
+  vTPPar            TypTPPar:=TypTPPar();
+  vMatPrjRec        gloDefPrj.typMatPrjRec;
+  vLine             ANLAGE%ROWTYPE;
+  vME_ID            MAT.ME_ID%TYPE;
+  vMat              MAT%ROWTYPE;
+  vLineId           ANLAGE.ANLAGE%TYPE;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+  entMatPES.getME_ID2Bezeichnung(vTlg.MatId.LocalId,vME_ID);
+  vLineId:= entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+
+  tabMat.sel(vME_ID,vMat);
+  tabAnlage.sel(vLineId,vLine);
+   -- some plausi checks
+  kmpCheckPES.checkMatAngebunden (vMat);
+  kmpCheckPES.checkMatProduktiv (vMat);
+
+  vEK.DTBeginn    := kmpL2UtilPrj.dateTlg2Date(vTlg.EventTime.vTimeStamp);
+  vEK.Subsystem   := SUBSYSTEM;
+  vEK.Anlage      := vLine.Anlage;
+  vEK.FA_NR       := vMat.FA_NR;
+  vEK.AG_ID       := vMat.AG_ID;
+  vEK.Bereich     := vLine.Bereich;
+  vEK.Ausloeser   := vLine.Anlage;
+  vEK.Bemerkung   := LOCATION;
+  vEK.SCHICHT     := vTlg.Shift_ID;
+  vEK.WINDINGSENSEENTRY :=vTlg.WINDINGSENSEENTRY;
+  kmpUtilsPES.ergaenzeFAGEreigniskontext(vMat, vEK);
+  kmpUtilsPES.ergaenzeSubsysEreigniskontext(vEK, vLine, true);
+
+
+  L_setMask4BookProd(vEK, vPParCatMask, vPParRefMask);
+
+  tabMat.sel(vME_ID, vMatPrjRec.vMat);
+
+  kmpProdPES.bookCharging(   pi_Anlage            =>  vLine
+                            ,pio_MatPrjRec        =>  vMatPrjRec
+                            ,pio_EK               =>  vEK
+                            ,pio_PParCatMask      =>  vPParCatMask
+                            ,pio_PParRefMask      =>  vPParRefMask
+                            ,pio_TPPar            =>  vTPPar
+                           );
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgDisplaceCGL2MES
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgDisplaceCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgDisplaceCGL2MES';
+  vTlg TlgMESxCGL.TDisplaceCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vEK                    gloDefPrj.typEreigniskontextPrj;
+  vLager                 Lager%ROWTYPE;
+  vAnlage                Anlage%ROWTYPE;
+  vMat                   Mat%ROWTYPE;
+  vMatPrjRec             gloDefPrj.TypMatprjRec;
+  vLO                    gloDefPES.typLagerort;
+  vDummy                 BOOLEAN;
+  vEAttr_L               gloDef.typEreignisAttr_L;
+  vMatFehler_L           gloDefPES.typMatFehler_L;
+  vTPPar                 TypTPPar:=TypTPPar();
+  vPParCatMask           gloDefPPAR.typPParCategoryMask;
+  vPParRefMask           gloDefPPAR.typPParReferenceMask;
+  vRPParInit             TypRPPar:=TypRPPar();
+  vLineId                ANLAGE.ANLAGE%TYPE;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  entMatPES.SelByName(vTlg.MatId.LocalId, vMat);
+  vLineId:= entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+
+  tabLager.sel(vMat.ME_ID, vLager);
+  tabAnlage.sel(vLineId,  vAnlage);
+
+  vEK.ANLAGE               := vLineId;
+  vEK.Subsystem            := SUBSYSTEM;
+  vEK.FA_NR                := vMat.fa_nr;
+  vEK.AG_ID                := vMat.ag_id;
+  vEK.SCHICHT              := vTlg.Shift_ID;
+  --vEK.Team                 := vTlg.TeamNumber;
+  vEK.DtBeginn             := To_Date(substr(vTlg.EventTime.vTimeStamp,1,14),'YYYYMMDDHH24MISS');
+  vEK.FA_NR                := vMat.FA_NR;
+  vEK.AG_ID                := vMat.AG_ID;
+
+  -- get current shift
+  --vEK.SCHICHT              := kmpL2UtilPrj.getShiftString4LineDate (vEK.Anlage, vEK.DTBeginn);
+
+  vEK.Ausloeser            := SUBSTR(LOCATION,1,30);
+
+  kmpUtilsPES.ergaenzeFAGEreigniskontext(vMat, vEK);
+  kmpUtilsPES.ergaenzeSubsysEreigniskontext(vEK, vAnlage, true);
+
+  L_setMask4BookProd(vEK, vPParCatMask, vPParRefMask);
+  vEK.DTEnde      := vEK.DTBEGINN;
+
+  tabMat.sel(vMat.ME_ID, vMatPrjRec.vMat);
+
+  IF vTlg.CompleteCoil IN ('N') THEN
+    -- booking
+    kmpProdPES.bookPartDisplace(
+                               pi_Anlage            =>  vAnlage
+                              ,pio_MatPrjRec        =>  vMatPrjRec
+                              ,pio_EK               =>  vEK
+                              ,pio_PParCatMask      =>  vPParCatMask
+                              ,pio_PParRefMask      =>  vPParRefMask
+                              ,pio_TPPar            =>  vTPPar
+                              ,pio_MatFehler_L      =>  vMatFehler_L
+                              ,pio_LO               =>  vLO
+                             );
+  ELSIF vTlg.CompleteCoil IN ('Y') THEN
+    -- booking
+    kmpProdPES.bookDisplace(
+                               pi_Anlage            =>  vAnlage
+                              ,pio_MatPrjRec        =>  vMatPrjRec
+                              ,pio_EK               =>  vEK
+                              ,pio_PParCatMask      =>  vPParCatMask
+                              ,pio_PParRefMask      =>  vPParRefMask
+                              ,pio_TPPar            =>  vTPPar
+                              ,pio_MatFehler_L      =>  vMatFehler_L
+                              ,pio_LO               =>  vLO
+                             );
+  END IF;
+
+
+
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgShiftConsumeCGL2MES
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgShiftConsumeCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgShiftConsumeCGL2MES';
+  vTlg TlgMESxCGL.TShiftConsumeCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vCategorytype      PPAR.Categorytype%TYPE;
+  vCategory          PPAR.Category%TYPE;
+  vSubcategory       PPAR.SubCategory%TYPE;
+  vEK                GLODEFPRJ.TYPEREIGNISKONTEXTPRJ;
+  vPPar              TYPTPPAR:=TYPTPPAR();
+  vPParCategoryMask       GLODEFPPAR.TYPPPARCATEGORYMASK;
+  vPParReferenceMask      GLODEFPPAR.TYPPPARREFERENCEMASK;
+  vPPARRec                PPAR%ROWTYPE;
+  vTYPRPPAR               TYPRPPAR := TYPRPPAR();
+  vTYPTPPAR               TYPTPPAR;
+  vLineId                 ANLAGE.ANLAGE%TYPE;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+
+  vLineId:= entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+
+  vEK.ANLAGE               := vLineId;
+  vEK.Subsystem            := SUBSYSTEM;
+  vEK.SCHICHT              := vTlg.Shift_ID;
+  vEK.DtBeginn             := To_Date(substr(vTlg.StartTime.vTimeStamp,1,14),'YYYYMMDDHH24MISS');
+  vEK.DTEnde               := To_Date(substr(vTlg.EndTime.vTimeStamp,1,14),'YYYYMMDDHH24MISS');
+
+  vEK.Ausloeser            := 'processTlgSHICONCGL2MES';
+
+
+
+
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_LINE,
+                pi_Value         => vLineId,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_EVENT,
+                pi_Value         => vTlg.EventCode,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_SHIFT_ID,
+                pi_Value         => vTlg.SHIFT_ID,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_CREW_ID,
+                pi_Value         => vTlg.CREW_ID,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_STARTTIME,
+                pi_Value         => vTlg.StartTime.vTimeStamp,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_ENDTIME,
+                pi_Value         => vTlg.EndTime.vTimeStamp,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_POWER,
+                pi_Value         => vTlg.Power,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_DEMIN_WATER,
+                pi_Value         => vTlg.Demin_Water,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_INDU_WATER,
+                pi_Value         => vTlg.Industry_Water,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_STEAM,
+                pi_Value         => vTlg.Steam,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_INSTR_AIR,
+                pi_Value         => vTlg.Instrument_Air,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_COMPR_AIR,
+                pi_Value         => vTlg.Compressed_Air,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_NATURAL_GAS,
+                pi_Value         => vTlg.Natural_Gas,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_N2,
+                pi_Value         => vTlg.N2,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_H2,
+                pi_Value         => vTlg.H2,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_SPARE1,
+                pi_Value         => vTlg.Spare1,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_SPARE2,
+                pi_Value         => vTlg.Spare2,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPRJ.PARAM_SHICONCGL_SPARE3,
+                pi_Value         => vTlg.Spare3,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+
+
+  vCategorytype := gloDefPPAR.CATEGORYTYPE_LINE;
+  vCategory     := gloDefPPAR.CATEGORY_DEFAULT;
+  vSubcategory  := vLineId;
+
+
+  -- get all defined parameters from PPAR2CAT
+  -- and store them as parameters of template / intermediate structure or PO
+  -- ------------------------------------------------------------------------
+  vTYPTPPAR := TYPTPPAR();
+  FOR i IN 1..vPPar.COUNT
+  LOOP
+    vPPARRec := NULL;
+    vPPARRec.PARAMETER    := vPPar(i).PARAMETER;
+    vPPARRec.CATEGORYTYPE := vCategorytype;
+    vPPARRec.CATEGORY     := vCategory;
+    vPPARRec.SUBCATEGORY  := vSubcategory;
+    vPPARRec.VALUETYPE    := vPPar(i).VALUETYPE ;
+    IF  vPPar(i).VALUETYPE IN (gloDefPPAR.VALUETYPE_NUM) THEN
+
+      vPPARRec.VALUEACT     := vPPar(i).VALUEACT;
+
+    ELSIF vPPar(i).VALUETYPE IN (gloDefPPAR.VALUETYPE_CHAR) THEN
+
+      vPPARRec.SVALUEACT :=  vPPar(i).SVALUEACT;
+
+    END IF;
+    vPPARRec.SCOPE        := vCategorytype;
+    vPPARRec.ANLAGE       := vLineId;
+    vPPARRec.PROCESSID    :='CGL';
+    vPPARRec.SOURCEACT   := gloDefPPAR.SOURCECODE_MEA;
+    vPPARRec.PROCESSPHASE  := vTlg.StartTime.vTimeStamp||'-'||vTlg.EndTime.vTimeStamp;
+    entPPar.copyPPar2rPPar( vPPARRec, vTYPRPPAR);
+    vTYPTPPAR.EXTEND;
+    vTYPTPPAR(vTYPTPPAR.LAST) := vTYPRPPAR;
+   END LOOP;
+   IF vTYPTPPAR.COUNT > 0 THEN
+     kmpPPAR.storeParValues(vTYPTPPAR, vEK, FALSE);
+
+   END IF;
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgRollChangeCGL2MES
+--
+-- DESCRIPTION: state of processing
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgRollChangeCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg TlgMESxCGL.TRollChangeCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vtlgRollChange    TlgMESxRSMS.TRollChangeMES2RSMS;
+  vLineId           ANLAGE.ANLAGE%TYPE;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+
+  vLineId:= entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+
+  vtlgRollChange.EventTime.vTimeStamp := TO_CHAR(SYSDATE,'YYYYMMDDHH24MMSS');
+  vtlgRollChange.EventCode := 'EQREMOVE';--L2 ONLY SEND ROLLCHANGE WHEN REMOVE THE ROLL
+  vtlgRollChange.LineId := vLineId;
+  vtlgRollChange.STAND_NO := vTlg.STAND_NO;
+  vtlgRollChange.RollType := vTlg.RollType;
+
+  vtlgRollChange.CountRoll := vTlg.CountRoll;
+
+
+  FOR i IN 1..NVL(vtlgRollChange.CountRoll,0) LOOP
+    vtlgRollChange.RollValueList(i).RollID := vTlg.RollValueList(i).RollID;
+    vtlgRollChange.RollValueList(i).SHIFT_ID := vTlg.Shift_ID;
+    vtlgRollChange.RollValueList(i).CREW_ID := vTlg.Crew_ID;
+    vtlgRollChange.RollValueList(i).RollPosition := vTlg.RollValueList(i).RollPosition;
+    vtlgRollChange.RollValueList(i).ROLL_DIAMETER := vTlg.RollValueList(i).Roll_Diameter;
+    vtlgRollChange.RollValueList(i).ROUGHNESS := vTlg.RollValueList(i).Roughness;
+    vtlgRollChange.RollValueList(i).MOUNT_TIME := vTlg.RollValueList(i).Mount_Time;
+    vtlgRollChange.RollValueList(i).DISMOUNT_TIME := vTlg.RollValueList(i).Dismount_Time;
+    vtlgRollChange.RollValueList(i).ROLLED_LENGTH := vTlg.RollValueList(i).Rolled_Length;
+    vtlgRollChange.RollValueList(i).ROLLED_TONS := vTlg.RollValueList(i).Rolled_Tons;
+    vtlgRollChange.RollValueList(i).REASON_CODE := vTlg.RollValueList(i).Reason_Code;
+  END LOOP;
+
+  kmpRSMSGenPrj.SendRollChangeMES2RSMS(vtlgRollChange);
+
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgProdReportCGL2MES
+--
+-- DESCRIPTION: Production report
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgProdReportCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg TlgMESxCGL.TProdReportCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vAnlage                ANLAGE%ROWTYPE;
+  vLager                 LAGER%ROWTYPE;
+  vEK                    gloDefprj.typEreigniskontextprj;
+  vMat                   MAT%ROWTYPE;
+  vMatFehler_L           gloDefPES.typMatFehler_L;
+  vME_ID_L               gloDefPES.typME_ID_L;
+  vMatOutputPrjRec_L     gloDefPrj.typMatPrjRec_L;
+  vPParCategoryMask      gloDefPPAR.typPParCategoryMask;
+  vPParReferenceMask     gloDefPPAR.typPParReferenceMask;
+  vPPAR                  TypTPPAR := TypTPPAR();
+  vLO                    gloDefPES.typLagerort;
+  vGeomDiff              gloDefPES.typGeom_L;
+  vDefect                TlgMESxPLTCM.TProRepPLTCM2MESDefects;
+  vParentEquipmentId     EQUIPMENT.EQUIPMENTID%TYPE;
+  vEquipment             typREquipment := TypREquipment();
+  vEquipmentList         typTEquipment := TypTEquipment();
+  vIdx                   NUMBER;
+  IdxInputMat            NUMBER;
+  vMe_ID                 MAT.ME_ID%TYPE;
+  vFA_NR                 MAT.FA_NR%TYPE;
+  vAG_ID                 MAT.AG_ID%TYPE;
+  vCountInputMat         NUMBER;
+  vIIDefect              TlgMESxPLTCM.TProRepPLTCM2MESIISDefect;
+  vOutMeId               MAT.ME_ID%TYPE;
+  vScrap                 gloDefPES.typGeometrie;
+  vScrap_L               gloDefPES.typGeom_L;
+  vMatPrjRec             gloDefPrj.typMatPrjRec;
+  vSampIdent              Samp_Mat.Samp_Ident%TYPE;
+  vSampMatRow             Samp_Mat%ROWTYPE;
+  vSamplOccurCnt          INT;
+  vTInstr_L               gloDefPesPrj.TestInstructionID_L;
+  vTestInstructions       TYPETTESTINSTRUCTION;
+  vFag                    FAG%ROWTYPE;
+  vLine                   ANLAGE.ANLAGE%TYPE;
+  vScrapEK                gloDefprj.typEreigniskontextprj;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+  vLine := entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+
+  gloLogPrj.dbg('-->Receive Output Telegram in Line: '||vLine, LOCATION);
+
+  tabAnlage.sel(vLine,  vAnlage);
+
+
+  --IdxInputMat := vTlg.InputMat.MatId.FIRST;
+
+  --vCountInputMat :=vTlg.CountInputMat;
+
+  vEK.FlagComplete := TRUE;
+  vME_ID_L.DELETE;
+  --Check input mats
+  FOR vi IN 1..vTlg.CountInputMat LOOP
+    vMe_ID := vTlg.InputMat(vi).MatId.InternalId;
+    tabLager.sel(vMe_ID, vLager);
+    tabMat.sel(vMe_ID,vMat);
+    kmpCheckPES.checkMatAngebunden (vMat);
+    kmpCheckPES.checkMatProduktiv (vMat);
+    kmpCheckPES.checkMatInAnlage(vMat, vLager, vAnlage);
+    vFA_NR := vMat.FA_NR;
+    vAG_ID := vMat.AG_ID;
+    IF NVL(vTlg.InputMat(vi).UsageOfInput,'*')= MAT_OUTPUT   THEN
+       vME_ID_L(vi) := vMat.ME_ID;  --TODO : THE LAST MAT SHOULD BE
+    END IF;
+
+    IF NVL(vTlg.InputMat(vi).FlagConsumed,'*')= GLO.FLAG_NO
+       AND NVL(vTlg.InputMat(vi).UsageOfInput,'*')= MAT_OUTPUT  THEN
+       vEK.FlagComplete :=FALSE;
+    END IF;
+   END LOOP;
+
+
+
+  -- handle event
+  --vEK.MatBezeichnungOutput := vTlg.OutputMatLocalNo;
+  vEK.DtBeginn             := kmpL2UtilPrj.dateTlg2date(vTlg.OutPutMat.ProdStart.vTimeStamp);
+  vEK.DtEnde               := kmpL2UtilPrj.dateTlg2date(vTlg.OutPutMat.ProdEnd.vTimeStamp);
+  vEK.ANLAGE               := vLine;
+  vEK.Subsystem            := SUBSYSTEM;
+  vEK.FA_NR                := vFA_NR;
+  vEK.AG_ID                := vAG_ID;
+  vEK.SCHICHT              := vTlg.OutPutMat.Shift_ID;
+  --vEK.AUSLOESER            := vTlg.Crew_ID;
+
+  kmpUtilsPES.ergaenzeSubsysEreigniskontext(vEK, vAnlage, true);
+
+  --BOOK SCRAP FIRST
+  FOR vi IN 1..vTlg.CountInputMat LOOP
+
+    IF  NVL(vTlg.InputMat(vi).UsageOfInput,'*')= MAT_SCRAP THEN
+
+      tabMat.sel(vTlg.InputMat(vi).MatId.InternalId,vMatPrjRec.vMat);
+      vScrap_L.DELETE;
+      vScrap_L(1).Gew := vTlg.InputMat(vi).WEIGHT;
+      vScrap_L(1).Laenge := vTlg.InputMat(vi).LENGTH;
+      vScrap_L(1).Breite := vTlg.InputMat(vi).WIDTH;
+      vEK.WINDINGSENSEENTRY := vTlg.InputMat(vi).WINDINGSENSEENTRY;--TODO:
+      kmpProdPES.bookScrap( pi_Anlage        =>  vAnlage
+                             ,pio_MatPrjRec    =>  vMatPrjRec
+                             ,pio_EK           =>  vEK
+                             ,pio_PParCatMask  =>  vPParCategoryMask
+                             ,pio_PParRefMask  =>  vPParReferenceMask
+                             ,pio_TPPar        =>  vPPar
+                             ,pio_Scrap_L      =>  vScrap_L
+                             ,pi_LO            =>  vLO);
+
+    END IF;
+
+  END LOOP;
+
+
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_LOCALID,
+                pi_Value         => vTlg.OutPutMat.MatId.LocalId,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_FLAGCOMPLETE,
+                pi_Value         => glo.TO_VARCHAR(vEK.FlagComplete),
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_LENGTH,
+                pi_Value         => vTlg.OutPutMat.LENGTH,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_WIDTH,
+                pi_Value         => vTlg.OutPutMat.WIDTH,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_THICKNESS,
+                pi_Value         => vTlg.OutPutMat.THICKNESS,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_WEIGHT,
+                pi_Value         => vTlg.OutPutMat.WEIGHT,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_INNERDIAMETER,
+                pi_Value         => vTlg.OutPutMat.INNERDIAMETER,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPPARPES.PARAMETER_DIAMETER,
+                pi_Value         => vTlg.OutPutMat.OUTERDIAMETER,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.QUALCODE,
+                pi_Value         => vTlg.OutPutMat.QUALCODE,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.QUALREASON,
+                pi_Value         => vTlg.OutPutMat.QUALREASON,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Entry_Speed,
+                pi_Value         => vTlg.OutPutMat.Entry_Speed,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+
+   entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.F_Entry_Speed,
+                pi_Value         => vTlg.OutPutMat.F_Entry_Speed,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+
+   entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SPM_Speed,
+                pi_Value         => vTlg.OutPutMat.SPM_Speed,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+   entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Exit_Speed,
+                pi_Value         => vTlg.OutPutMat.Exit_Speed,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_PayOffReel,
+                pi_Value         => vTlg.OutPutMat.Tension_PayOffReel,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_EntryLooper,
+                pi_Value         => vTlg.OutPutMat.Tension_EntryLooper,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_CleaningSection,
+                pi_Value         => vTlg.OutPutMat.Tension_CleaningSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addStringParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_FuranceEntry,
+                pi_Value         => vTlg.OutPutMat.Tension_FuranceEntry,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_HeatingSection,
+                pi_Value         => vTlg.OutPutMat.Tension_HeatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_SoakingSection,
+                pi_Value         => vTlg.OutPutMat.Tension_SoakingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_JetCooSection,
+                pi_Value         => vTlg.OutPutMat.Tension_JetCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_OverEdge,
+                pi_Value         => vTlg.OutPutMat.Tension_OverEdge,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_CoolingTower,
+                pi_Value         => vTlg.OutPutMat.Tension_CoolingTower,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_InterLooper,
+                pi_Value         => vTlg.OutPutMat.Tension_InterLooper,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_SPMEntry,
+                pi_Value         => vTlg.OutPutMat.Tension_SPMEntry,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_SPMExit,
+                pi_Value         => vTlg.OutPutMat.Tension_SPMExit,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_tensionleveller,
+                pi_Value         => vTlg.OutPutMat.Tension_tensionleveller,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_Coater,
+                pi_Value         => vTlg.OutPutMat.Tension_Coater,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_ExitLooper,
+                pi_Value         => vTlg.OutPutMat.Tension_ExitLooper,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_SideTrimmer,
+                pi_Value         => vTlg.OutPutMat.Tension_SideTrimmer,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_InspectionRoom,
+                pi_Value         => vTlg.OutPutMat.Tension_InspectionRoom,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_tensionreeel,
+                pi_Value         => vTlg.OutPutMat.Tension_tensionreeel,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Temper_PreCleaning,
+                pi_Value         => vTlg.OutPutMat.Temper_PreCleaning,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Conduct_PreCleaning,
+                pi_Value         => vTlg.OutPutMat.Conduct_PreCleaning,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Temper_electricalcleaning,
+                pi_Value         => vTlg.OutPutMat.Temper_electricalcleaning,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Conduct_electricalcleaning,
+                pi_Value         => vTlg.OutPutMat.Conduct_electricalcleaning,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Density_electricalcleaning,
+                pi_Value         => vTlg.OutPutMat.Density_electricalcleaning,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Temper_Rinse1,
+                pi_Value         => vTlg.OutPutMat.Temper_Rinse1,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Conduct_Rinse1,
+                pi_Value         => vTlg.OutPutMat.Conduct_Rinse1,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Temper_Rinse2,
+                pi_Value         => vTlg.OutPutMat.Temper_Rinse2,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Conduct_Rinse2,
+                pi_Value         => vTlg.OutPutMat.Conduct_Rinse2,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Temper_Rinse3,
+                pi_Value         => vTlg.OutPutMat.Temper_Rinse3,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Conduct_Rinse3,
+                pi_Value         => vTlg.OutPutMat.Conduct_Rinse3,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Temper_Dryer,
+                pi_Value         => vTlg.OutPutMat.Temper_Dryer,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperPreSection,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperPreSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperPreSection,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperPreSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperHeatingSection,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperHeatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperSoakingSection,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperSoakingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperSlowCooSection,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperSlowCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperRapidCooSection,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperRapidCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperExit,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperExit,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Strip_TemperZincPot,
+                pi_Value         => vTlg.OutPutMat.Strip_TemperZincPot,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Zone_TemperPreheatSection,
+                pi_Value         => vTlg.OutPutMat.Zone_TemperPreheatSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Zone_TemperHeatingSection,
+                pi_Value         => vTlg.OutPutMat.Zone_TemperHeatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Zone_TemperSoakingSection,
+                pi_Value         => vTlg.OutPutMat.Zone_TemperSoakingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Zone_TemperSlowCooSection,
+                pi_Value         => vTlg.OutPutMat.Zone_TemperSlowCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+   entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Zone_TemperRapidCooSection,
+                pi_Value         => vTlg.OutPutMat.Zone_TemperRapidCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Zone_TemperExit,
+                pi_Value         => vTlg.OutPutMat.Zone_TemperExit,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.O2_PreheatingSection,
+                pi_Value         => vTlg.OutPutMat.O2_PreheatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.H2_PreheatingSection,
+                pi_Value         => vTlg.OutPutMat.H2_PreheatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Dew_PreheatingSection,
+                pi_Value         => vTlg.OutPutMat.Dew_PreheatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.O2_HeatingSection,
+                pi_Value         => vTlg.OutPutMat.O2_HeatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.H2_HeatingSection,
+                pi_Value         => vTlg.OutPutMat.H2_HeatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Dew_HeatingSection,
+                pi_Value         => vTlg.OutPutMat.Dew_HeatingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.O2_SoakingSection,
+                pi_Value         => vTlg.OutPutMat.O2_SoakingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.H2_SoakingSection,
+                pi_Value         => vTlg.OutPutMat.H2_SoakingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Dew_SoakingSection,
+                pi_Value         => vTlg.OutPutMat.Dew_SoakingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.O2_CoolingSection,
+                pi_Value         => vTlg.OutPutMat.O2_CoolingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.H2_CoolingSection,
+                pi_Value         => vTlg.OutPutMat.H2_CoolingSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Dew_SlowCooSection,
+                pi_Value         => vTlg.OutPutMat.Dew_SlowCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.O2_RapCooSection,
+                pi_Value         => vTlg.OutPutMat.O2_RapCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.H2_RapCooSection,
+                pi_Value         => vTlg.OutPutMat.H2_RapCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.DewPoint_RapCooSection,
+                pi_Value         => vTlg.OutPutMat.DewPoint_RapCooSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.O2_ExitSection,
+                pi_Value         => vTlg.OutPutMat.O2_ExitSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.H2_ExitSection,
+                pi_Value         => vTlg.OutPutMat.H2_ExitSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.DewPoint_ExitSection,
+                pi_Value         => vTlg.OutPutMat.DewPoint_ExitSection,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Galvaniz_CoatType,
+                pi_Value         => vTlg.OutPutMat.Galvaniz_CoatType,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Galvaniz_CoatWeiTopSetpoint,
+                pi_Value         => vTlg.OutPutMat.Galvaniz_CoatWeiTopSetpoint,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Galvaniz_CoatWeiBotSetpoint,
+                pi_Value         => vTlg.OutPutMat.Galvaniz_CoatWeiBotSetpoint,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Galvaniz_CoatWeiTopActual,
+                pi_Value         => vTlg.OutPutMat.Galvaniz_CoatWeiTopActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Galvaniz_CoatWeiBotActual,
+                pi_Value         => vTlg.OutPutMat.Galvaniz_CoatWeiBotActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Galvaniz_CoatingThickness,
+                pi_Value         => vTlg.OutPutMat.Galvaniz_CoatingThickness,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Pressure_AirUpperSide,
+                pi_Value         => vTlg.OutPutMat.Pressure_AirUpperSide,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Pressure_AirLowSide,
+                pi_Value         => vTlg.OutPutMat.Pressure_AirLowSide,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.AirKnife_HoAdjUpperSide,
+                pi_Value         => vTlg.OutPutMat.AirKnife_HoAdjUpperSide,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.AirKnife_HoAdjLowSide,
+                pi_Value         => vTlg.OutPutMat.AirKnife_HoAdjLowSide,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Distance_AirKnife2AirKnife,
+                pi_Value         => vTlg.OutPutMat.Distance_AirKnife2AirKnife,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Zinc_LevelActual,
+                pi_Value         => vTlg.OutPutMat.Zinc_LevelActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Alloy_Thickness,
+                pi_Value         => vTlg.OutPutMat.Alloy_Thickness,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_Actualmode,
+                pi_Value         => vTlg.OutPutMat.SkinPass_Actualmode,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_ElongSetpoint,
+                pi_Value         => vTlg.OutPutMat.SkinPass_ElongSetpoint,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_ElongActual,
+                pi_Value         => vTlg.OutPutMat.SkinPass_ElongActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_RollForce,
+                pi_Value         => vTlg.OutPutMat.SkinPass_RollForce,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_BendingForce,
+                pi_Value         => vTlg.OutPutMat.SkinPass_BendingForce,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_DiffForce,
+                pi_Value         => vTlg.OutPutMat.SkinPass_DiffForce,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_tilting,
+                pi_Value         => vTlg.OutPutMat.SkinPass_tilting,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_AntiCrimpRollEntry,
+                pi_Value         => vTlg.OutPutMat.SkinPass_AntiCrimpRollEntry,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.SkinPass_AntiCrimpingRolExit,
+                pi_Value         => vTlg.OutPutMat.SkinPass_AntiCrimpingRolExit,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Coater_ActualMode,
+                pi_Value         => vTlg.OutPutMat.Coater_ActualMode,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Pressure_CoaterTopOperation,
+                pi_Value         => vTlg.OutPutMat.Pressure_CoaterTopOperation,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Pressure_CoaterTopDrive,
+                pi_Value         => vTlg.OutPutMat.Pressure_CoaterTopDrive,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Pressure_CoaterBotOperation,
+                pi_Value         => vTlg.OutPutMat.Pressure_CoaterBotOperation,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Pressure_CoaterBotDrive,
+                pi_Value         => vTlg.OutPutMat.Pressure_CoaterBotDrive,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Speed_CoaterTopAppRoll,
+                pi_Value         => vTlg.OutPutMat.Speed_CoaterTopAppRoll,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Speed_CoaterBotBackupRoll,
+                pi_Value         => vTlg.OutPutMat.Speed_CoaterBotBackupRoll,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_LevelActMode,
+                pi_Value         => vTlg.OutPutMat.Tension_LevelActMode,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_LevelElongSetpoint,
+                pi_Value         => vTlg.OutPutMat.Tension_LevelElongSetpoint,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_LevelElongActual,
+                pi_Value         => vTlg.OutPutMat.Tension_LevelElongActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_LevelC1Insertiondepth,
+                pi_Value         => vTlg.OutPutMat.Tension_LevelC1Insertiondepth,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_LevelC2Insertiondepth,
+                pi_Value         => vTlg.OutPutMat.Tension_LevelC2Insertiondepth,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Tension_LevelC3Insertiondepth,
+                pi_Value         => vTlg.OutPutMat.Tension_LevelC3Insertiondepth,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Oil_ActualMode,
+                pi_Value         => vTlg.OutPutMat.Oil_ActualMode,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Oil_TopActual,
+                pi_Value         => vTlg.OutPutMat.Oil_TopActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Oil_BottomActual,
+                pi_Value         => vTlg.OutPutMat.Oil_BottomActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Marking_ModeActual,
+                pi_Value         => vTlg.OutPutMat.Marking_ModeActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Side_TrimmerBadGap,
+                pi_Value         => vTlg.OutPutMat.Side_TrimmerBadGap,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Side_TrimmerBadPenetration,
+                pi_Value         => vTlg.OutPutMat.Side_TrimmerBadPenetration,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Side_TrimmerKnifeGapChop,
+                pi_Value         => vTlg.OutPutMat.Side_TrimmerKnifeGapChop,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Coil_WidthActual,
+                pi_Value         => vTlg.OutPutMat.Coil_WidthActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Coil_ThicknessActual,
+                pi_Value         => vTlg.OutPutMat.Coil_ThicknessActual,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Oil_TopSetpoint,
+                pi_Value         => vTlg.OutPutMat.Oil_TopSetpoint,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Oil_BottomSetpoint,
+                pi_Value         => vTlg.OutPutMat.Oil_BottomSetpoint,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  entPPAR.addNumberParam(
+                pio_TPPar        => vPPar,
+                pi_ParameterName => entPParCGLPrj.Side_TrimmerMode,
+                pi_Value         => vTlg.OutPutMat.Side_TrimmerMode,
+                pi_ValueCode     => gloDefPPAR.VALUECODE_ACTVAL,
+                pi_PParCatMask   => vPParCategoryMask,
+                pi_PParRefMask   => vPParReferenceMask,
+                pi_UsePPar2Cat   => FALSE);
+  vMatFehler_L.Delete;
+
+  IF NVL(vTlg.OutPutMat.CountOutputDefects,0) >0 THEN
+    FOR i IN 1.. NVL(vTlg.OutPutMat.CountOutputDefects,0)
+    LOOP
+
+      vMatFehler_L(i).XPosVon     := vTlg.OutPutMat.OutputDefectList(i).DefectLengthStartPos;
+      vMatFehler_L(i).XPosBis     := vMatFehler_L(i).XPosVon+vTlg.OutPutMat.OutputDefectList(i).DefectLength;
+      vMatFehler_L(i).Defect_Side := vTlg.OutPutMat.OutputDefectList(i).DefectSide;
+      vMatFehler_L(i).Auspraegung := vTlg.OutPutMat.OutputDefectList(i).DefectSeverity;
+      vMatFehler_L(i).FehlerTyp   := vTlg.OutPutMat.OutputDefectList(i).DefectCode;
+      vMatFehler_L(i).DEFECT_POS  := vTlg.OutPutMat.OutputDefectList(i).DefectPosition;
+   END LOOP;
+  END IF;
+
+  kmpProdPES.bookProduction( pi_MEIDList          => vME_ID_L --TODO:Make sure if the input mat is not completely consumed ,that input mat must be the last one in the telegram.
+                            ,pio_EK               => vEK
+                            ,pio_PParCatMask      => vPParCategoryMask
+                            ,pio_PParRefMask      => vPParReferenceMask
+                            ,pio_TPPar            => vPPar
+                            ,pi_MatFehler_L       => vMatFehler_L
+                            ,pi_Scrap_L           => vGeomDiff
+                            ,po_MatOutputPrjRec_L => vMatOutputPRJRec_L
+                            );
+
+
+  kmpCGLGenPrj.callSendGeneralAckMES2CGL(pi_Coil_Id  => vTlg.OutPutMat.MatId.LocalId,
+                                         pi_AckState => 'OK');
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgDelayReportCGL2MES
+--
+-- DESCRIPTION: Delay report
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgDelayReportCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgDelayReportCGL2MES';
+  vTlg TlgMESxCGL.TDelayReportCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vOT          AnlagenZeit%ROWTYPE;
+  vEC          gloDefPrj.typEreigniskontextPrj;
+  vLine        ANLAGE%ROWTYPE;
+  vLineId      ANLAGE.ANLAGE%TYPE;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  vLineId:= entAnlagePESPrj.GetMESAnlage2L2(vTlg.LineId);
+  tabAnlage.sel(vLineId,vLine);
+
+  vEC.ANLAGE := vLine.ANLAGE;
+  vEC.BEREICH := vLine.BEREICH;
+  vEC.Subsystem :=SUBSYSTEM;
+  -- read the line for the current one
+
+
+  vOT.BEREICH     := vLine.BEREICH;
+  vOT.ANLAGE      := vLine.ANLAGE;
+  vOT.DTBEGINN    := kmpL2UtilPrj.dateTlg2date(vTlg.DelayStart.vTimeStamp);
+  vOT.DTEnde      := kmpL2UtilPrj.dateTlg2date(vTlg.DelayEnd.vTimeStamp);
+  vOT.Schicht     := vTlg.Shift_ID;
+
+  vOT.Subsystem   := vEC.Subsystem;
+  vOT.Ausloeser   := vEC.Subsystem;
+  vOT.Bemerkung   := vTlg.DelayCode1||'-'||vTlg.DelayCode2||'-'|| substr(vTlg.INFO_TEXT, 1, 60);
+  IF (vOT.DtBeginn IS NULL) THEN
+    vOT.DtBeginn := SYSDATE;
+  END IF;
+
+  kmpOTPES.checkTimes(vOT);
+
+  -- book it
+  kmpOTPESPrj.beginDowntime(vOT, vEC);
+
+
+  IF (vOT.DtEnde IS NOT NULL) THEN
+    -- book it once again for recalculation
+    kmpOTPESPrj.updateTime (vOT, vEC);
+  END IF;
+
+
+END;
+-- ===========================================================================
+-- PROCEDURE:   L_CheckLocation
+--
+-- DESCRIPTION: Stock image
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_CheckLocation(
+  pi_Location      IN    gloDefPES.typLagerort
+)
+IS
+  vCount  INTEGER :=0;
+  vContext    kmpLagerWTMPrj.typContext4ChangeMatPos;
+
+BEGIN
+  SELECT COUNT(*) INTO vCount FROM LAGER
+    WHERE  FELDBEZ = pi_Location.FeldBez
+    AND  ReiheBez = pi_Location.ReiheBez
+    AND  PlatzBez = pi_Location.PlatzBez
+    AND  LageNr = pi_Location.LageNr;
+
+  IF vCount>0 THEN
+    FOR vi IN (SELECT ME_ID FROM LAGER
+      WHERE  FELDBEZ = pi_Location.FeldBez
+      AND  ReiheBez = pi_Location.ReiheBez
+      AND  PlatzBez = pi_Location.PlatzBez
+      AND  LageNr = pi_Location.LageNr) LOOP
+      kmpLagerWTMPrj.changeMatPos (
+                                pi_ME_Id      => vi.ME_ID,
+                                pi_FeldBez    => 'PES',
+                                pi_ReiheBez   => NULL,
+                                pi_PlatzBez   => NULL,
+                                pi_LageNr     => NULL,
+                                pi_KoorX      => NULL,
+                                pi_KoorY      => NULL,
+                                pi_KoorZ      => NULL,
+                                pi_PIL        => NULL,
+                                pi_LVU        => NULL,
+                                pi_Context    => vContext);
+
+
+    END LOOP;
+
+  END IF;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgStockImageCGL2MES
+--
+-- DESCRIPTION: Stock image
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgStockImageCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgStockImageCGL2MES';
+  vTlg TlgMESxCGL.TStockImageCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+  vEC         gloDefPrj.typEreigniskontextPrj;
+  vLO         gloDefPES.typLagerort;
+  vEAttr_L    gloDef.typEreignisAttr_L;
+  vMeId_L     gloDefPES.typME_ID_L;
+  vMatPrjRec  gloDefPrj.typMatPrjRec;
+  vMat        MAT%ROWTYPE;
+  vLineId     ANLAGE.ANLAGE%TYPE;
+  vCOUNT      INTEGER:=0;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+
+  vEC.Subsystem            := SUBSYSTEM;
+  vEC.DtBeginn             := To_Date(substr(vTlg.EventTime.vTimeStamp,1,14),'YYYYMMDDHH24MISS');
+  vEC.Ausloeser            := SUBSTR(LOCATION,1,30);
+
+  IF NVL(vTlg.CountLocation,0)>0 THEN
+
+    FOR i IN 1..vTlg.CountLocation LOOP
+
+
+      FOR j IN 1..vTlg.LocationList(i).CountImage LOOP
+
+        entMatPES.selByName(
+                          pi_Bezeichnung  =>   vTlg.LocationList(i).ImageList(j).MatId.LocalId, --FOR COILS ONLY ONE COIL IS PERMI
+                          po_Mat          =>   vMat);
+
+        vLO.FeldBez  := vTlg.LocationList(i).Location.Field;
+        vLO.ReiheBez := vTlg.LocationList(i).Location.Row;
+        vLO.PlatzBez := vTlg.LocationList(i).Location.Slot;
+        vLO.LageNr   := vTlg.LocationList(i).Location.Layer;
+
+        tabMat.sel(vMat.Me_Id, vMatPrjRec.vMat);
+
+    -- when unknown, create the location
+        entLagerPES.checkExistPosition(vLO);
+        vEC.SubSystemId := NULL;
+
+        IF (vMatPrjRec.vMat.P_STATUS = entMatPES.P_STATUS_AVISIERT) THEN
+          kmpPES.MatVereinnahmung(vMatPrjRec, vEC, vEAttr_L,  vLO);
+        ELSE
+
+          L_CheckLocation(vLO);--MOVE MAT WHICH ALREADY ON THE LOCAITON.
+          kmpPES.MatLagern(vMatPrjRec, vEC, vEAttr_L, vLO);
+          SELECT COUNT(*) INTO vCOUNT FROM LAGERZONE2ORT
+                                     WHERE LAGERZONE2ORT.FELDBEZ     = vLO.FeldBez
+                                       AND LAGERZONE2ORT.REIHEBEZ    = vLO.ReiheBez
+                                       AND LAGERZONE2ORT.PLATZBEZ    = vLO.PlatzBez
+                                       AND LAGERZONE2ORT.LAGERZONEBEZ= 'DISCHARGE_MCGL';
+          IF vCOUNT = 1 THEN
+            KMPTRAAGENTWTMPRJ.CHECKREMOVAL(NULL,vLO.FeldBez,vLO.ReiheBez,vLO.PlatzBez);
+          END IF;
+         END IF;
+      END LOOP;
+    END LOOP;
+
+   END IF;
+
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPingCGL2MES
+--
+-- DESCRIPTION: Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPingCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgPingCGL2MES';
+  vTlg TlgMESxCGL.TPingCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  kmpCGLGenPrj.callSendPingAckMES2CGL(pi_SeqNo => vTlg.Header.TelegramSeqNo);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPingAckCGL2MES
+--
+-- DESCRIPTION: Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPingAckCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgPingAckCGL2MES';
+  vTlg TlgMESxCGL.TPingAckCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgProcDataAckCGL2MES
+--
+-- DESCRIPTION: Logical acknowledge
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgProcDataAckCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgProcDataAckCGL2MES';
+  vTlg TlgMESxCGL.TProcDataAckCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgLineSeqAckCGL2MES
+--
+-- DESCRIPTION: Logical acknowledge
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgLineSeqAckCGL2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTlgLineSeqAckCGL2MES';
+  vTlg TlgMESxCGL.TLineSeqAckCGL2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxCGL.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+BEGIN
+  gloLogPRJ.err('Fehler <'||pi_SQLCode||'> bei Verarb. von TlgType <' || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Fehlermeldung: '|| pi_ErrMesg ||'>.', LOCATION);
+END;
+
+END;
+/

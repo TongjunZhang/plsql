@@ -1,0 +1,743 @@
+CREATE OR REPLACE PACKAGE BODY VAMAMES.kmpAPSxPESCutPlanArbPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpAPSxPESCutPlanArbPrj
+--
+-- DESCRIPTION: save cut plan from CCombiner
+--
+-- HISTORY:     BGi 2013-01-03 created
+--
+-- ===========================================================================
+
+-- local constants
+PACK_NAME CONSTANT VARCHAR2(32) := 'kmpAPSxPESCutPlanArbPrj.';
+--
+
+-- local types
+-- ------------
+--tabTPlanMat IS TABLE OF APS_CCOMB_PLAN_MATERIALS%ROWTYPE INDEX BY BINARY_INTEGER;
+--tabTPStru   IS TABLE OF APS_CCOMB_MAT_STRUCTURE_EL%ROWTYPE INDEX BY BINARY_INTEGER;
+--tabTPCoord  IS TABLE OF APS_CCOMB_MAT_COORDINATES%ROWTYPE INDEX BY BINARY_INTEGER;
+
+-- local variables
+-- -----------------
+
+-- ===========================================================================
+-- FUNCTION:    L_getExtMatId
+--
+-- DESCRIPTION: get the external mat ID
+--
+-- HISTORY:     BGi 2013-04-09 created
+--
+-- ===========================================================================
+FUNCTION L_getExtMatId(
+   pi_MeId    IN  APS_CCOMB_PLAN_MATERIALS.EXT_MAT_ID%TYPE
+) RETURN  APS_CCOMB_PLAN_MATERIALS.EXT_MAT_ID%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_getExtMatId';
+
+BEGIN
+
+  FOR viMAT IN
+    (SELECT BEZEICHNUNG FROM MAT
+      WHERE ME_ID = pi_MeId
+      AND   MAT.SYS_KZ = gloDef.SYS_KZ_AKTIV)
+  LOOP
+    gloLogPrj.trace('use BEZEICHNUNG <' || viMAT.BEZEICHNUNG || '>',LOCATION);
+    RETURN(viMAT.BEZEICHNUNG);
+  END LOOP;
+  gloLogPrj.trace('use ME_ID <' || pi_MeId || '>',LOCATION);
+  RETURN(pi_MeId);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_initPlanMat
+--
+-- DESCRIPTION: init the planned mat record
+--
+-- HISTORY:     BGi 2013-03-27 created
+--
+-- ===========================================================================
+PROCEDURE L_initPlanMat(
+   pi_MeId    IN  APS_CCOMB_PLAN_MATERIALS.EXT_MAT_ID%TYPE
+  ,pi_TrNo    IN  APS_CCOMB_COMBINATION_RUNS.TRANSACTION_NO%TYPE
+  ,po_CombMat OUT APS_CCOMB_PLAN_MATERIALS%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_initPlanMat';
+
+BEGIN
+  po_CombMat.TRANSACTION_NO :=  pi_TrNo;
+  po_CombMat.EXT_MAT_ID     :=  pi_MeId;
+  po_CombMat.MAT_STATUS     :=  entMat.P_STATUS_PLANNEDOUTPUT;
+  po_CombMat.EXT_PO_ID      :=  NULL;
+  po_CombMat.PO_STEP_ID     :=  NULL;
+  po_CombMat.FA_NR          :=  NULL;
+  po_CombMat.AG_ID          :=  NULL;
+  po_CombMat.FA_TYP         :=  NULL;
+  po_CombMat.JOB_ID         :=  NULL;
+  po_CombMat.MAT_THICKNESS  :=  0;
+  po_CombMat.MAT_WIDTH      :=  0;
+  po_CombMat.MAT_WEIGHT     :=  0;
+  po_CombMat.CA_ID          :=  NULL;
+
+  -- get attributes for existing material
+  gloLogPrj.trace('Check ME_ID <' || pi_MeId || '>',LOCATION);
+  FOR viMAT IN
+    (SELECT GEW,BREITE,DICKE,GRADE,P_STATUS,BEZEICHNUNG,PRODUCTID FROM MAT
+      WHERE ME_ID = pi_MeId
+      AND   MAT.SYS_KZ = gloDef.SYS_KZ_AKTIV)
+  LOOP
+    gloLogPrj.trace('BEZEICHNUNG <' || viMAT.BEZEICHNUNG || '>',LOCATION);
+    po_CombMat.EXT_MAT_ID     :=  viMAT.BEZEICHNUNG;
+    po_CombMat.MAT_STATUS     :=  viMAT.P_STATUS;
+    po_CombMat.MAT_THICKNESS  :=  NVL(viMAT.DICKE,0);
+    po_CombMat.MAT_WIDTH      :=  NVL(viMAT.BREITE,0);
+    po_CombMat.MAT_WEIGHT     :=  NVL(viMAT.GEW,0);
+    po_CombMat.CA_ID          :=  viMAT.GRADE;
+    po_CombMat.PRODUCTID      :=  viMAT.PRODUCTID;
+  END LOOP;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_insertMAT
+--
+-- DESCRIPTION: process inserted material data
+--
+-- HISTORY:     BGi 2013-01-03 created
+--
+-- ===========================================================================
+PROCEDURE L_insertMAT(
+  pi_Tlg      IN tlgAPSxPES.TCutPlan,
+  pi_TrNo     IN APS_CCOMB_COMBINATION_RUNS.TRANSACTION_NO%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_insertMAT';
+  vCombMat    APS_CCOMB_PLAN_MATERIALS%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('Transaction <' || pi_TrNo || '>',LOCATION);
+
+  -- read material data and insert in OD structure
+  FOR vi1 IN 1 .. pi_Tlg.CntMat
+  LOOP
+
+    -- init the material
+    L_initPlanMat(
+       pi_MeId    =>  pi_Tlg.Mat(vi1).ME_ID
+      ,pi_TrNo    =>  pi_TrNo
+      ,po_CombMat =>  vCombMat
+    );
+
+    -- trace parameters
+    FOR vi2 IN 1 .. pi_Tlg.Mat(vi1).CntAttribute
+    LOOP
+      gloLogPrj.trace('AttributeName/AttributeValue <'
+                      || pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName  || '/'
+                      || pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue || '>'
+                      ,LOCATION);
+    END LOOP;
+
+    -- EXT_PO_ID
+    vCombMat.EXT_PO_ID  :=  NULL;
+    FOR vi2 IN 1 .. pi_Tlg.Mat(vi1).CntAttribute
+    LOOP
+      IF NOT pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue IS NULL
+      AND pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_FA_NR THEN
+        vCombMat.FA_NR := pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue;
+        FOR viFAU IN
+          (SELECT FA_TYP,ODPOIDEXTERNAL FROM FAU
+            WHERE FA_NR   = pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue
+            AND   SYS_KZ  = gloDef.SYS_KZ_AKTIV)
+        LOOP
+          vCombMat.EXT_PO_ID  :=  viFAU.ODPOIDEXTERNAL;
+          vCombMat.FA_TYP     :=  viFAU.FA_TYP;
+          gloLogPrj.trace('EXT_PO_ID <' || vCombMat.EXT_PO_ID || '>'
+                          ,LOCATION);
+        END LOOP;
+      END IF;
+    END LOOP;
+
+    -- other values
+    vCombMat.PO_STEP_ID     :=  NULL;
+
+    -- read values from parameter
+    FOR vi2 IN 1 .. pi_Tlg.Mat(vi1).CntAttribute
+    LOOP
+      IF NOT pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue IS NULL THEN
+        -- PO_STEP_ID
+        IF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_AG_ID THEN
+          vCombMat.AG_ID := pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue;
+          FOR viFAG IN
+            (SELECT FAG.ODPOSTEPIDEXTERNAL,FAG.AGTYP FROM FAG,FAU
+              WHERE FAG.FA_NR           = FAU.FA_NR
+              AND   FAU.ODPOIDEXTERNAL  = NVL(vCombMat.EXT_PO_ID,'#')
+              AND   FAG.AG_ID           = pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue
+              AND   FAG.SYS_KZ          = gloDef.SYS_KZ_AKTIV)
+          LOOP
+            vCombMat.JOB_ID     :=  viFAG.AGTYP;
+            vCombMat.PO_STEP_ID :=  viFAG.ODPOSTEPIDEXTERNAL;
+            gloLogPrj.trace('PO_STEP_ID <' || vCombMat.PO_STEP_ID || '>'
+                          ,LOCATION);
+            EXIT;
+          END LOOP;
+        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_THICKNESS
+          AND vCombMat.MAT_THICKNESS = 0 THEN
+            vCombMat.MAT_THICKNESS  := kmpAPSxPES.APS_to_number(pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('MAT_THICKNESS <' || vCombMat.MAT_THICKNESS || '>'
+                          ,LOCATION);
+        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_WIDTH
+          AND vCombMat.MAT_WIDTH = 0 THEN
+            vCombMat.MAT_WIDTH  := kmpAPSxPES.APS_to_number(pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('MAT_WIDTH <' || vCombMat.MAT_WIDTH || '>'
+                          ,LOCATION);
+        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_WEIGHT
+          AND vCombMat.MAT_WEIGHT = 0 THEN
+            vCombMat.MAT_WEIGHT  := kmpAPSxPES.APS_to_number(pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('MAT_WEIGHT <' || vCombMat.MAT_WEIGHT || '>'
+                          ,LOCATION);
+        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_GRADE
+          AND vCombMat.CA_ID  IS NULL THEN
+            vCombMat.CA_ID  := pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue;
+            gloLogPrj.trace('CA_ID <' || vCombMat.CA_ID || '>'
+                          ,LOCATION);
+        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_PRODUCTIDOUT
+          AND vCombMat.PRODUCTID  IS NULL THEN
+            vCombMat.PRODUCTID  := pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue;
+            gloLogPrj.trace('PRODUCTID <' || vCombMat.PRODUCTID || '>'
+                          ,LOCATION);
+        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_PRODUCTID
+          AND vCombMat.PRODUCTID  IS NULL THEN
+            vCombMat.PRODUCTID  := pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue;
+            gloLogPrj.trace('PRODUCTID <' || vCombMat.PRODUCTID || '>'
+                          ,LOCATION);
+--        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_LINE
+--          AND vCombMat.LINE  IS NULL THEN
+--            vCombMat.LINE  := pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue;
+--            gloLogPrj.trace('LINE <' || vCombMat.LINE || '>'
+--                          ,LOCATION);
+        ELSIF pi_Tlg.Mat(vi1).Attribute(vi2).AttributeName = ATTRNAME_STEPTYPE
+          AND vCombMat.JOB_ID  IS NULL THEN
+            vCombMat.JOB_ID  := pi_Tlg.Mat(vi1).Attribute(vi2).AttributeValue;
+            gloLogPrj.trace('JOB_ID <' || vCombMat.JOB_ID || '>'
+                          ,LOCATION);
+        END IF;
+      END IF;
+    END LOOP;
+
+    gloLogPrj.trace('save cnt/EXT_MAT_ID <' || vi1 || '/'
+                  || vCombMat.EXT_MAT_ID || '>'
+                  ,LOCATION);
+    INSERT INTO APS_CCOMB_PLAN_MATERIALS VALUES vCombMat;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ',LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_updateMAT
+--
+-- DESCRIPTION: process updates material data
+--
+-- HISTORY:     BGi 2013-01-03 created
+--
+-- ===========================================================================
+PROCEDURE L_updateMAT(
+  pi_TrNo     IN APS_CCOMB_COMBINATION_RUNS.TRANSACTION_NO%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_updateMAT';
+  vCombMatCut APS_CCOMB_PLAN_MATERIALS%ROWTYPE;
+  vCombMatTgt APS_CCOMB_PLAN_MATERIALS%ROWTYPE;
+  vCount      NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('Transaction <' || pi_TrNo || '>',LOCATION);
+
+  -- update order data if defined in structure
+  FOR viStru IN
+    (SELECT SUCC_MAT_ID,PRED_MAT_ID,STRE_GROUP_NO,GROUP_SEQ_POS
+      FROM  APS_CCOMB_MAT_STRUCTURE_EL
+      WHERE TRANSACTION_NO = pi_TrNo
+    )
+  LOOP
+
+    -- SELECT cut and target material
+    SELECT * INTO vCombMatCut
+      FROM  APS_CCOMB_PLAN_MATERIALS
+      WHERE EXT_MAT_ID      = viStru.PRED_MAT_ID
+      AND   TRANSACTION_NO  = pi_TrNo;
+    gloLogPrj.trace('EXT_MAT_ID cut <' || vCombMatCut.EXT_MAT_ID || '>'
+                    ,LOCATION);
+    SELECT * INTO vCombMatTgt
+      FROM  APS_CCOMB_PLAN_MATERIALS
+      WHERE EXT_MAT_ID      = viStru.SUCC_MAT_ID
+      AND   TRANSACTION_NO  = pi_TrNo;
+    gloLogPrj.trace('EXT_MAT_ID tgt <' || vCombMatTgt.EXT_MAT_ID || '>'
+                    ,LOCATION);
+
+    -- update job id
+    IF vCombMatCut.JOB_ID IS NULL
+    AND NOT vCombMatTgt.JOB_ID IS NULL THEN
+      vCombMatCut.JOB_ID := vCombMatTgt.JOB_ID;
+
+      UPDATE  APS_CCOMB_PLAN_MATERIALS
+      SET     JOB_ID          = vCombMatCut.JOB_ID
+      WHERE   TRANSACTION_NO  = vCombMatCut.TRANSACTION_NO
+      AND     EXT_MAT_ID      = vCombMatCut.EXT_MAT_ID;
+
+      gloLogPrj.trace('EXT_MAT_ID/JOB_ID <'
+                    || vCombMatCut.EXT_MAT_ID || '/'
+                    || vCombMatCut.JOB_ID     || '>'
+                        ,LOCATION);
+    END IF;
+
+    -- update weight
+    IF NVL(vCombMatTgt.MAT_WEIGHT,0) = 0 THEN
+      FOR viDim IN
+        (SELECT NVL(BR_X_REL_SUCC,0) BR_X_REL_SUCC,NVL(LU_X_REL_SUCC,0) LU_X_REL_SUCC
+          FROM  APS_CCOMB_MAT_COORDINATES
+          WHERE TRANSACTION_NO  = pi_TrNo
+          AND   STRE_GROUP_NO   = viStru.STRE_GROUP_NO
+          AND   GROUP_SEQ_POS   = viStru.GROUP_SEQ_POS
+        )
+      LOOP
+        vCombMatTgt.MAT_WEIGHT := ROUND(
+                                (7.85/1000000)
+                                * vCombMatTgt.MAT_THICKNESS
+                                * vCombMatTgt.MAT_WIDTH
+                                * (viDim.BR_X_REL_SUCC - viDim.LU_X_REL_SUCC)
+                                );
+
+        UPDATE  APS_CCOMB_PLAN_MATERIALS
+        SET     MAT_WEIGHT      = vCombMatTgt.MAT_WEIGHT
+        WHERE   TRANSACTION_NO  = vCombMatTgt.TRANSACTION_NO
+        AND     EXT_MAT_ID      = vCombMatTgt.EXT_MAT_ID;
+
+        gloLogPrj.trace('EXT_MAT_ID/JOB_ID <'
+                      || vCombMatTgt.EXT_MAT_ID || '/'
+                      || vCombMatTgt.MAT_WEIGHT || '>'
+                          ,LOCATION);
+      END LOOP;
+    END IF;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ',LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_insertPlan
+--
+-- DESCRIPTION: process inserted cut plan and coordinates
+--
+-- HISTORY:     BGi 2013-01-03 created
+--
+-- ===========================================================================
+PROCEDURE L_insertPlan(
+  pi_Tlg      IN tlgAPSxPES.TCutPlan,
+  pi_TrNo     IN APS_CCOMB_COMBINATION_RUNS.TRANSACTION_NO%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_insertPlan';
+  vCombMat    APS_CCOMB_PLAN_MATERIALS%ROWTYPE;
+  vCombStru   APS_CCOMB_MAT_STRUCTURE_EL%ROWTYPE;
+  vCombCoord  APS_CCOMB_MAT_COORDINATES%ROWTYPE;
+  vFAG        FAG%ROWTYPE;
+  vCount      NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('Transaction <' || pi_TrNo || '>',LOCATION);
+
+  -- add existing mat
+  FOR vi1 IN 1 .. pi_Tlg.CntMatRelation
+  LOOP
+    gloLogPrj.trace('MatIdSource/MatIdTarget <'
+                  || pi_Tlg.MatRelation(vi1).MatIdSource || '/'
+                  || pi_Tlg.MatRelation(vi1).MatIdTarget || '>'
+                  ,LOCATION);
+
+    -- double check input material
+    SELECT  COUNT(*) INTO vCount
+      FROM  APS_CCOMB_PLAN_MATERIALS
+      WHERE EXT_MAT_ID      = pi_Tlg.MatRelation(vi1).MatIdSource
+      AND   TRANSACTION_NO  = pi_TrNo;
+
+    IF  vCount = 0 THEN
+      -- init the material
+      L_initPlanMat(
+         pi_MeId    =>  pi_Tlg.MatRelation(vi1).MatIdSource
+        ,pi_TrNo    =>  pi_TrNo
+        ,po_CombMat =>  vCombMat
+      );
+      gloLogPrj.trace('found EXT_MAT_ID <' || vCombMat.EXT_MAT_ID || '>'
+              ,LOCATION);
+
+      SELECT  COUNT(*) INTO vCount
+        FROM  APS_CCOMB_PLAN_MATERIALS
+        WHERE EXT_MAT_ID      = vCombMat.EXT_MAT_ID
+        AND   TRANSACTION_NO  = pi_TrNo;
+
+      IF  vCount = 0 THEN
+        INSERT INTO APS_CCOMB_PLAN_MATERIALS VALUES vCombMat;
+      END IF;
+
+    END IF;
+  END LOOP;
+
+  -- update order data if defined in structure
+  FOR vi1 IN 1 .. pi_Tlg.CntMatRelation
+  LOOP
+
+    gloLogPrj.trace('MatIdSource/MatIdTarget <'
+                  || pi_Tlg.MatRelation(vi1).MatIdSource || '/'
+                  || pi_Tlg.MatRelation(vi1).MatIdTarget || '>'
+                  ,LOCATION);
+
+    -- init structures
+    vCombStru.TRANSACTION_NO  :=  pi_TrNo;
+    vCombCoord.TRANSACTION_NO :=  pi_TrNo;
+
+    -- MAT
+    vCombStru.PRED_MAT_ID :=  L_getExtMatId(pi_Tlg.MatRelation(vi1).MatIdSource);
+    vCombStru.SUCC_MAT_ID :=  pi_Tlg.MatRelation(vi1).MatIdTarget;
+
+    -- PARAMETER
+    vCombStru.STRE_GROUP_NO   :=  NULL;
+    vCombCoord.STRE_GROUP_NO  :=  NULL;
+    vCombStru.GROUP_SEQ_POS   :=  NULL;
+    vCombCoord.GROUP_SEQ_POS  :=  NULL;
+    vCombStru.SUCC_MAT_TYPE   :=  NULL;
+    vCombStru.OPERATION_ID    :=  NULL;
+    vCombStru.STRE_REMARK     :=  NULL;
+
+    -- FAG
+    vFAG.FA_NR  := NULL;
+    vFAG.AG_ID  := NULL;
+
+    FOR vi2 IN 1 .. pi_Tlg.MatRelation(vi1).CntAttribute
+    LOOP
+      IF NOT pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue IS NULL THEN
+        IF pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeName = ATTRNAME_SEQUENCE_GROUP THEN
+          vCombStru.STRE_GROUP_NO   :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          vCombCoord.STRE_GROUP_NO  :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          gloLogPrj.trace('STRE_GROUP_NO <' || vCombStru.STRE_GROUP_NO || '>'
+                        ,LOCATION);
+        ELSIF pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeName = ATTRNAME_SEQUENCE_INDEX THEN
+          vCombStru.GROUP_SEQ_POS   :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          vCombCoord.GROUP_SEQ_POS  :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          gloLogPrj.trace('GROUP_SEQ_POS <' || vCombStru.GROUP_SEQ_POS || '>'
+                        ,LOCATION);
+        ELSIF pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeName = ATTRNAME_TARGET_KIND THEN
+          vCombStru.SUCC_MAT_TYPE   :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          gloLogPrj.trace('SUCC_MAT_TYPE <' || vCombStru.SUCC_MAT_TYPE || '>'
+                        ,LOCATION);
+        ELSIF pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeName = ATTRNAME_OPERATION THEN
+          vCombStru.OPERATION_ID   :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          gloLogPrj.trace('OPERATION_ID <' || vCombStru.OPERATION_ID || '>'
+                        ,LOCATION);
+        ELSIF pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeName = ATTRNAME_REMARK THEN
+          vCombStru.STRE_REMARK   :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          gloLogPrj.trace('STRE_REMARK <' || vCombStru.STRE_REMARK || '>'
+                        ,LOCATION);
+        ELSIF pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeName = ATTRNAME_FA_NR THEN
+          vFAG.FA_NR   :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          gloLogPrj.trace('FA_NR <' || vFAG.FA_NR || '>'
+                        ,LOCATION);
+        ELSIF pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeName = ATTRNAME_AG_ID THEN
+          vFAG.AG_ID    :=  pi_Tlg.MatRelation(vi1).Attribute(vi2).AttributeValue;
+          gloLogPrj.trace('AG_ID <' || vFAG.AG_ID || '>'
+                        ,LOCATION);
+        END IF;
+      END IF;
+    END LOOP;
+
+--    gloLogPrj.trace('vCombStru: STRE_GROUP_NO/GROUP_SEQ_POS/SUCC_MAT_TYPE/OPERATION_ID/STRE_REMARK <'
+--        || vCombStru.STRE_GROUP_NO  || '/'
+--        || vCombStru.GROUP_SEQ_POS  || '/'
+--        || vCombStru.SUCC_MAT_TYPE  || '/'
+--        || vCombStru.OPERATION_ID   || '/'
+--        || vCombStru.STRE_REMARK    || '>'
+--        ,LOCATION);
+--
+--    gloLogPrj.trace('vCombCoord: STRE_GROUP_NO/GROUP_SEQ_POS <'
+--        || vCombCoord.STRE_GROUP_NO  || '/'
+--        || vCombCoord.GROUP_SEQ_POS  || '>'
+--        ,LOCATION);
+
+    -- Job
+    IF  NOT vFAG.FA_NR IS NULL
+    AND NOT vFAG.AG_ID IS NULL THEN
+      IF tabFAG.exist(vFAG.FA_NR,vFAG.AG_ID) THEn
+        tabFAG.sel(vFAG.FA_NR,vFAG.AG_ID,vFAG);
+        vCombStru.JOB_ID  :=  vFAG.AGTYP;
+        gloLogPrj.trace('JOB_ID <' || vFAG.AGTYP || '>'
+                        ,LOCATION);
+      END IF;
+    END IF;
+
+    -- coordinates
+    IF pi_Tlg.MatRelation(vi1).CntCoord > 0 THEN
+
+      -- PARAMETER
+      vCombCoord.LU_X_REL_PRED  :=  NULL;
+      vCombCoord.BR_X_REL_PRED  :=  NULL;
+      vCombCoord.LU_Y_REL_PRED  :=  NULL;
+      vCombCoord.BR_Y_REL_PRED  :=  NULL;
+      vCombCoord.LU_X_REL_SUCC  :=  NULL;
+      vCombCoord.BR_X_REL_SUCC  :=  NULL;
+      vCombCoord.LU_Y_REL_SUCC  :=  NULL;
+      vCombCoord.BR_Y_REL_SUCC  :=  NULL;
+      FOR vi2 IN 1 .. pi_Tlg.MatRelation(vi1).Coord(1).CntAttribute
+      LOOP
+        IF NOT pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue IS NULL THEN
+          IF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_INPUTMATSTARTX THEN
+            vCombCoord.LU_X_REL_PRED
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('LU_X_REL_PRED <' || vCombCoord.LU_X_REL_PRED || '>'
+                        ,LOCATION);
+
+          ELSIF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_INPUTMATENDX THEN
+            vCombCoord.BR_X_REL_PRED
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('BR_X_REL_PRED <' || vCombCoord.BR_X_REL_PRED || '>'
+                        ,LOCATION);
+
+          ELSIF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_INPUTMATSTARTY THEN
+            vCombCoord.LU_Y_REL_PRED
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('LU_Y_REL_PRED <' || vCombCoord.LU_Y_REL_PRED || '>'
+                        ,LOCATION);
+
+          ELSIF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_INPUTMATENDY THEN
+            vCombCoord.BR_Y_REL_PRED
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('BR_Y_REL_PRED <' || vCombCoord.BR_Y_REL_PRED || '>'
+                        ,LOCATION);
+
+          ELSIF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_OUTPUTMATSTARTX THEN
+            vCombCoord.LU_X_REL_SUCC
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('LU_X_REL_SUCC <' || vCombCoord.LU_X_REL_SUCC || '>'
+                        ,LOCATION);
+
+          ELSIF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_OUTPUTMATENDX THEN
+            vCombCoord.BR_X_REL_SUCC
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('BR_X_REL_SUCC <' || vCombCoord.BR_X_REL_SUCC || '>'
+                        ,LOCATION);
+
+          ELSIF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_OUTPUTMATSTARTY THEN
+            vCombCoord.LU_Y_REL_SUCC
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('LU_Y_REL_SUCC <' || vCombCoord.LU_Y_REL_SUCC || '>'
+                        ,LOCATION);
+
+          ELSIF pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeName = ATTRNAME_OUTPUTMATENDY THEN
+            vCombCoord.BR_Y_REL_SUCC
+              :=  kmpAPSxPES.APS_to_number(pi_Tlg.MatRelation(vi1).Coord(1).Attribute(vi2).AttributeValue);
+            gloLogPrj.trace('BR_Y_REL_SUCC <' || vCombCoord.BR_Y_REL_SUCC || '>'
+                        ,LOCATION);
+          END IF;
+        END IF;
+      END LOOP;
+    END IF;
+
+    INSERT INTO APS_CCOMB_MAT_STRUCTURE_EL VALUES vCombStru;
+    gloLogPrj.trace('APS_CCOMB_MAT_STRUCTURE_EL inserted',LOCATION);
+    INSERT INTO APS_CCOMB_MAT_COORDINATES VALUES vCombCoord;
+    gloLogPrj.trace('APS_CCOMB_MAT_COORDINATES inserted',LOCATION);
+
+  END LOOP;
+
+  gloLogPrj.traceOut(' ',LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_reCalculateRemark
+--
+-- DESCRIPTION: process calculates the remark
+--
+-- HISTORY:     BGi 2013-01-15 created
+--
+-- ===========================================================================
+PROCEDURE L_updatePlan(
+  pi_TrNo IN APS_CCOMB_COMBINATION_RUNS.TRANSACTION_NO%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'L_updatePlan';
+
+BEGIN
+  gloLogPrj.traceIn('Transaction <' || pi_TrNo || '>',LOCATION);
+
+  -- comment predevide
+  FOR viStru IN
+    (SELECT S1.*
+      FROM  APS_CCOMB_MAT_STRUCTURE_EL S1,
+            APS_CCOMB_MAT_STRUCTURE_EL S2
+      WHERE S1.TRANSACTION_NO = S2.TRANSACTION_NO
+      AND   S1.SUCC_MAT_ID    = S2.PRED_MAT_ID
+      AND   S1.TRANSACTION_NO = pi_TrNo)
+  LOOP
+    UPDATE  APS_CCOMB_MAT_STRUCTURE_EL
+      SET   STRE_REMARK     = STRE_REMARK_PREDIVIDE
+      WHERE TRANSACTION_NO  = viStru.TRANSACTION_NO
+      AND   STRE_GROUP_NO   = viStru.STRE_GROUP_NO
+      AND   GROUP_SEQ_POS   = viStru.GROUP_SEQ_POS;
+    gloLogPrj.trace('STRE_GROUP_NO/GROUP_SEQ_POS/STRE_REMARK <'
+                    || viStru.STRE_GROUP_NO   || '/'
+                    || viStru.GROUP_SEQ_POS   || '/'
+                    || STRE_REMARK_PREDIVIDE  || '>'
+                    ,LOCATION);
+  END LOOP;
+
+  -- comment finish
+  UPDATE  APS_CCOMB_MAT_STRUCTURE_EL
+    SET   STRE_REMARK     = STRE_REMARK_FINISHING
+    WHERE TRANSACTION_NO  = pi_TrNo
+    AND   STRE_REMARK IS NULL;
+
+  -- update JOB_ID
+  UPDATE  APS_CCOMB_MAT_STRUCTURE_EL
+    SET   JOB_ID =
+      (SELECT JOB_ID FROM APS_CCOMB_PLAN_MATERIALS
+        WHERE TRANSACTION_NO =  APS_CCOMB_MAT_STRUCTURE_EL.TRANSACTION_NO
+        AND   EXT_MAT_ID     =  APS_CCOMB_MAT_STRUCTURE_EL.SUCC_MAT_ID)
+    WHERE TRANSACTION_NO  = pi_TrNo
+    AND   JOB_ID IS NULL;
+
+  gloLogPrj.traceOut(' ',LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTglCutPlan
+--
+-- DESCRIPTION: process cut plan structure
+--
+-- HISTORY:     BGi 2013-01-03 created
+--
+-- ===========================================================================
+PROCEDURE processTlgCutPlan(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'processTglCutPlan';
+  vTlg          tlgAPSxPES.TCutPlan;
+  vTlgHead      tlgAPSxPES.TTypeHead;
+  vMsgBuf       tc_csvBuf2.TBuffer;
+  vMsgIdAnswer  PLS_INTEGER;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vCombRun      APS_CCOMB_COMBINATION_RUNS%ROWTYPE;
+  viPlanMat     PLS_INTEGER;
+  viOrders      PLS_INTEGER;
+  vMesgBuf      gloIpcSAP2OD.typMesgBuf_GEN_TLG_SAP2OD;
+
+BEGIN
+  gloLogPrj.traceIn(' ',LOCATION);
+
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(
+     pio_buf => vMsgBuf
+    ,pio_rec => vTlg
+  );
+
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+
+  -- delete old plan
+  FOR viRun IN
+    (SELECT * FROM APS_CCOMB_COMBINATION_RUNS
+      WHERE TRANSACTION_NO = vTlg.CutPlanID
+      AND   TRANSACTION_STATUS = '1')
+  LOOP
+    DELETE FROM APS_CCOMB_MAT_COORDINATES   WHERE TRANSACTION_NO = vTlg.CutPlanID;
+    DELETE FROM APS_CCOMB_MAT_STRUCTURE_EL  WHERE TRANSACTION_NO = vTlg.CutPlanID;
+    DELETE FROM APS_CCOMB_PLAN_MATERIALS    WHERE TRANSACTION_NO = vTlg.CutPlanID;
+    DELETE FROM APS_CCOMB_COMBINATION_RUNS  WHERE TRANSACTION_NO = vTlg.CutPlanID;
+    EXIT;
+  END LOOP;
+
+  -- get next transaction
+  vCombRun.TRANSACTION_NO       :=  vTlg.CutPlanID;
+  vCombRun.TRANSACTION_DATE     :=  SYSDATE;
+  vCombRun.TRANSACTION_STATUS   :=  TRANSACTION_STATUS_NEW;
+
+  INSERT INTO APS_CCOMB_COMBINATION_RUNS VALUES vCombRun;
+
+  L_insertMAT(
+     pi_Tlg   =>  vTlg
+    ,pi_TrNo  =>  vCombRun.TRANSACTION_NO
+  );
+
+  L_insertPlan(
+     pi_Tlg   =>  vTlg
+    ,pi_TrNo  =>  vCombRun.TRANSACTION_NO
+  );
+
+  L_updateMAT(
+     pi_TrNo  =>  vCombRun.TRANSACTION_NO
+  );
+
+  L_updatePlan(
+     pi_TrNo  =>  vCombRun.TRANSACTION_NO
+  );
+
+  vMesgBuf.FunctionCode := gloIpcSAP2OD.FUNCTION_CODE_CUTPLAN;
+  vMesgBuf.Transaction  := vCombRun.TRANSACTION_NO;
+  gloIpcSAP2OD.sendMesg_GEN_TLG_SAP2OD(vMesgBuf);
+
+  gloLogPrj.traceOut('Cut plan inserted TRANSACTION_NO <'
+                    || vCombRun.TRANSACTION_NO || '>'
+                    ,LOCATION);
+
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION: Universal error handler
+--
+-- HISTORY:     BGi 2012-12-28 created
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+BEGIN
+  gloLogPRJ.err('Error <'||pi_SQLCode||'> during processing of TlgType <' || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Error message: '|| pi_ErrMesg ||'>.', LOCATION);
+END;
+
+END;
+/

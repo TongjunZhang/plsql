@@ -1,0 +1,875 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date$ $Revision$
+kmpPoGenPrj AS
+-- ===========================================================================
+-- Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:      kmpPoGenPrj
+--
+-- DESCRIPTION:  creates a production orders (FAU) or multiple prod. orders for multiple
+--               production areas from a customer order position (TAP/TAUP)
+--
+-- HISTORY:      VVereschahin 22.04.2008 erstellt
+--
+-- ===========================================================================
+
+-- Globale Konstanten
+-- ==================
+PACKNAME CONSTANT gloLog.typLocation := 'kmpPoGenPrj.';
+
+DefFAUPrio    CONSTANT  fau.prio%TYPE    := '1';
+DefFAGPrio    CONSTANT  fag.prio%TYPE    := '0';
+
+LNGCODE     CONSTANT  VARCHAR2(2) := 'en';
+
+RDAgID        CONSTANT  fag.ag_id%TYPE     := 990;
+RDAnlage      CONSTANT  anlage.anlage%TYPE := 'RD';
+
+-- Lokale Routinen
+-- ==================
+
+-- ===========================================================================
+--
+-- PROCEDURE:    l_LinkMatPO2PlanedPO
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     lx  01.10.2013 created
+--
+-- ===========================================================================
+PROCEDURE l_LinkMatPO2PlanedPO (
+  pi_FA_NR         IN FAU.FA_NR%TYPE
+ ,pi_FA_NR_PREV    IN FAU.FA_NR%TYPE
+)
+IS
+  LOCATION   CONSTANT GLOLOG.TYPLOCATION := PACKNAME||'l_LinkMatPO2PlanedPO';
+
+  vFAUZ          FAUZ%ROWTYPE;
+  vFAU           FAU%ROWTYPE;
+  vFAU_PREV      FAU%ROWTYPE;
+  vAG_ID_RTS     FAG.AG_ID%TYPE;
+  vAG_ID_FIRST   FAG.AG_ID%TYPE;
+  vAG_ID_LAST    FAG.AG_ID%TYPE;
+BEGIN
+
+
+  tabFAU.sel( pi_FA_NR => pi_FA_NR, po_ROW => vFAU );
+
+
+  tabFAU.sel( pi_FA_NR => pi_FA_NR_PREV, po_ROW => vFAU_PREV );
+
+
+--  vAG_ID_FIRST := entFagPES.GETFIRSTAG ( pi_FA_NR => pi_FA_NR, PI_WITHOPTFAG  => TRUE );
+  vAG_ID_LAST  := entFagPES.getLastAG ( pi_FA_NR => pi_FA_NR, PI_WITHOPTFAG  => FALSE );
+--  vAG_ID_RTS   := entFagPes.getAG2AGTYP(pi_FA_NR   => pi_FA_NR
+--                                       ,pi_AGTYP   => kmpVamaMESDefine.AGTYP_RTS
+--                                       ,po_AG_ID   => vAG_ID_RTS);
+
+
+  gloLogPrj.TRACE('--> Creating FAUZ-chain with FA_NR='||pi_FA_NR_PREV||' and FA_NR_REF='||pi_FA_NR||'.' ,LOCATION);
+
+  vFAUZ := NULL;
+  vFAUZ.FA_NR := pi_FA_NR_PREV;
+  vFAUZ.LFD_NR := 0;
+  vFAUZ.FA_NR_REF := pi_FA_NR;
+  vFAUZ.AG_ID_REF := vAG_ID_LAST;
+  vFAUZ.ANZ := 1;
+  vFAUZ.GEW := vFAU_PREV.AGEW_SOLL;
+  vFAUZ.SYS_KZ    := GLODEF.SYS_KZ_AKTIV;
+  vFAUZ.VERSION   := GLOPES.DEFAULT_VERSION;
+  vFAUZ.SCOPE     := vFAU.SCOPE;
+
+  tabFAUZ.INS (vFAUZ, FALSE);
+
+END l_LinkMatPO2PlanedPO;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    l_addToPPar
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     lx  01.10.2013 created
+--
+-- ===========================================================================
+PROCEDURE l_addToPPar (
+  pi_RPPar IN TypRPPar,
+  pi_EK    IN gloDefPrj.typEreigniskontextPrj)
+IS
+  LOCATION   CONSTANT gloLog.typLocation := PACKNAME||'l_addToPPar';
+
+  vTPPar  TypTPPar := TypTPPar();
+BEGIN
+  vTPPar.extend(1);
+  vTPPar(1) := pi_RPPar;
+  kmpPPAR.storeParValues (vTPPar, pi_EK);
+END l_addToPPar;
+-- ===========================================================================
+--
+-- PROCEDURE:    L_checkAndGetFAU_ST
+--
+-- DESCRIPTION   Checks the routing master data: The sequnce number of each
+--               unit of the routing (FAG_ST.AG_LFDNR) must be unique
+--               and returns the row
+--
+-- PARAMETER IN  pi_Fau_ST_ID, ID of the routing master data
+--               pi_Fau_ST_Version, version of the routing master data
+--
+-- EXCEPTIONS:   gloErr4Prj.FAG_STDuplicateAG_LfdNr
+--
+-- HISTORIE:     VVereschahin 22.04.2008 erstellt
+--
+-- ===========================================================================
+PROCEDURE L_checkAndGetFAU_ST (
+  pi_Fau_ST_ID      IN     Fau_ST.Fau_ST_ID%TYPE
+ ,pi_Fau_ST_Version IN     Fau_ST.Fau_ST_Version%TYPE
+ ,po_Fau_ST            OUT Fau_ST%ROWTYPE)
+IS
+  LOCATION   CONSTANT gloLog.typLocation := PACKNAME||'L_checkAndGetFAU_ST';
+BEGIN
+  select * into po_Fau_ST
+    from fau_st
+   where fau_st_id      = pi_Fau_ST_ID
+     and fau_st_version = pi_Fau_ST_Version;
+
+  -- check usage
+  IF po_Fau_ST.USAGE IS NOT NULL THEN
+    gloErr4PES.raiseUsageNotAllowed4FAGEN (
+      pi_USAGE =>  po_Fau_ST.USAGE,
+      pi_OBJ   => 'FAU_ST');
+  END IF;
+
+  -- algorithm to determine the number of each sequnce nr.
+  -- if it's greater than 1 raise the exception
+  FOR vi IN (SELECT COUNT(AG_LFDNR) AG_ID_COUNT, AG_LFDNR
+             FROM FAG_ST
+             WHERE FAU_ST_ID = pi_Fau_ST_ID
+             AND   FAU_ST_VERSION = pi_Fau_ST_Version
+             GROUP BY AG_LfdNr ) LOOP
+    IF  vi.AG_ID_COUNT > 1 THEN
+      gloErr4PES.raiseFAG_STDuplicateAG_LfdNr (
+                                                pi_RoutingID => pi_Fau_ST_ID,
+                                                pi_Version   => pi_Fau_ST_Version,
+                                                pi_AG_LfdNr  => vi.AG_LFDNR );
+    END IF;
+  END LOOP;
+END L_checkAndGetFAU_ST;
+--
+---- ===========================================================================
+----
+---- PROCEDURE:    L_checkFAUExist
+----
+---- BESCHREIBUNG: Ueberprueft, ob zu den gebenenen Kundenaufragsposition und Bereich
+----               bereits ein aktiver Fertigungsauftrag existiert.
+----
+---- DESCRIPTION   checks, if there is already an active prod. order for the given
+----               customer order position and production area.
+----
+---- PARAMETER IN  pi_Au_Nr, customer order number
+----               pi_Upos_Nr, customer order position number
+----               pi_Bereich, production area
+----
+---- EXCEPTIONS:   gloERR4PES.raiseFAUExists
+----
+---- HISTORIE:     VVereschahin 22.04.2008 erstellt
+----
+---- ===========================================================================
+--PROCEDURE L_checkFAUExist (
+--     pi_Au_Nr   IN fau.au_nr%TYPE,
+--     pi_Upos_Nr IN fau.upos_nr%TYPE,
+--     pi_Bereich IN fau.bereich%TYPE)
+--IS
+--  LOCATION   CONSTANT gloLog.typLocation := PACKNAME||'L_checkFAUExist';
+--
+--BEGIN
+--  FOR viFAU IN ( SELECT *
+--                  FROM fau
+--                  WHERE au_nr   = pi_Au_Nr
+--                  AND   upos_nr = pi_Upos_Nr
+--                  AND   bereich = pi_Bereich
+--                  AND   sys_kz  = gloDef.SYS_KZ_AKTIV ) LOOP
+--    gloERR4POL.raiseFAUExists( viFAU.fa_nr );
+--  END LOOP;
+--END L_checkFAUExist;
+--
+-- ===========================================================================
+--
+-- FUNCTION:     generateFa_Nr
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     lx  04.11.2013 created
+--
+-- ===========================================================================
+FUNCTION generateFa_Nr (pi_FAU  IN FAU%ROWTYPE)
+RETURN FAU.fa_nr%TYPE
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'generateFa_Nr';
+
+  vfa_nr FAU.fa_nr%TYPE;
+  vNum   number;
+BEGIN
+  select FAU_FA_NR_SQ.nextval into vNum from dual;
+  vfa_nr := lpad (to_char (vNum), 10, '0');
+  return vfa_nr;
+END generateFa_Nr;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    l_createPOFromFAU
+--
+-- DESCRIPTION   builds the structure of the complete production order:
+--               FAU, FAG, FAGVP
+--               Afterwards POL is called to create the PO structure on the database
+--
+-- PARAMETER IN  pio_FauPrjRec, prod. order prepared by interface including FAU_ST_ID
+--               pi_WithRD,     if set, the routine will create a RD step for the
+--                              production order
+--
+-- EXCEPTIONS:
+--
+-- HISTORIE:     UWE 27.11.2012 created
+--               xp  07.12.2013 calculating egew_soll
+--
+-- ===========================================================================
+PROCEDURE l_createPOFromFAU (
+  pio_FauPrjRec     IN OUT gloDefPrj.typFauPrjRec
+ ,pio_EK            IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_AUFTRAGSART    IN     FAU.AUFTRAGSART%TYPE)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'l_createPOFromFAU';
+  --
+  vFAU_ST           FAU_ST%ROWTYPE;
+  vMAT_ST           MAT_ST%ROWTYPE;
+  vFAG_L            gloDefPrj.typFagPrjRec_L;
+  vFAGVP_L          gloDefPrj.typFagVpPrjRec_L;
+  vAGLfdNr          NUMBER;
+  vFAG_ST           fag_st%ROWTYPE;
+  vFAGVP_ST         fagvp_st%ROWTYPE;
+  vCountFAGVP       NUMBER;
+  vAnlage           ANLAGE%ROWTYPE;
+  vBereich          FAU.Bereich%TYPE;
+  vERPWerk          FAU.ERPWerk%TYPE;
+  vERPWerkFound     BOOLEAN := FALSE;
+  vEAttr            gloDef.typEreignisAttr_L;
+BEGIN
+
+  -- check if the routing master data is Ok. Check if the sequence nr. of all
+  -- PO steps are unique
+  L_checkAndGetFAU_ST( pio_FauPrjRec.vFau.FAU_ST_ID, pio_FauPrjRec.vFau.FAU_ST_VERSION, vFAU_ST );
+
+  IF vFAU_ST.MAT_ST_ID_OUT IS NOT NULL THEN
+    tabMat_ST.sel(vFAU_ST.MAT_ST_ID_OUT, vFAU_ST.MAT_ST_VERSION, vFAU_ST.SUB_NR, vMAT_ST);
+  END IF;
+
+  -- fill FAU with default values if not filled yet
+  pio_FauPrjRec.vFAU.f_status    := NVL(pio_FauPrjRec.vFAU.f_status, entPOLDefPrj.F_STATUS_UNSCHEDULED);
+  pio_FauPrjRec.vFAU.pes_status  := NVL(pio_FauPrjRec.vFAU.pes_status, entFauPes.PES_STATUS_GEPLANT);
+  pio_FauPrjRec.vFAU.prio        := NVL(pio_FauPrjRec.vFAU.prio, DefFAUPrio);
+  pio_FauPrjRec.vFAU.fa_typ      := NVL(pio_FauPrjRec.vFAU.fa_typ, entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG);
+  pio_FauPrjRec.vFAU.ProductID   := NVL(pio_FauPrjRec.vFAU.ProductID, vMAT_ST.ProductID);
+  pio_FauPrjRec.vFau.Fa_Nr       := NVL(pio_FauPrjRec.vFau.Fa_Nr, generateFa_Nr (pio_FauPrjRec.vFau));
+    --xp  07.12.2013 calculating egew_soll
+  pio_FauPrjRec.vFAU.egew_soll   := pio_FauPrjRec.vFAU.agew_soll / vFAU_ST.YIELDFACTOR;
+
+  pio_FauPrjRec.vFAU.Auftragsart := pi_AUFTRAGSART;--kmpVamaMESDefine.AUFTRAGSART_PLANPO;
+  pio_FauPrjRec.vFAU.YIELDFACTOR := vFAU_ST.YIELDFACTOR;
+
+  -- create all FAG and FAGVP
+  vAGLfdNr := 0;
+  vCountFAGVP := 0;
+  FOR viFAG_ST IN
+      (SELECT * FROM FAG_ST
+        WHERE fau_st_id      = pio_FauPrjRec.vFau.FAU_ST_ID
+          AND fau_st_version = pio_FauPrjRec.vFau.FAU_ST_VERSION
+          AND (pi_AUFTRAGSART = 'PL'  OR (pi_AUFTRAGSART = 'M' AND FAG_ST.AGTYP <> 'RTS' ))
+        ORDER BY ag_lfdnr
+      )
+  LOOP
+    vAGLfdNr := vAGLfdNr +1;
+
+    gloLogPrj.trace('FA_NR: '||pio_FauPrjRec.vFAU.Fa_Nr
+                    ||', AG_ID: '||viFAG_ST.ag_id
+                    ||', vAGLfdNr: '||vAGLfdNr, LOCATION );
+
+    vFAG_L(vAGLfdNr).vFag.fa_nr                := pio_FauPrjRec.vFAU.Fa_Nr;
+    vFAG_L(vAGLfdNr).vFag.ag_id                := viFAG_ST.AG_ID;
+    vFAG_L(vAGLfdNr).vFag.agtyp                := viFAG_ST.AGTyp;
+    vFAG_L(vAGLfdNr).vFag.ag_lfdnr             := viFAG_ST.AG_LfdNr;
+    vFAG_L(vAGLfdNr).vFag.f_status             := entPOLDefPrj.F_STATUS_UNSCHEDULED;
+    vFAG_L(vAGLfdNr).vFag.pes_status           := entFauPES.PES_STATUS_GEPLANT;
+    vFAG_L(vAGLfdNr).vFag.plan_kz              := viFAG_ST.plan_kz;
+    vFAG_L(vAGLfdNr).vFag.prio                 := DefFAGPrio;
+    vFAG_L(vAGLfdNr).vFag.aggt_ende_kz         := glo.FLAG_NO;
+    vFAG_L(vAGLfdNr).vFag.optional             := glo.FLAG_NO;
+
+
+    --
+    IF vAGLfdNr = 1 THEN
+      FOR viERPWerk IN
+        (SELECT ERPWerk FROM ERP_WORKCENTER
+          WHERE AGTYPDefault = viFAG_ST.AGTyp
+        )
+      LOOP
+        IF vERPWerk IS NULL THEN
+          vERPWerk := viERPWerk.ERPWerk;
+          vERPWerkFound := TRUE;
+        ELSE
+          IF vERPWerk != viERPWerk.ERPWerk THEN
+            vERPWerkFound := FALSE;
+          END IF;
+        END IF;
+      END LOOP;
+    END IF;
+
+    gloLogPRJ.Trace('--> Added to FAG('||TO_CHAR(vAGLfdNr)||'): '
+                    ||vFAG_L(vAGLfdNr).vFag.fa_nr||'/'
+                    ||TO_CHAR(vFAG_L(vAGLfdNr).vFag.ag_id) ,LOCATION);
+
+
+    -- collect alternative lines information
+    --
+    FOR viFAGVP_ST IN
+      (SELECT * FROM FAGVP_ST
+        WHERE fau_st_id      = pio_FauPrjRec.vFau.FAU_ST_ID
+          AND fau_st_version = pio_FauPrjRec.vFau.FAU_ST_VERSION
+          AND ag_id          = viFAG_ST.ag_id
+      )
+    LOOP
+      vCountFAGVP := vCountFAGVP +1;
+      --
+      --
+      vFAGVP_L(vCountFAGVP).vFAGVP.fa_nr        := pio_FauPrjRec.vFAU.Fa_Nr;
+      vFAGVP_L(vCountFAGVP).vFAGVP.ag_id        := viFAG_ST.ag_id;
+      vFAGVP_L(vCountFAGVP).vFAGVP.prio         := viFAGVP_ST.prio;
+      vFAGVP_L(vCountFAGVP).vFAGVP.anlage       := viFAGVP_ST.anlage;
+      vFAGVP_L(vCountFAGVP).vFAGVP.typ          := viFAGVP_ST.typ;
+      vFAGVP_L(vCountFAGVP).vFAGVP.pzb          := viFAGVP_ST.pzb;
+      vFAGVP_L(vCountFAGVP).vFAGVP.lzb          := viFAGVP_ST.lzb;
+      vFAGVP_L(vCountFAGVP).vFAGVP.pzb_art      := viFAGVP_ST.pzb_art;
+      vFAGVP_L(vCountFAGVP).vFAGVP.lzb_art      := viFAGVP_ST.lzb_art;
+      vFAGVP_L(vCountFAGVP).vFAGVP.kampagnentyp := viFAGVP_ST.kampagnentyp;
+      vFAGVP_L(vCountFAGVP).vFAGVP.sortentyp    := viFAGVP_ST.sortentyp;
+      vFAGVP_L(vCountFAGVP).vFAGVP.ausbringen   := viFAGVP_ST.ausbringen;
+      --
+      -- for the primary lines (prio=0) calculate the start weight according to the yield factor
+      -- (agew_soll ==> target weight,  egew_soll ==> start weight at first process step)
+      --
+      IF viFAGVP_ST.prio = 0 THEN
+        pio_FauPrjRec.vFAU.egew_soll := pio_FauPrjRec.vFAU.egew_soll * (1 / NVL(vFAGVP_ST.ausbringen,1));
+      END IF;
+
+      IF vCountFAGVP = 1 THEN
+        tabAnlage.sel(viFAGVP_ST.anlage, vAnlage);
+        vBereich := vAnlage.Bereich;
+      END IF;
+
+      gloLogPRJ.Trace('--> Added to FAGVP('||TO_CHAR(vCountFAGVP)||'): '
+                      ||vFAGVP_L(vCountFAGVP).vFAGVP.fa_nr||'/'
+                      ||TO_CHAR(vFAGVP_L(vCountFAGVP).vFAGVP.ag_id)||'/'
+                      ||TO_CHAR(vFAGVP_L(vCountFAGVP).vFAGVP.prio) ,LOCATION);
+    END LOOP;  -- FAGVP
+  END LOOP;  --FAG
+
+  pio_FauPrjRec.vFAU.Bereich   := NVL(pio_FauPrjRec.vFAU.Bereich, vBereich);
+  IF vERPWerkFound THEN
+    pio_FauPrjRec.vFAU.ERPWerk := NVL(pio_FauPrjRec.vFAU.ERPWerk, vERPWerk);
+  END IF;
+
+  -- set ereigniskontext and ereignisattr.
+  vEAttr.DELETE;
+  IF pio_EK.Bereich IS NULL THEN
+    pio_EK.Bereich       := pio_FauPrjRec.vFAU.Bereich;
+  END IF;
+  IF pio_EK.Fa_nr IS NULL THEN
+    pio_EK.Fa_nr         := pio_FauPrjRec.vFAU.Fa_nr;
+  END IF;
+  IF pio_EK.SubSystem IS NULL THEN
+    pio_EK.SubSystem     := SUBSYSTEM_FAGEN;
+  END IF;
+
+  gloLogPRJ.Trace('--> creating FAU ... '||pio_FauPrjRec.vFAU.fa_nr ,LOCATION);
+
+  kmpPOL.createOrder(
+    pi_FauPrj      =>  pio_FauPrjRec,
+    pi_FagPrj_L    =>  vFAG_L,
+    pi_FagVpPrj_L  =>  vFAGVP_L,
+    pio_EK         =>  pio_EK,
+    pi_EAttr_L     =>  vEAttr,
+    PI_FLAGWITHEXPAND => FALSE);
+
+  -- Attention:
+  -- If FAGVP.AUSBRINGEN is not defined, POL will set EGEW_SOLL = AGEW_SOLL.
+  -- to get back the right value to the caller read the FAU again
+ -- tabFAU.sel(pio_FauPrjRec.vFau.Fa_Nr, pio_FauPrjRec.vFau);
+
+END l_createPOFromFAU;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    l_copyPParFromPParSt_ST
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     lx  04.11.2013 created
+--
+-- ===========================================================================
+PROCEDURE l_copyPParFromPParSt (
+  pi_FA_NR          IN     FAU.FA_NR%TYPE,
+  pi_FAU_ST_ID      IN     FAU_ST.FAU_ST_ID%TYPE,
+  pi_FAU_ST_VERSION IN     FAU_ST.FAU_ST_VERSION%TYPE,
+  pi_EK             IN     gloDefPrj.typEreigniskontextPrj)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'l_copyPParFromPParSt';
+  vPPar              TypRPPar := TypRPPar();
+BEGIN
+  for cPpar_st in (select * from ppar_st
+                    where fau_st_id = pi_FAU_ST_ID
+                      and fau_st_version = pi_FAU_ST_VERSION) loop
+
+    vPpar.FA_NR          := pi_FA_NR;
+
+    vPpar.AG_ID          := cPpar_st.AG_ID;
+    vPpar.PARAMETER      := cPpar_st.PARAMETER;
+    vPpar.CATEGORY       := cPpar_st.CATEGORY;
+    vPpar.CATEGORYTYPE   := cPpar_st.CATEGORYTYPE;
+    vPpar.SUBCATEGORY    := cPpar_st.SUBCATEGORY;
+    vPpar.INTERVALTYPE   := cPpar_st.INTERVALTYPE;
+    vPpar.RANGETYPE      := cPpar_st.RANGETYPE;
+    vPpar.ME_IDINPUT     := cPpar_st.ME_IDINPUT;
+    vPpar.ME_IDOUTPUT    := cPpar_st.ME_IDOUTPUT;
+    vPpar.ANLAGE         := cPpar_st.ANLAGE;
+    vPpar.PROCESSID      := cPpar_st.PROCESSID;
+    vPpar.PROCESSPHASE   := cPpar_st.PROCESSPHASE;
+    vPpar.MGNODEID       := cPpar_st.MGNODEID;
+    vPpar.UOM            := cPpar_st.UOM;
+    vPpar.UOS            := cPpar_st.UOS;
+    vPpar.SCOPE          := cPpar_st.SCOPE;
+    vPpar.VALUETYPE      := cPpar_st.VALUETYPE;
+    vPpar.SVALUEACT      := cPpar_st.SVALUEACT;
+    vPpar.DVALUEACT      := cPpar_st.DVALUEACT;
+    vPpar.VALUEACT       := cPpar_st.VALUEACT;
+    vPpar.SOURCEACT      := cPpar_st.SOURCEACT;
+    vPpar.SVALUETAR      := cPpar_st.SVALUETAR;
+    vPpar.DVALUETAR      := cPpar_st.DVALUETAR;
+    vPpar.VALUETAR       := cPpar_st.VALUETAR;
+    vPpar.SOURCETAR      := cPpar_st.SOURCETAR;
+    vPpar.SVALUEMIN      := cPpar_st.SVALUEMIN;
+    vPpar.DVALUEMIN      := cPpar_st.DVALUEMIN;
+    vPpar.VALUEMIN       := cPpar_st.VALUEMIN;
+    vPpar.SOURCEMIN      := cPpar_st.SOURCEMIN;
+    vPpar.SVALUEMAX      := cPpar_st.SVALUEMAX;
+    vPpar.DVALUEMAX      := cPpar_st.DVALUEMAX;
+    vPpar.VALUEMAX       := cPpar_st.VALUEMAX;
+    vPpar.SOURCEMAX      := cPpar_st.SOURCEMAX;
+
+    l_addToPPar (vPPar, pi_EK);
+  end loop;
+
+END l_copyPParFromPParSt;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    l_setWeight
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     lx  04.11.2013 created
+--               xp  09.12.2013 set egew_soll
+--
+-- ===========================================================================
+PROCEDURE l_setWeight (
+  pi_FAU            IN     FAU%ROWTYPE,
+  pi_AGEW_SOLL      IN     FAU.AGEW_SOLL%TYPE)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'l_setWeight';
+  vFactor   number;
+  vFau      FAU%ROWTYPE;
+BEGIN
+  -- Calculate factor FAU_ST -> FAU
+  vFactor := pi_AGEW_SOLL / pi_FAU.AGEW_SOLL;
+
+  -- Update PO
+  update FAU set
+      AGEW_SOLL    = pi_AGEW_SOLL,
+      EGEW_SOLL    = AGEW_SOLL / YIELDFACTOR   * vFactor,     --xp  09.12.2013 set egew_soll
+      ERPEGEW_SOLL = ERPEGEW_SOLL * vFactor,
+      ERPAGEW_SOLL = ERPAGEW_SOLL * vFactor
+  where FA_NR = pi_FAU.fa_nr;
+
+  -- Update PO Step
+  update FAG set
+      AGEW_SOLL   = AGEW_SOLL   * vFactor,
+      INWEIGHTTGT = INWEIGHTTGT * vFactor
+  where FA_NR = pi_FAU.fa_nr;
+
+END l_setWeight;
+-- ===========================================================================
+--
+-- PROCEDURE:    l_setWeightMPo
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     xp  08.12.2013 created
+--
+-- ===========================================================================
+PROCEDURE l_setWeightMPo (
+  pi_FAU            IN     FAU%ROWTYPE,
+  pi_MAT_GEW        IN     FAU.AGEW_SOLL%TYPE)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'l_setWeightMPo';
+  vFactor   number;
+  vFau      FAU%ROWTYPE;
+BEGIN
+  -- Calculate factor FAU_ST -> FAU
+  vFactor := pi_MAT_GEW / pi_FAU.EGEW_SOLL;
+
+
+  -- Update PO
+  update FAU set
+      AGEW_SOLL    = pi_MAT_GEW    * vFactor * YIELDFACTOR,
+      EGEW_SOLL    = pi_MAT_GEW    * vFactor,
+      ERPEGEW_SOLL = ERPEGEW_SOLL * vFactor,
+      ERPAGEW_SOLL = ERPAGEW_SOLL * vFactor
+  where FA_NR = pi_FAU.fa_nr;
+
+  -- Update PO Step
+  update FAG set
+      AGEW_SOLL   = AGEW_SOLL   * vFactor,
+      INWEIGHTTGT = pi_MAT_GEW
+  where FA_NR = pi_FAU.fa_nr;
+
+
+
+END l_setWeightMPo;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    createPOFromFAU_ST
+--
+-- DESCRIPTION   Only to be used for non rework production orders.
+--               Builds the production order head out the FAU_ST.
+--               Afterwards createPOFromFAU is called to create the PO structure
+--
+-- HISTORIE:     UWE 27.11.2012 created
+--               xp  07.12.2013 check if plan PO already exists
+--
+-- ===========================================================================
+PROCEDURE createPOFromFAU_ST (
+  pi_FAU_ST_ID      IN     FAU_ST.FAU_ST_ID%TYPE
+ ,pi_FAU_ST_VERSION IN     FAU_ST.FAU_ST_VERSION%TYPE
+ ,pi_AGEW_SOLL      IN     FAU.AGEW_SOLL%TYPE
+ ,pi_OUTNOPCSTGT    IN     FAU.OUTNOPCSTGT%TYPE
+ ,pi_TERMIN_FL_SOLL IN     FAU.TERMIN_FL_SOLL%TYPE
+ ,pi_AU_NR          IN     FAU.AU_NR%TYPE := NULL
+ ,pi_TAPVERSION     IN     FAU.TAPVERSION%TYPE := NULL
+ ,pi_UPOS_NR        IN     FAU.UPOS_NR%TYPE := NULL
+ ,pio_EK            IN OUT gloDefPrj.typEreigniskontextPrj)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'createPOFromFAU_ST';
+  vFauPrjRec         gloDefPrj.typFauPrjRec;
+  vTaup              TAUP%rowtype;
+BEGIN
+
+   -- Fill some header values
+  vFauPrjRec.vFAU.FAU_ST_ID      := pi_FAU_ST_ID;
+  vFauPrjRec.vFAU.FAU_ST_VERSION := pi_FAU_ST_VERSION;
+  vFauPrjRec.vFAU.OUTNOPCSTGT    := pi_OUTNOPCSTGT;
+  vFauPrjRec.vFAU.TERMIN_FL_SOLL := pi_TERMIN_FL_SOLL;
+  vFauPrjRec.vFAU.AU_NR          := pi_AU_NR;
+  vFauPrjRec.vFAU.TAPVERSION     := pi_TAPVERSION;
+  vFauPrjRec.vFAU.UPOS_NR        := pi_UPOS_NR;
+  vFauPrjRec.vFAU.AGEW_SOLL      := pi_AGEW_SOLL;
+
+  -- xp  07.12.2013
+  --L_checkPlanPOex                                      TODO
+
+  -- Create the order
+  l_createPOFromFAU (vFauPrjRec, pio_EK, kmpVamaMESDefine.AUFTRAGSART_PLANPO);
+
+  -- Fill PPAR
+  l_copyPParFromPParSt (vFauPrjRec.vFAU.fa_nr, pi_FAU_ST_ID, pi_FAU_ST_VERSION, pio_EK);
+
+  -- Set weight in FAU and FAG
+  l_setWeight (vFauPrjRec.vFAU, pi_AGEW_SOLL);
+
+-- TODO TEST only
+  update FAU set
+      TERMIN_FL_SOLL = pi_TERMIN_FL_SOLL
+  where FA_NR = vFauPrjRec.vFAU.fa_nr;
+
+END createPOFromFAU_ST;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    createFAU_STfromPO
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     lx  01.10.2013 created
+--               xp 2013-12-05 take article number as PO template number
+--               xp 2013-12-10 delete PLanned PO and M PO when deleting FAU_ST
+--
+-- ===========================================================================
+PROCEDURE createFAU_STfromPO (
+  pi_FA_NR  IN FAU.FA_NR%TYPE)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'createFAU_STfromPO';
+  vFau          FAU%rowtype;
+  vFau_st       FAU_ST%rowtype;
+  vMat_st       MAT_ST%rowtype;
+  vMat_stOld    MAT_ST%rowtype;
+  vFag_st       FAG_ST%rowtype;
+  vFagvp_st     FAGVP_ST%rowtype;
+  vPpar_st      PPAR_ST%rowtype;
+  vTap          TAP%rowtype;
+BEGIN
+  -- Get the PO
+  tabFAU.sel (pi_FA_NR, vFau);
+
+  -- Delete old data
+  delete ppar_st  where fau_st_id = vFau.au_nr;
+  delete fagvp_st where fau_st_id = vFau.au_nr;
+  delete fag_st   where fau_st_id = vFau.au_nr;
+  delete fau_st   where fau_st_id = vFau.au_nr;
+
+  -- xp 2013-12-10
+  for vPO in (select * from fau where au_nr = vFau.au_nr and sys_kz = gloDef.SYS_KZ_AKTIV) loop
+    update FAGVP set sys_kz = gloDef.SYS_KZ_GELOESCHT where fa_nr = vPO.fa_nr;
+    update FAG   set sys_kz = gloDef.SYS_KZ_GELOESCHT where fa_nr = vPO.fa_nr;
+    update FAU   set sys_kz = gloDef.SYS_KZ_GELOESCHT where fa_nr = vPO.fa_nr;
+    update FAUZ  set sys_kz = gloDef.SYS_KZ_GELOESCHT where fa_nr = vPO.fa_nr;
+  end loop;
+
+
+  vMat_st.mat_st_id      := vFau.au_nr;
+  vMat_st.mat_st_version := '1';
+  vMat_st.sub_nr         := '0';
+  vMat_st.productid      := vFau.au_nr;
+--  vMat_st.producttype    := gloDMDef.MATMASTERTYPE_ARTICLEAD;
+  vMat_st.ERPMaterialNR  := vFau.ERPMATERIALNR;
+  vMat_st.sys_kz         := gloDef.SYS_KZ_AKTIV;
+
+  tabMAT_ST.sel (vMat_st.mat_st_id, vMat_st.mat_st_version, vMat_st.sub_nr, vMat_stOld, false, false);
+  if vMat_stOld.mat_st_id is not null then
+    vMat_st := vMat_stOld;
+  end if;
+
+  vMat_st.productid := vFau.productid;
+  tabMAT_ST.ins (vMat_st, true);
+
+  -- Fill FAU_ST
+  vFau_st.fau_st_id      := vFau.au_nr;
+  vFau_st.fau_st_version := '1';
+  vFau_st.mat_st_id_out  := vFau.au_nr;
+  vFau_st.mat_st_version := '1';
+  vFau_st.sub_nr         := '0';
+  vFau_st.sys_kz         := gloDef.SYS_KZ_AKTIV;
+  vFau_st.Yieldfactor    := vFau.agew_soll / vFau.egew_soll;
+  insert into fau_st values vFau_st;
+
+  -- Fill FAG_ST
+  for cFag in (select * from fag where fa_nr = vFau.fa_nr) loop
+    vFag_st := NULL;
+    vFag_st.fau_st_id      := vFau.au_nr;
+    vFag_st.fau_st_version := '1';
+    vFag_st.ag_id          := cFag.ag_id;
+    vFag_st.agtyp          := cFag.agtyp;
+    vFag_st.ag_lfdnr       := cFag.ag_lfdnr;
+    vFag_st.plan_kz        := cFag.plan_kz;
+    vFag_st.sys_kz         := gloDef.SYS_KZ_AKTIV;
+    vFag_st.scope          := kmpVamaMESDefine.DEFAULT_SCOPE;
+    insert into fag_st values vFag_st;
+  end loop;
+
+  -- Fill FAGVP_ST
+  for cFagvp in (select * from fagvp where fa_nr = vFau.fa_nr) loop
+    vFagvp_st := NULL;
+    vFagvp_st.fau_st_id      := vFau.au_nr;
+    vFagvp_st.fau_st_version := '1';
+    vFagvp_st.ag_id          := cFagvp.ag_id;
+    vFagvp_st.prio           := cFagvp.prio;
+    vFagvp_st.anlage         := cFagvp.anlage;
+    vFagvp_st.typ            := cFagvp.typ;
+    vFagvp_st.pzb            := cFagvp.pzb;
+    vFagvp_st.lzb            := cFagvp.lzb;
+    vFagvp_st.pzb_art        := cFagvp.pzb_art;
+    vFagvp_st.lzb_art        := cFagvp.lzb_art;
+    vFagvp_st.kampagnentyp   := cFagvp.kampagnentyp;
+    vFagvp_st.sortentyp      := cFagvp.sortentyp;
+    vFagvp_st.ausbringen     := cFagvp.ausbringen;
+    vFagvp_st.sys_kz         := gloDef.SYS_KZ_AKTIV;
+    insert into fagvp_st values vFagvp_st;
+  end loop;
+
+  -- Fill PPAR_ST
+  for cPpar in (select * from ppar
+                 where fa_nr = vFau.fa_nr
+                   and categorytype in (gloDefPpar.CATEGORYTYPE_PO,
+                                        gloDefPpar.CATEGORYTYPE_PO_STEP))
+  loop
+
+    select ppar_seq.nextval into vPpar_st.ID from dual;
+
+    vPpar_st.FAU_ST_ID      := vFau.au_nr;--cPpar.fa_nr;
+    vPpar_st.FAU_ST_VERSION := '1';
+--    vPpar_st.PRIO           := 0;
+    vPpar_st.AG_ID          := cPpar.ag_id;
+
+    vPpar_st.PARAMETER      := cPpar.PARAMETER;
+    vPpar_st.CATEGORY       := cPpar.CATEGORY;
+    vPpar_st.CATEGORYTYPE   := cPpar.CATEGORYTYPE;
+    vPpar_st.SUBCATEGORY    := cPpar.SUBCATEGORY;
+    vPpar_st.INTERVALTYPE   := cPpar.INTERVALTYPE;
+    vPpar_st.RANGETYPE      := cPpar.RANGETYPE;
+    vPpar_st.TRANSACTIONID  := cPpar.TRANSACTIONID;
+    vPpar_st.ME_IDINPUT     := cPpar.ME_IDINPUT;
+    vPpar_st.ME_IDOUTPUT    := cPpar.ME_IDOUTPUT;
+    vPpar_st.ANLAGE         := cPpar.ANLAGE;
+    vPpar_st.PROCESSID      := cPpar.PROCESSID;
+    vPpar_st.PROCESSPHASE   := cPpar.PROCESSPHASE;
+    vPpar_st.MGNODEID       := cPpar.MGNODEID;
+    vPpar_st.UOM            := cPpar.UOM;
+    vPpar_st.UOS            := cPpar.UOS;
+    vPpar_st.SCOPE          := cPpar.SCOPE;
+    vPpar_st.TACSTATUS      := cPpar.TACSTATUS;
+    vPpar_st.VERSION        := cPpar.VERSION;
+    vPpar_st.VALUETYPE      := cPpar.VALUETYPE;
+    vPpar_st.SVALUEACT      := cPpar.SVALUEACT;
+    vPpar_st.DVALUEACT      := cPpar.DVALUEACT;
+    vPpar_st.VALUEACT       := cPpar.VALUEACT;
+    vPpar_st.SOURCEACT      := cPpar.SOURCEACT;
+    vPpar_st.SVALUETAR      := cPpar.SVALUETAR;
+    vPpar_st.DVALUETAR      := cPpar.DVALUETAR;
+    vPpar_st.VALUETAR       := cPpar.VALUETAR;
+    vPpar_st.SOURCETAR      := cPpar.SOURCETAR;
+    vPpar_st.SVALUEMIN      := cPpar.SVALUEMIN;
+    vPpar_st.DVALUEMIN      := cPpar.DVALUEMIN;
+    vPpar_st.VALUEMIN       := cPpar.VALUEMIN;
+    vPpar_st.SOURCEMIN      := cPpar.SOURCEMIN;
+    vPpar_st.SVALUEMAX      := cPpar.SVALUEMAX;
+    vPpar_st.DVALUEMAX      := cPpar.DVALUEMAX;
+    vPpar_st.VALUEMAX       := cPpar.VALUEMAX;
+    vPpar_st.SOURCEMAX      := cPpar.SOURCEMAX;
+    vPpar_st.SVALUERANGE    := cPpar.SVALUERANGE;
+
+    tabPPAR_ST.ins (vPpar_st);
+  end loop;
+
+END createFAU_STfromPO;
+--
+---- ===========================================================================
+----
+---- PROCEDURE:    copyDemandItemCharsToPPARs
+----
+---- DESCRIPTION:
+----
+---- HISTORIE:     lx  04.11.2013 created
+----
+---- ===========================================================================
+--PROCEDURE copyDemandItemCharsToPPARs (
+--  pi_FAU  IN FAU%ROWTYPE,
+--  pi_EK   IN gloDefPrj.typEreigniskontextPrj)
+--IS
+--  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'copyDenamdItemCharsToPPARs';
+--
+--  vRPPar  TypRPPar := TypRPPar();
+--
+--BEGIN
+--  FOR vDemandItemChar IN (SELECT * FROM DEMANDITEMCHAR
+--                                  WHERE ORDERIDINT = pi_FAU.au_nr
+--                                    AND TAPVERSION = pi_FAU.tapversion)
+--  LOOP
+--    vRPPar.FA_NR         := pi_FAU.fa_nr;
+--    vRPPar.PARAMETER     := vDemandItemChar.Charname;
+--    vRPPar.CATEGORY      := 'DEFAULT';
+--    vRPPar.CATEGORYTYPE  := GLODEFPPAR.CATEGORYTYPE_PO; -- like all header characteristics
+--    vRPPar.SUBCATEGORY   := 'SAP';
+--    vRPPar.RANGETYPE     := vDemandItemChar.RANGETYPE;
+--    vRPPar.SCOPE         := 'PO';
+--    vRPPar.VALUETYPE     := vDemandItemChar.VALUETYPE;
+--      -- String:
+--    vRPPar.SVALUETAR     := vDemandItemChar.CVALUE;
+--    vRPPar.SVALUEMIN     := vDemandItemChar.CVALUEMIN;
+--    vRPPar.SVALUEMAX     := vDemandItemChar.CVALUEMAX;
+--    -- Date:
+--    vRPPar.DVALUETAR     := vDemandItemChar.DVALUE;
+--    vRPPar.DVALUEMIN     := vDemandItemChar.DVALUEMIN;
+--    vRPPar.DVALUEMAX     := vDemandItemChar.DVALUEMAX;
+--    -- Number:
+--    vRPPar.VALUETAR      := vDemandItemChar.NVALUE;
+--    vRPPar.VALUEMIN      := vDemandItemChar.NVALUEMIN;
+--    vRPPar.VALUEMAX      := vDemandItemChar.NVALUEMAX;
+--
+--    -- PPar Items that are not filled...
+--    -- INTERVALTYPE  TRANSACTIONID ME_IDINPUT  ME_IDOUTPUT AG_ID ANLAGE
+--    -- PROCESSID PROCESSPHASE  MGNODEID  UOM UOS TACSTATUS VERSION
+--    -- SOURCEACT SOURCETAR SOURCEMIN SOURCEMAX SVALUERANGE
+--    -- SVALUEACT DVALUEACT VALUEACT
+--
+--    l_addToPPar (vRPPar, pi_EK);
+--  END LOOP;
+--
+--END copyDemandItemCharsToPPARs;
+-- ===========================================================================
+--
+-- PROCEDURE:    copyDemandItemCharsToPPARs
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:     lx  08.12.2013 created
+--
+-- ===========================================================================
+PROCEDURE createMPofromPlanedPo (
+  pi_PLFA_NR  IN FAU.FA_NR%TYPE,
+  pi_ME_ID    IN MAT.ME_ID%TYPE,
+  pio_EK      IN OUT gloDefPrj.typEreigniskontextPrj)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'createMPofromPlanedPo';
+  vFauPrjRec         gloDefPrj.typFauPrjRec;
+--  vTaup              TAUP%rowtype;
+  vPlanPOFAU FAU%ROWTYPE;
+  vMAT       MAT%ROWTYPE;
+BEGIN
+  tabFAU.sel (pi_FA_NR => pi_PLFA_NR
+             ,po_ROW   => vPlanPOFAU);
+
+  tabMAT.sel(pi_ME_ID => pi_ME_ID
+            ,po_row   => vMAT);
+
+   -- Fill some header values
+  vFauPrjRec.vFAU.FAU_ST_ID      := vPlanPOFAU.FAU_ST_ID;
+  vFauPrjRec.vFAU.FAU_ST_VERSION := 1;
+  vFauPrjRec.vFAU.OUTNOPCSTGT    := 1;
+  vFauPrjRec.vFAU.TERMIN_FL_SOLL := vPlanPOFAU.TERMIN_FL_SOLL;
+  vFauPrjRec.vFAU.AU_NR          := vPlanPOFAU.AU_NR;
+  vFauPrjRec.vFAU.TAPVERSION     := vPlanPOFAU.TAPVERSION;
+  vFauPrjRec.vFAU.UPOS_NR        := vPlanPOFAU.UPOS_NR;
+  vFauPrjRec.vFAU.EGEW_SOLL      := vMAT.GEW;
+  vFauPrjRec.vFAU.AGEW_SOLL      := vMAT.GEW * vPlanPOFAU.YIELDFACTOR;
+
+  -- xp  07.12.2013
+  --L_checkPlanPOex                                      TODO
+
+  -- Create the order
+  l_createPOFromFAU (vFauPrjRec, pio_EK, kmpVamaMESDefine.AUFTRAGSART_MATPO);
+
+  -- Fill PPAR
+  l_copyPParFromPParSt (vFauPrjRec.vFAU.fa_nr, vPlanPOFAU.FAU_ST_ID, 1, pio_EK);
+
+  -- Set weight in FAU and FAG
+--  l_setWeightMPo (vFauPrjRec.vFAU, vMAT.GEW);
+
+  l_LinkMatPO2PlanedPO (pi_FA_NR       => vPlanPOFAU.FA_NR
+                       ,pi_FA_NR_PREV  => vFauPrjRec.vFAU.fa_nr);
+
+-- TODO TEST only
+--  update FAU set
+--      TERMIN_FL_SOLL = pi_TERMIN_FL_SOLL
+--  where FA_NR = vFauPrjRec.vFAU.fa_nr;
+
+END createMPofromPlanedPo;
+
+-- ===========================================================================
+END kmpPoGenPrj;
+/

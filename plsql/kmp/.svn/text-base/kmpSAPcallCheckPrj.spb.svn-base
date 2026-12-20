@@ -1,0 +1,996 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+kmpSAPcallCheckPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2011 PSI Metals
+--
+-- PACKAGE:     kmpSAPcallCheckPrj
+--
+-- DESCRIPTION: Check and trigger generating of messages to SAP
+--
+--  This packages checks for SAP integration if a message to
+--  SAP has to be sent or not.
+--  On successfull pass of the check the sending of the
+--  message will be handed over to the business logic.
+--
+--  Default checks are described to each procedure,
+--  other checks can be added according to projects needs
+--
+--    Procedures supported:
+--    L_send
+--    sendForPOCreate
+--    sendForPOChange
+--    sendForPOConfirm
+--    sendForPOConfCancel
+--    sendForPOTechClose
+--    sendForGMConfirm
+--    sendForBatchChar
+--    sendForInspecResult
+--
+-- USAGE EXAMPLE:
+--
+-- HISTORY:     bg 2011-04-26 re-design
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'kmpSAPcallCheckPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+
+-- =========================================================================
+--
+-- PROCEDURE:   L_send
+--
+-- DESCRIPTION: send out message  to SAP
+--
+-- PARAMETER:
+-- @param       pi_EC           IN ERP_CONTROL%ROWTYPE  control record
+-- @param       pi_FlagLastTlg  IN BOOLEAN  is set for last tlg of container
+-- @param       pi_withIPC      IN BOOLEAN  defines if send is with using
+--                                          Glo_PIC (default=TRUE) or send directly
+-- @param       pi_MesgBuf      IN BOOLEAN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_ERP
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-30  created
+--               wf 2011-01-12  PBT-PSIMETSAPSIBB-93  add pi_MesgBuf
+--               bg 2011-07-22  update msg buffer
+--==========================================================================
+PROCEDURE L_send(
+  pi_EC           IN ERP_CONTROL%ROWTYPE
+ ,pi_FlagLastTlg  IN BOOLEAN
+ ,pi_withIPC      IN BOOLEAN := TRUE
+ ,pi_MesgBuf      IN gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_send';
+  vMesgBuf      gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP  := pi_MesgBuf;
+  vFlagLastTlg  BOOLEAN := NVL(pi_FlagLastTlg, TRUE);
+  vWithIPC      BOOLEAN := NVL(pi_withIPC, TRUE);
+
+BEGIN
+
+  gloLogPrj.traceIn('ControlId <' || pi_EC.ControlId    ||
+                    '> TlgName <'   || pi_EC.MESSAGETYPE  ||
+                    '> Action <'  || pi_EC.ACTION       ||
+                    '> LastTlg <' || glo.to_Varchar(vFlagLastTlg) ||
+                    '> withIPC <' || glo.to_Varchar(vwithIPC), LOCATION);
+
+  IF pi_MesgBuf.ControlId IS NULL AND pi_EC.ControlId IS NULL
+  THEN
+    gloLogPrj.err('inconsistent data: pi_EC and pi_MesgBuf are NULL !', LOCATION);
+
+  ELSE
+    -- update message buffer from ERP_Control structure
+    vMesgBuf.TlgName     := NVL(pi_EC.MESSAGETYPE,
+                                entDDSAP_ACTION.getTlgName2Action(pi_EC.ACTION));
+    vMesgBuf.ControlId   := pi_EC.ControlId;
+    vMesgBuf.ContainerId := pi_EC.ContainerId;
+    vMesgBuf.FlagLastTlg := vFlagLastTlg;
+    vMesgBuf.Action      := pi_EC.ACTION;
+  END IF;
+
+  -- send
+  IF (pi_withIPC)
+  THEN
+    gloIpcSAPPrj.sendMesg_GEN_TLG_SAP (
+      pi_MesgBuf   =>  vMesgBuf
+    );
+--  ELSE
+--    kmpSAPGenPrj.dispatchWithoutIPC(vMesgBuf);   -- <<< SIBB-CUSTOMIZE >>> uncomment if needed
+  END IF;
+
+END L_send; -- =============================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   L_getERPbuffer
+--
+-- DESCRIPTION: hands over data fro ERPbuffer
+--
+-- PARAMETER:
+-- @param       pi_MesgBuf  IN  gloIpc.typMesgBuf                   ERP buffer
+-- @param       po_MesgBuf  OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP SAP buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-07-07 created
+--
+--==========================================================================
+PROCEDURE L_getERPbuffer(
+  pi_TransBuf   IN  gloIpc.typMesgBuf
+ ,po_MesgBuf    OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_getERPbuffer';
+  vTransBuf         kmpERPUtilsPrj.typTransBuf;
+
+BEGIN
+  gloLogPrj.traceIn(' ',LOCATION);
+
+  kmpERPUtilsPrj.unpackTransBuf (
+     pi_TransBuf =>  pi_TransBuf
+    ,po_TransBuf =>  vTransBuf
+  );
+  gloLogPrj.trace('CONTROLID <'|| vTransBuf.ControlId || '>', LOCATION);
+
+  po_MesgBuf.MsgId            :=  vTransBuf.MsgId;
+  po_MesgBuf.ControlId        :=  vTransBuf.ControlId;
+  po_MesgBuf.ContainerId      :=  vTransBuf.ContainerId;
+  po_MesgBuf.FlagLastTlg      :=  vTransBuf.FlagLastTlg;
+  po_MesgBuf.TlgName          :=  vTransBuf.TlgName;
+  po_MesgBuf.Action           :=  vTransBuf.Action;
+  po_MesgBuf.ObjName          :=  vTransBuf.ObjName;
+
+  po_MesgBuf.DateVal          :=  vTransBuf.DateVal;
+  po_MesgBuf.PG_ID            :=  vTransBuf.PG_ID;
+  po_MesgBuf.AG_ID            :=  vTransBuf.AG_ID;
+  po_MesgBuf.EreignisId       :=  vTransBuf.EreignisId;
+  po_MesgBuf.ERPWerk          :=  vTransBuf.ERPWerk;
+  po_MesgBuf.ERPLagerort      :=  vTransBuf.ERPLagerort;
+  po_MesgBuf.ERPMaterialNr    :=  vTransBuf.ERPMaterialNr;
+  po_MesgBuf.ERPChargeNr      :=  vTransBuf.ERPChargeNr;
+  po_MesgBuf.InspectionLotId  :=  vTransBuf.InspectionLotId;
+
+  gloLogPrj.traceOut(' ',LOCATION);
+END L_getERPbuffer; -- ================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendForPoCreate
+--
+-- DESCRIPTION: Procedure?to request the creation of a production order in SAP
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     clu 2013-11-27 created
+--
+--==========================================================================
+PROCEDURE sendForPOCreate(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOCreate';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  entERP_Control.init(
+     pio_ERP_CONTROL  =>  vEC
+    ,pi_MESSAGETYPE   =>  tlgSAPxMESPrj.TLG_POCreateSnd
+    );
+  vEC.ACTION :=  gloDefERPPrj.ACTION_POCreateSnd;
+
+  vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+                         kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+  vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+  tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForPOCreate; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   sendForPOChange
+--
+-- DESCRIPTION: Procedure?to update a production order in SAP
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForPOChange(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOChange';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  --tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForPOChange; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   sendForPOConfirm
+--
+-- DESCRIPTION: sends the time ticket according to production journal
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForPOConfirm(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOConfirm';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  --tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForPOConfirm; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   sendForPOConfCancel
+--
+-- DESCRIPTION: sends the time ticket cancellation
+--              according to production journal
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForPOConfCancel(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOConfCancel';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  --tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+--vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForPOConfCancel; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForPOStateChange
+--
+-- DESCRIPTION:  Procedure? checks? on PO State change activities?
+--               if a message to the SAP system has to be sent or not.
+--               State change  to PO is production step related to find
+--               the corresponding SAP PO
+--
+--               Relation of FAU.F_STATUS to SAP (=ERP) Status is defined in
+--               table VLF_STATUS also order of state changes
+--
+-- NOTE:?        project specific rules for state change
+--               should be?described here as well !
+--
+--
+-- PARAMETER:    event context might be null if no data are available
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-31  created
+--
+--==========================================================================
+PROCEDURE sendForPOStateChange(
+  pi_FA_Nr        IN  FAG.FA_NR%TYPE
+ ,pi_AG_ID        IN  FAG.AG_ID%TYPE
+ ,pi_F_StatusOld  IN  FAU.F_Status%TYPE
+ ,pi_F_StatusNew  IN  FAU.F_Status%TYPE
+ ,pi_EK           IN  gloDefPrj.typEreigniskontextPrj := NULL
+ ,po_ControlId    OUT ERP_CONTROL.CONTROLID%TYPE
+)
+IS
+  LOCATION   CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOStateChange';
+  vEC        ERP_CONTROL%ROWTYPE := NULL;
+  vMesgBuf   gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend    BOOLEAN := FALSE;
+
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR/AG_ID <'       || pi_FA_Nr || '/' || pi_AG_ID ||
+                    '> state old -> new <'|| pi_F_StatusOld  || ' -> '   ||
+                    pi_F_StatusNew        || '>', LOCATION);
+
+   gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+
+  -- check and fill basic data
+  -- ERP_Control, MesgBuf
+   --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => TRUE -- ?????
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+  END IF;
+
+  po_ControlId := vEC.ControlID;
+
+--  gloLogPrj.traceOut('  ', LOCATION);
+END sendForPOStateChange; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForPOTechClose
+--
+-- DESCRIPTION:  Procedure? checks? on PO State change for technical closure
+--               of PO if a message to the SAP system has to be sent or not.
+--
+--               All related  SAP POs will get a technical close
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-27  created
+--
+--==========================================================================
+PROCEDURE sendForPOTechClose(
+  pi_FA_Nr        IN  FAG.FA_NR%TYPE
+ ,po_ControlId    OUT ERP_CONTROL.CONTROLID%TYPE
+)
+IS
+  LOCATION   CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOTechClose';
+  vEC        ERP_CONTROL%ROWTYPE := NULL;
+  vMesgBuf   gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend    BOOLEAN := FALSE;
+
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR <'|| pi_FA_Nr ||'>', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- check and fill basic data
+  -- ERP_Control, MesgBuf
+
+   --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => TRUE -- ?????
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+  END IF;
+
+--  gloLogPrj.traceOut(' ', LOCATION);
+
+END sendForPOTechClose; -- =================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   sendForPOTechClose
+--
+-- DESCRIPTION: Procedure?send the technical close to SAP
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForPOTechClose(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOTechClose';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  IF tabERP_CONTROL.exist(vMesgBuf.ControlId)
+  THEN
+    tabERP_CONTROL.sel(vMesgBuf.ControlId, vEC);
+    vEC.MESSAGETYPE := tlgSAPxMESPrj.TLG_POTechCompleteSnd;
+  ELSE
+    entERP_Control.init(
+       pio_ERP_CONTROL  =>  vEC
+      ,pi_MESSAGETYPE   =>  tlgSAPxMESPrj.TLG_POTechCompleteSnd
+    );
+    vEC.FA_NR    := '???';
+    vEC.FREEUSE1 := -1;
+  END IF;
+  vEC.ACTION := gloDefERPPrj.ACTION_POTechCompleteSnd;
+  vEC.SIBBSystem := NVL(vEC.SIBBSystem, kmpSAPCallCheckPrj.SIBBSYSTEM);
+  tabERP_CONTROL.upd(vEC,TRUE);
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  --tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForPOTechClose; -- =================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   sendForGMConfirm
+--
+-- DESCRIPTION: Procedure?sends the goods movement message
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForGMConfirm(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForGMConfirm';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  --tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForGMConfirm; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   sendForBatchChar
+--
+-- DESCRIPTION: Procedure?sends batch characteristics
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForBatchChar(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForBatchChar';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  --tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForBatchChar; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   sendForInspecResult
+--
+-- DESCRIPTION: Procedure?sends inspection results to SAP
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForInspecResult(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForInspecResult';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  gloLogPrj.info('-- <<< SIBB-CUSTOMIZE >>> Procedure not implemented', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  --tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  --entERP_Control.init(
+  --   pio_ERP_CONTROL  =>  vEC
+  --  ,pi_MESSAGETYPE   =>  ???
+  --);
+  --vEC.SIBBSYSTEM  := NVL(entDDSAP_ACTION.getSIBBSystem2Action(vEC.Action),
+  --                       kmpSAPCallCheckPrj.SIBBSYSTEM);
+  -- SIBBSYSTEM  is mandatory!
+    vEC.SIBBSystem := kmpSAPCallCheckPrj.SIBBSYSTEM;
+
+  --vEC.ACTION :=  gloDefERPPrj.ACTION_???;
+  --tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- OPTION: kmpSAPGenXX.insFor<Tlg>
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => vMesgBuf.FlagLastTlg
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForInspecResult; -- ================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendForContainerComplete
+--
+-- DESCRIPTION: Procedure releases container in SAP
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  IN gloIpc.typMesgBuf transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-06-21 created
+--
+--==========================================================================
+PROCEDURE sendForContainerComplete(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForContainerComplete';
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+   -- handover buffer
+  L_getERPbuffer(pi_TransBuf  =>  pi_TransBuf
+                ,po_MesgBuf   =>  vMesgBuf);
+
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+
+  -- set trigger for dispatcher of GEN process
+  vMesgBuf.TlgName  :=  kmpERPControl.RELEASE_CONTAINER;
+  gloIpcSAPPrj.sendMesg_GEN_TLG_SAP (pi_MesgBuf =>  vMesgBuf);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END sendForContainerComplete; -- ===========================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendForPickConfirm
+--
+-- DESCRIPTION: Procedure sends picking confirmation
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     clu 2013-11-26 created
+--
+--==========================================================================
+PROCEDURE sendForPickConfirm(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForCreditCheck';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := TRUE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  entERP_Control.init(
+     pio_ERP_CONTROL  =>  vEC
+    ,pi_MESSAGETYPE   =>  tlgSAPxMESPrj.TLG_PickConfSnd
+  );
+  --vEC.FREEUSE1 := NVL(vEC.FREEUSE1, 'SHIP_NO ?');
+  --vEC.FREEUSE2 := NVL(vEC.FREEUSE2, 'D_ITEM');
+  --vEC.FREEUSE3 := NVL(vEC.FREEUSE3, 'PG_ID');
+  --vEC.SEARCHINFO := NVL(vEC.SEARCHINFO, 'D_NO ?');
+  vEC.ACTION :=  gloDefERPPrj.ACTION_PickConfSnd;
+  vEC.SIBBSystem := NVL(vEC.SIBBSystem, kmpSAPCallCheckPrj.SIBBSYSTEM);
+  tabERP_CONTROL.upd(vEC,TRUE);
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '> ' ||
+                  'DELIVERY_NO <'|| vEC.FREEUSE1 || '> ', LOCATION);
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => TRUE -- no buffering
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForPickConfirm; -- =================================================
+-- =========================================================================
+--
+-- PROCEDURE:   sendForConfirmLoad
+--
+-- DESCRIPTION: Procedure load confirm
+--
+-- PARAMETER:
+-- @param       pi_TransBuf  transfer buffer
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     clu 2013-11-26 created
+--
+--==========================================================================
+PROCEDURE sendForConfirmLoad(
+  pi_TransBuf  IN gloIpc.typMesgBuf
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'sendForConfirmLoad';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vMesgBuf    gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP;
+  vIsSend     BOOLEAN := TRUE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  -- handover buffer
+  L_getERPbuffer(
+     pi_TransBuf  =>  pi_TransBuf
+    ,po_MesgBuf   =>  vMesgBuf
+  );
+
+  -- complete ERP Control
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '>', LOCATION);
+  tabERP_CONTROL.sel(vMesgBuf.ControlId,vEC);
+  entERP_Control.init(
+     pio_ERP_CONTROL  =>  vEC
+    ,pi_MESSAGETYPE   =>  tlgSAPxMESPrj.TLG_LoadConfSnd
+  );
+  --vEC.FREEUSE1 := NVL(vEC.FREEUSE1, 'SHIP_NO ?');
+  --vEC.FREEUSE2 := NVL(vEC.FREEUSE2, 'D_ITEM');
+  --vEC.FREEUSE3 := NVL(vEC.FREEUSE3, 'PG_ID');
+  --vEC.SEARCHINFO := NVL(vEC.SEARCHINFO, 'D_NO ?');
+  vEC.ACTION :=  gloDefERPPrj.ACTION_LoadConfSnd;
+  vEC.SIBBSystem := NVL(vEC.SIBBSystem, kmpSAPCallCheckPrj.SIBBSYSTEM);
+  tabERP_CONTROL.upd(vEC,TRUE);
+  gloLogPrj.trace('CONTROLID <'|| vMesgBuf.ControlId || '> ' ||
+                  'PG_ID <'|| vEC.FREEUSE1 || '>', LOCATION);
+
+  -- send
+  IF vIsSend THEN
+    L_send(pi_EC           => vEC
+          ,pi_FlagLastTlg  => TRUE -- no buffering
+          ,pi_withIPC      => TRUE
+          ,pi_MesgBuf      => vMesgBuf);
+
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END sendForConfirmLoad; -- =================================================
+-- =========================================================================
+END kmpSAPcallCheckPrj;
+/
+

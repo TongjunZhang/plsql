@@ -1,0 +1,170 @@
+CREATE OR REPLACE PACKAGE BODY VAMAMES.kmpSAP2ODGen
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpSAP2ODGen
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Mon Jun 04 17:13:05 CEST 2012
+--
+-- ===========================================================================
+--
+-- local constants
+-- ----------------
+PACKNAME              CONSTANT  gloLog.typLocation  := 'kmpSAP2ODGen.';
+
+-- local types
+-- ------------
+
+-- local variables
+-- -----------------
+
+-- ===========================================================================
+-- PROCEDURE:   L_calOD
+--
+-- DESCRIPTION: call OD
+--
+-- HISTORY:     BGi 2012-07-14
+--
+-- ===========================================================================
+PROCEDURE L_calOD(
+  pi_Command      IN  VARCHAR2
+ ,pi_Transaction  IN  PPC_END_TELEGRAM.TRANSAKTION_NO%TYPE DEFAULT -1
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'L_calOD';
+  vSQL        VARCHAR2(1000);
+  vEK         gloDefPrj.typEreigniskontextPrj := NULL;
+  vFaultCount NUMBER;
+BEGIN
+  gloLogPRJ.TraceIn('pi_Command <' || pi_Command || '>',LOCATION);
+
+  -- call command
+
+  vSQL  := 'BEGIN ' || pi_Command || '; END;';
+
+  IF pi_Command = 'TRACE' THEN
+    IF NVL(pi_Transaction,-1) > 0 THEN
+
+      -- read return messages
+      vFaultCount := 0;
+      FOR vSOI IN (
+        SELECT M.L4_SO_ID, M.L4_SOI_NO, M.MSG_TEXT, M.FDBCK_DATE
+          FROM PPC_SO_FEEDBACK_MSG M
+         WHERE M.TRANSAKTION_NO  = pi_Transaction
+      )
+      LOOP
+        vFaultCount := vFaultCount + 1;
+        IF vFaultCount = 1
+        THEN -- call SAP
+          kmpERPxODPrj.sendError2ERP (
+             pi_SoId        =>  vSOI.L4_SO_ID
+            ,pi_SoiNo       =>  vSOI.L4_SOI_NO
+            ,pi_Transaction =>  pi_Transaction
+            ,pio_EK         =>  vEK
+          );
+        END IF;
+        gloLogPRJ.Trace('Fault detected => ' || vSOI.MSG_TEXT, LOCATION);
+      END LOOP;
+    END IF;
+  ELSE
+    gloLogPrj.trace('SQL <'|| vSQL || '>', LOCATION);
+    EXECUTE IMMEDIATE vSQL;
+  END IF;
+
+  gloLogPRJ.TraceOut(' ',LOCATION);
+
+  --EXCEPTION
+  --  WHEN OTHERS THEN
+  --    -- do loopOnSQLCode to handle the exception
+  --    IF gloErrPRJ.loopOnSQLCode(SQLCODE) THEN
+  --      RAISE;
+  --    ELSE
+  --      gloLogPrj.err(sqlerrm, LOCATION);
+  --    END IF;
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_calCutPlan
+--
+-- DESCRIPTION: call OD for combination
+--
+-- HISTORY:     BGi 2013-04-05
+--
+-- ===========================================================================
+PROCEDURE L_calCutPlan(
+  pi_Transaction  IN  PPC_END_TELEGRAM.TRANSAKTION_NO%TYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'L_calOD';
+  vCombRun  APS_CCOMB_COMBINATION_RUNS%ROWTYPE;
+  viPlanMat PLS_INTEGER;
+  viOrders  PLS_INTEGER;
+
+BEGIN
+  gloLogPRJ.TraceIn('pi_Transaction <' || pi_Transaction || '>',LOCATION);
+
+  -- import the plan
+  PPC_APS_CCOMBINER_DATA_PCK.IMPORT_CUTTING_PLANS(pi_Transaction);
+
+  -- check the plan
+  PPC_APS_CCOMBINER_DATA_PCK.CHECK_COMBINATIONS(viPlanMat,viOrders);
+
+  -- call gloIpc to execute combination order handling automatically
+  PPC_APS_CCOMBINER_DATA_PCK.REALIZE_COMBINATIONS;
+
+  gloLogPRJ.TraceOut(' ',LOCATION);
+
+  EXCEPTION
+    WHEN OTHERS THEN
+      -- do loopOnSQLCode to handle the exception
+      IF gloErrPRJ.loopOnSQLCode(SQLCODE) THEN
+        RAISE;
+      ELSE
+        gloLogPrj.err(sqlerrm, LOCATION);
+      END IF;
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   dispatch
+--
+-- DESCRIPTION: Sendeauftrag abhaengig vom Code weiterleiten
+--
+-- HISTORY:     Generated on Mon Jun 04 17:13:05 CEST 2012
+--
+-- ===========================================================================
+PROCEDURE dispatch(
+  pi_Ide IN INTEGER,
+  pi_Code IN gloIPC.typMesgCode,
+  pi_Data IN gloIPC.typMesgBuf,
+  pi_Sender IN gloIPC.typIPCName,
+  pi_Prio IN INTEGER,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME ||'dispatch';
+  vMesgBuf gloIpcSAP2OD.typMesgBuf_GEN_TLG_SAP2OD;
+
+BEGIN
+  gloLogPrj.traceIn('',LOCATION);
+
+  IF pi_Code = gloIpcSAP2OD.IPC_MESGCODE_GEN_TLG THEN
+    gloIpcSAP2OD.konvMesgBuf_GEN_TLG_SAP2OD(pi_Data, vMesgBuf);
+    IF NVL(vMesgBuf.FunctionCode,gloIpcSAP2OD.FUNCTION_CODE_SALESORDER)
+      = gloIpcSAP2OD.FUNCTION_CODE_SALESORDER
+    THEN
+        L_calOD (vMesgBuf.Command,vMesgBuf.Transaction);
+    ELSE
+        L_calCutPlan(vMesgBuf.Transaction);
+    END IF;
+  ELSE
+      gloLogPrj.err('Unknown message code <' || pi_Code  || '>.'
+                    , LOCATION);
+  END IF;
+  gloLogPrj.traceIn('',LOCATION);
+END;
+
+END;
+/

@@ -1,0 +1,934 @@
+CREATE OR REPLACE PACKAGE BODY kmpCALGenPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpCALGenPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PACK_NAME CONSTANT VARCHAR2(32) := 'kmpCALGenPrj.';
+
+-- ===========================================================================
+-- PROCEDURE:   L_setHeader
+--
+-- DESCRIPTION: set telegram header
+--
+-- HISTORY:
+--
+-- ===========================================================================
+PROCEDURE L_setHeader(
+  pio_Header  IN OUT TlgMESxCAL.TTypeHeader,
+  pi_MsgType  IN     gloTlg.typTlgType
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACK_NAME||'L_setHeader';
+
+BEGIN
+
+  SELECT GLO_SENTMSG_SQ.NEXTVAL INTO pio_Header.TelegramSeqNo FROM DUAL;
+
+  pio_Header.vTimeStamp.vTimeStamp  := To_Char(SYSDATE,'YYYYMMDDHH24MISS');
+  pio_Header.Sender     := 'MES';
+  pio_Header.Receiver   := 'CAL';
+  pio_Header.TelegramType :=  pi_MsgType;
+
+  -- Synchronisation zwischen Anweisung und Quittung
+
+  IF pi_MsgType = TlgMESxCAL.TLG_ProcessDataMES2CAL THEN
+    pio_Header.TelegramLength := TlgMESxCAL.LEN_ProcessDataMES2CAL;
+  ELSIF pi_MsgType = TlgMESxCAL.TLG_ReqStImageMES2CAL THEN
+    pio_Header.TelegramLength := TlgMESxCAL.LEN_ReqStImageMES2CAL;
+  ELSIF pi_MsgType = TlgMESxCAL.TLG_PingAckMES2CAL THEN
+    pio_Header.TelegramLength := TlgMESxCAL.LEN_PingAckMES2CAL;
+  ELSIF pi_MsgType = TlgMESxCAL.TLG_PingMES2CAL THEN
+    pio_Header.TelegramLength := TlgMESxCAL.LEN_PingMES2CAL;
+  ELSIF pi_MsgType = TlgMESxCAL.TLG_RollDataMES2CAL THEN
+    pio_Header.TelegramLength := TlgMESxCAL.LEN_RollDataMES2CAL;
+  ELSIF pi_MsgType = TlgMESxCAL.TLG_LinSeqMES2CAL THEN
+    pio_Header.TelegramLength := TlgMESxCAL.LEN_LinSeqMES2CAL;
+  ELSIF pi_MsgType = TlgMESxCAL.TLG_GeneralAckMES2CAL THEN
+    pio_Header.TelegramLength := TlgMESxCAL.LEN_GeneralAckMES2CAL;
+
+  ELSE
+      gloErr4Glo.raiseTlgIdNotExist (pi_TLGID =>  pi_MsgType);
+  END IF;
+
+ gloLogPrj.info('Header ' || pi_MsgType  ||
+                   ' for TlgId <' || pio_Header.TelegramSeqNo || '> filled.', LOCATION);
+END;
+-- ===========================================================================
+--
+-- PROCEDURE:    L_enqueue
+--
+-- BESCHREIBUNG: enqueues th given telegramm
+--
+-- HISTORIE:     lchang 2013-09-01 creation
+--
+-- ===========================================================================
+PROCEDURE L_enqueue(
+     pi_TlgData      IN   gloTlg.typTlgData,
+     pi_MsgType      IN   gloTlg.typTlgType,
+     pi_Attr1        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr2        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr3        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     po_MsgId        OUT  INTEGER
+     )
+IS
+  vAttr1  gloTlg.typTlgAttr := pi_Attr1;
+  vAttr2  gloTlg.typTlgAttr := pi_Attr2;
+  vAttr3  gloTlg.typTlgAttr := pi_Attr3;
+  LOCATION CONSTANT gloLog.typContext := PACK_NAME||'L_enqueue';
+BEGIN
+
+  tc_q.enqueue (
+       queue_name => 'TCQ_CAL_S',
+       payload    => pi_TlgData,
+       msgtype    => pi_MsgType,
+       sender     => 'MES',
+       attr1      => vAttr1,
+       attr2      => vAttr2,
+       attr3      => vAttr3,
+       msgid      => po_MsgId
+       );
+
+ gloLogPrj.info('Tlg ' || pi_MsgType  ||
+                   ' with MsgId <' || po_MsgId || '> enqueued.', LOCATION);
+
+END L_enqueue;
+
+
+-- ===========================================================================
+-- PROCEDURE:   L_callSend
+--
+-- DESCRIPTION: informiert den Gen-Prozess asynchron
+--
+-- HISTORY:     Generated on Fri Oct 18 14:29:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_callSend(
+  pi_TlgId    IN gloTlg.typTlgType,
+  pio_MesgBuf IN OUT gloIPCprj.typMesgBuf_GEN_CAL
+)
+IS
+BEGIN
+  pio_MesgBuf.TlgId := pi_TlgId;
+  gloIpcPRJ.sendMesg_CAL(pio_MesgBuf.TlgId,pio_MesgBuf);
+END;
+-- ===========================================================================
+-- PROCEDURE:   L_sendHeaderTlg
+--
+-- DESCRIPTION: Senden von
+
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendHeaderTlg(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  vTlg TlgMESxCAL.THeaderTlg;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendRollDataMES2CAL
+--
+-- DESCRIPTION: Senden von Request process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendRollDataMES2CAL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  vTlg TlgMESxCAL.TRollDataMES2CAL;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+END;
+
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendRollDataMES2CAL
+--
+-- DESCRIPTION: Senden von Request process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+FUNCTION L_getPGId(
+  pi_Line  IN ANLAGE.ANLAGE%TYPE
+)
+RETURN
+PG.PG_ID%TYPE
+IS 
+  vResult PG.PG_ID%TYPE :=NULL;
+BEGIN
+
+  SELECT PG_ID INTO vResult FROM PG
+    WHERE ANLAGE = pi_Line
+    AND PG_TYP='PR'
+    AND P_STATUS=3 ;--TO BE CHECKED!!!
+  --  AND ROWNUM<=1;
+  EXCEPTION
+    WHEN OTHERS THEN
+	  vResult :=NULL;	 
+  RETURN  vResult;
+  
+END;
+
+ 
+
+-- PROCEDURE:   L_sendRollDataMES2CAL
+--
+-- DESCRIPTION: Senden von Request process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+FUNCTION L_getPGByMeId(
+  pi_Line           IN ANLAGE.ANLAGE%TYPE,
+  pi_ME_ID          IN MAT.ME_ID%TYPE
+) 
+RETURN
+ PG.PG_ID%TYPE
+IS 
+  vResult PG.PG_ID%TYPE :=NULL;
+BEGIN
+
+
+  FOR vi IN (SELECT PG_ID FROM PG WHERE ANLAGE = pi_Line 
+                AND PG_Typ = 'PR'  
+	            AND P_STATUS =3 ) LOOP
+    
+	FOR v IN (SELECT PG_ID,ME_ID FROM PGZ WHERE PG_ID =vi.PG_ID) LOOP
+	  
+	  IF v.ME_ID = pi_ME_ID THEN
+	    vResult := v.PG_ID;
+		RETURN  vResult;
+		
+	  END IF;
+	  
+	END LOOP;
+  
+  END LOOP;
+   
+  RETURN  vResult;
+
+  
+END;
+
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendLinSeqMES2CAL
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendLinSeqMES2CAL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACK_NAME||'L_sendLinSeqMES2CAL';
+  vTlg TlgMESxCAL.TLinSeqMES2CAL;
+  vTlgData gloTlg.typTlgData;
+  vLine       ANLAGE.ANLAGE%TYPE;
+  vPg         PG%ROWTYPE;
+  vPgCount    INTEGER:=0;
+  vPgz        PGZ%ROWTYPE;
+  vCoil       TlgMESxCAL.TTypeMatId;
+  NumberMats  INTEGER := 0;
+  vMat        MAT%ROWTYPE;
+  vPgId       PG.PG_ID%TYPE;
+BEGIN
+
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+  vTlg.LineId := entAnlagePESPrj.GetL2Anlage2MES(pi_MesgBuf.Line);
+  vTlg.CountMatId :=160; --TOINFORM THE L2 about the number!!!
+  
+  IF pi_MesgBuf.Context IN (gloTlgPRJ.CALLBY_CAL_L2) THEN
+  
+    IF pi_MesgBuf.PG_ID IS NULL THEN
+	  vTlg.LineSequenceId := L_getPGId(pi_MesgBuf.Line);
+	  
+	  IF vTlg.LineSequenceId IS NULL THEN
+	    gloLogPrj.info('No PG found for line:'||vTlg.LineId ||
+		               'no telegram will be sent to CAL L2!!!' ,LOCATION);
+	    RETURN;	  
+	  END IF;	  
+	    
+    ELSE
+	  SELECT COUNT(*) INTO vPgCount FROM PG
+       WHERE ANLAGE=pi_MesgBuf.Line 
+	   AND PG_ID = pi_MesgBuf.PG_ID;
+	  IF vPgCount = 0 THEN
+	     gloLogPrj.info('No PG found for line:'||vTlg.LineId ||'with pg id'||pi_MesgBuf.PG_ID||
+		               'no telegram will be sent to CAL L2!!!' ,LOCATION);
+	    RETURN;
+	  ELSE 
+	    vTlg.LineSequenceId := pi_MesgBuf.PG_ID;
+      END IF;	     
+	
+	END IF; 
+
+    FOR viPgz IN (SELECT ME_ID FROM PGZ WHERE PG_ID = pi_MesgBuf.PG_ID) LOOP
+
+      IF NVL(viPgz.ME_ID,'*')<>'*' THEN
+        NumberMats := NumberMats+1;
+        tabMat.sel(viPgz.ME_ID,vMat);
+	    vCoil.LocalId := vMat.BEZEICHNUNG;
+        vTlg.MatId(NumberMats) := vCoil;
+         IF NumberMats = 160 THEN
+          gloLogPrj.info ('#############################', LOCATION);
+          gloLogPrj.info ('######### Max. Number of COIL='|| 160 || ' is reached', LOCATION);
+          gloLogPrj.info ('######### No more coil will be sent!!!!!!', LOCATION);
+          gloLogPrj.info ('#############################', LOCATION);
+          EXIT;
+         END IF;
+
+      END IF;
+
+    END LOOP;
+ 
+  ELSIF pi_MesgBuf.Context IN (gloTlgPRJ.CALLBY_MES) THEN
+    vTlg.LineSequenceId := pi_MesgBuf.PG_ID;
+   --send Line sequence  
+    
+	FOR viPgz IN (SELECT ME_ID FROM PGZ WHERE PG_ID = pi_MesgBuf.PG_ID) LOOP
+
+      IF NVL(viPgz.ME_ID,'*')<>'*' THEN
+        NumberMats := NumberMats+1;
+        tabMat.sel(viPgz.ME_ID,vMat);
+	    vCoil.LocalId := vMat.BEZEICHNUNG;
+        vTlg.MatId(NumberMats) := vCoil;
+         IF NumberMats = 160 THEN
+          gloLogPrj.info ('#############################', LOCATION);
+          gloLogPrj.info ('######### Max. Number of COIL='|| 160 || ' is reached', LOCATION);
+          gloLogPrj.info ('######### No more coil will be sent!!!!!!', LOCATION);
+          gloLogPrj.info ('#############################', LOCATION);
+          EXIT;
+         END IF;
+
+      END IF;
+
+    END LOOP;
+    
+  END IF;
+  
+  SELECT COUNT(*) INTO vTlg.CountMatId FROM PGZ
+    WHERE ANLAGE = pi_MesgBuf.Line
+	AND PG_ID = vTlg.LineSequenceId
+	AND NVL(ME_ID,'*')<>'*';
+
+   
+  vTlg.EventTime.vTimeStamp := TO_CHAR(SYSDATE,'YYYYMMDDHH23MMSS');
+  
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxCAL.TLG_LinSeqMES2CAL);
+
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+
+  L_enqueue(pi_TlgData =>  vTlgData,
+             pi_MsgType => TlgMESxCAL.TLG_LinSeqMES2CAL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  --send Process Data if the the trigger is MES
+  IF pi_MesgBuf.Context IN (gloTlgPRJ.CALLBY_MES) THEN
+ 
+	FOR viPgz IN (SELECT ME_ID FROM PGZ WHERE PG_ID = pi_MesgBuf.PG_ID AND PGZ.ME_ID IS NOT NULL) LOOP
+	
+      kmpCALGenPrj.callSendProcessDataMES2CAL(viPgz.ME_ID,pi_MesgBuf.Line,pi_MesgBuf.PG_ID,pi_MesgBuf.Context);
+	
+	END LOOP;
+  END IF;
+   
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendProcessDataMES2CAL
+--
+-- DESCRIPTION: Senden von Process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendProcessDataMES2CAL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  LOCATION         CONSTANT gloLog.typContext := PACK_NAME||'L_sendProcessDataMES2CAL';
+  vTlg             TlgMESxCAL.TProcessDataMES2CAL;
+  vTlgData         gloTlg.typTlgData;
+  vMat             MAT%ROWTYPE;
+  l_NumberDefects  INTEGER :=0;
+  vTlgMatDefects   TlgMESxCAL.TTypeDefectList;
+  vOutMatCount     INTEGER:=0;
+  vPG              PG%ROWTYPE;
+  vPGZ             PGZ%ROWTYPE;
+  vPGZA            PGZA%ROWTYPE;
+  vFau             FAU%ROWTYPE;
+  vFag             FAG%ROWTYPE;
+  l_NumberOutMat   INTEGER :=0;
+
+
+BEGIN
+ 
+  tabMat.sel(pi_MesgBuf.ME_ID,vMat);  
+  
+  vTlg.LineId :=  entAnlagePesPrj.GetL2Anlage2MES(pi_MesgBuf.Line);  
+  
+  SELECT * INTO vPG FROM PG 
+    WHERE  ANLAGE = pi_MesgBuf.Line
+	AND P_STATUS =3
+	AND ROWNUM<=1;
+  SELECT * INTO vPGZ FROM PGZ
+    WHERE PG_ID = vPG.PG_ID
+	AND ME_ID = vMat.ME_ID;
+  SELECT * INTO vFag FROM FAG
+    WHERE FA_NR= vMat.FA_NR
+	AND AG_ID =vMat.AG_ID;
+ 
+   
+	
+  IF pi_MesgBuf.Context IN (gloTlgPRJ.CALLBY_MES) THEN  
+    vTlg.LineSequenceId :=pi_MesgBuf.PG_ID;
+	 
+  ELSIF pi_MesgBuf.Context IN (gloTlgPRJ.CALLBY_CAL_L2) THEN    
+	vTlg.LineSequenceId :=L_getPGByMeId(pi_MesgBuf.Line,pi_MesgBuf.ME_ID);	
+  END IF; 
+  
+  vTlg.EventTime.vTimeStamp := TO_CHAR(SYSDATE,'YYYYMMDDHH23MMSS');
+  --only one input mat for each telegram
+  vTlg.CountProcessInstructions := 1;
+  vTlg.ProcessInstructions.InputMat.MatId.LocalId :=vMat.BEZEICHNUNG;  
+  vTlg.ProcessInstructions.InputMat.MatId.InternalId := vMat.ME_ID;  
+  vTlg.ProcessInstructions.InputMat.FlagConsumed :=NULL;--L_getMatConsumed(vMat.ME_ID); --TODO: 
+  vTlg.ProcessInstructions.InputMat.UsageOfInput:='OUTPUT';
+  vTlg.ProcessInstructions.InputMat.STEELGRADE:=vMat.GRADE;
+  vTlg.ProcessInstructions.InputMat.SLEEVE_CODE := NULL;
+  vTlg.ProcessInstructions.InputMat.PRELINE := NULL;
+  vTlg.ProcessInstructions.InputMat.NEXTLINE := NULL;
+  vTlg.ProcessInstructions.InputMat.LENGTH := vMat.LAENGE;
+  vTlg.ProcessInstructions.InputMat.WIDTH :=vMat.BREITE; 
+  vTlg.ProcessInstructions.InputMat.THICKNESS :=vMat.DICKE; 
+  vTlg.ProcessInstructions.InputMat.WEIGHT := vMat.GEW;
+  vTlg.ProcessInstructions.InputMat.INNERDIAMETER :=vMat.INNENDM; 
+  vTlg.ProcessInstructions.InputMat.OUTERDIAMETER := vMat.DIAGONALE;
+  vTlg.ProcessInstructions.InputMat.DUMMYCOIL := 0;--TODO
+  vTlg.ProcessInstructions.InputMat.REPAIRCOIL :=0; --TODO
+  vTlg.ProcessInstructions.InputMat.WINDINGSENSEENTRY := NULL;--TODO
+ 
+  
+  vTlg.ProcessInstructions.InputMat.CountInputDefects :=10;--TODO CHECK THE MAX COUNT
+  --vTlg.ProcessInstructions.InputMat.InputDefectList()
+	 
+
+   --GET mat defects.
+  FOR viMatFehler IN
+          (
+          SELECT F.*
+          FROM   MATFEHLER F
+          WHERE  F.ME_ID = vMat.ME_ID
+          AND    F.XPOSVON > 0
+          AND    F.DtErledigung IS NULL
+          AND    F.DtStorno IS NOT NULL
+          )
+      LOOP
+        gloLogPrj.info ('Found defacts for ME_ID<' || vMat.ME_ID
+                              || '>', LOCATION);
+        --count the defects
+        l_NumberDefects := l_NumberDefects + 1;
+
+        --fill the Defects Record
+        vTlgMatDefects.DefectSide                :='T';--TODO: T/B?
+        vTlgMatDefects.DefectSeverity            := 'M'; -- TODO: H/M/L?
+        vTlgMatDefects.DefectLengthStartPos      := round(viMatFehler.XPOSVON / 1000);
+        vTlgMatDefects.DefectLength              := round(viMatFehler.XPOSBIS / 1000);
+        vTlgMatDefects.DefectCode                := viMatFehler.FehlerTyp;
+        vTlgMatDefects.DefectPosition            :='';
+        vTlg.ProcessInstructions.InputMat.InputDefectList(l_NumberDefects) := vTlgMatDefects;
+
+        -- is the maximum number of defects reached?
+        IF l_NumberDefects = 10 THEN
+          gloLogPrj.info ('#############################', LOCATION);
+          gloLogPrj.info ('######### Max. Number of Defects='|| '10' || ' is reached', LOCATION);
+          gloLogPrj.info ('######### No more defects will be sent!!!!!!', LOCATION);
+          gloLogPrj.info ('#############################', LOCATION);
+          EXIT;
+        END IF;
+      END LOOP; 
+  
+  SELECT COUNT(*) INTO vOutMatCount FROM PGZA 
+    WHERE PG_ID = vPGZ.PG_ID
+	AND  LFD_ZEILE = vPGZ.LFD_ZEILE
+	AND  LFD_ZEILE_SUB = vPGZ.LFD_ZEILE_SUB;
+  vTlg.ProcessInstructions.CountOutputMat := vOutMatCount;--TODO SET THE MAXMUM NUMBER????
+  
+  FOR viPGZA IN (SELECT* FROM PGZA 
+    WHERE PG_ID = vPGZ.PG_ID
+	AND  LFD_ZEILE = vPGZ.LFD_ZEILE
+	AND  LFD_ZEILE_SUB = vPGZ.LFD_ZEILE_SUB) LOOP
+	l_NumberOutMat := l_NumberOutMat+1;
+	
+	
+    vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).MatId.InternalId := viPGZA.ME_ID;
+	 
+    vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).LENGTH := viPGZA.LAENGE;
+	vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).THICKNESS:= viPGZA.DICKE;
+	vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).WIDTH := viPGZA.BREITE;
+	vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).INNERDIAMETER := NULL;--TODO:HOW TO GET???
+	vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).OUTERDIAMETER := viPGZA.OUTERDIAMETER;
+	vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).CountInputMatRelation := 1;--TODO:
+    
+	FOR vi IN 1..vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).CountInputMatRelation LOOP
+	
+	  vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).MatRelationList(vi).OutputMatStartX :=NULL; --TODO:
+      vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).MatRelationList(vi).OutputMatEndX :=NULL; --TODO:
+	  vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).MatRelationList(vi).OutputMatStartY :=NULL; --TODO:
+	  vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).MatRelationList(vi).OutputMatEndY :=NULL; --TODO:
+ 
+    END LOOP;	
+	
+	vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).UsageOfInput:='OUTPUT'; --TODO:	
+    vTlg.ProcessInstructions.OutputMatList(l_NumberOutMat).CutSection:='ENTRY|EXIT'; --TODO:
+
+  
+  END LOOP;
+  
+  vTlg.ProcessInstructions.PO_NUM := vMat.FA_NR;
+  vTlg.ProcessInstructions.HEAT_CYCLE := dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'HEAT_CYCLE');
+  vTlg.ProcessInstructions.SORTING_GRADE:= dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'SORTING_GRADE');
+  vTlg.ProcessInstructions.LINE_SPEED_MAX := dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'LINE_SPEED_MAX'); 
+  vTlg.ProcessInstructions.PROCESS_CODE  := dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'PROCESS_CODE');
+  vTlg.ProcessInstructions.OXYDATION  := dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'OXYDATION');
+  vTlg.ProcessInstructions.PRIORITY  := dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'PRIORITY');
+  vTlg.ProcessInstructions.PROCESSED  := dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'PROCESSED');
+  vTlg.ProcessInstructions.MOBIL_COOLING  := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'MOBIL_COOLING');
+  vTlg.ProcessInstructions.GALV_COAT_TOP :=NULL; --GAL data is not needed here.
+  vTlg.ProcessInstructions.GALV_COAT_TOP_MAX  :=NULL;
+  vTlg.ProcessInstructions.GALV_COAT_TOP_MIN  :=NULL;
+  vTlg.ProcessInstructions.GALV_THICK_TOP  :=NULL;
+  vTlg.ProcessInstructions.GALV_COAT_BOT  :=NULL;
+  vTlg.ProcessInstructions.GALV_COAT_BOT_MAX  :=NULL;
+  vTlg.ProcessInstructions.GALV_COAT_BOT_MIN :=NULL;
+  vTlg.ProcessInstructions.GALV_THICK_BOT :=NULL;
+  vTlg.ProcessInstructions.GALV_COAT_CODE :=NULL;
+  vTlg.ProcessInstructions.GALV_COAT_TYPE  :=NULL;
+   
+  vTlg.ProcessInstructions.AL_PERCENTAGE  :=dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'AL_PERCENTAGE');
+  vTlg.ProcessInstructions.SPM_MODE := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SPM_MODE');
+  vTlg.ProcessInstructions.SPM_WET_SYSTEM  := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SPM_WET_SYSTEM');
+  vTlg.ProcessInstructions.SPM_ELONGATION  := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SPM_ELONGATION');
+  vTlg.ProcessInstructions.SPM_ELONGATIONMAX:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SPM_ELONGATIONMAX');
+  vTlg.ProcessInstructions.SPM_ELONGATIONMIN := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SPM_ELONGATIONMIN'); 
+  vTlg.ProcessInstructions.SPM_YIELD_POINT  := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SPM_YIELD_POINT');
+  vTlg.ProcessInstructions.TLEV_MODE  := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'TLEV_MODE');
+  vTlg.ProcessInstructions.TLEV_ELONGATION  := dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'TLEV_ELONGATION');
+  vTlg.ProcessInstructions.TLEV_ELONGATIONMAX:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'TLEV_ELONGATIONMAX');  
+  vTlg.ProcessInstructions.TLEV_ELONGATIONMIN:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'TLEV_ELONGATIONMIN');
+  vTlg.ProcessInstructions.CR_MODE:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'CR_MODE');
+  vTlg.ProcessInstructions.CR_PRODUCT_TYPE:= dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'CR_PRODUCT_TYPE');
+  vTlg.ProcessInstructions.CR_COAT_TOP_PP:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'CR_COAT_TOP_PP');
+  vTlg.ProcessInstructions.CR_COAT_TOP_AFP:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'CR_COAT_TOP_AFP');
+  vTlg.ProcessInstructions.ST_MODE:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'ST_MODE');
+  vTlg.ProcessInstructions.WIDTH_EXIT:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'WIDTH_EXIT');
+  vTlg.ProcessInstructions.THICKNESS_EXIT:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'THICKNESS_EXIT');
+  vTlg.ProcessInstructions.THICKNESS_EXIT_MIN:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'THICKNESS_EXIT_MIN');
+  vTlg.ProcessInstructions.THICKNESS_EXIT_MAX:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'THICKNESS_EXIT_MAX');
+  vTlg.ProcessInstructions.WIDTH_EXIT_MIN:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'WIDTH_EXIT_MIN');
+  vTlg.ProcessInstructions.WIDTH_EXIT_MAX:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'WIDTH_EXIT_MAX');
+  vTlg.ProcessInstructions.OIL_MODE:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'OIL_MODE');
+  vTlg.ProcessInstructions.OIL_TYPE:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'OIL_TYPE');
+  vTlg.ProcessInstructions.OIL_AMOUNT_TOP:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'OIL_AMOUNT_TOP');
+  vTlg.ProcessInstructions.OIL_AMOUNT_BOT:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'OIL_AMOUNT_BOT');
+  vTlg.ProcessInstructions.SAMPLE_HEAD:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SAMPLE_HEAD');
+  vTlg.ProcessInstructions.SAMPLE_MIDDLE:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SAMPLE_MIDDLE');
+  vTlg.ProcessInstructions.SAMPLE_TAIL:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SAMPLE_TAIL');
+  vTlg.ProcessInstructions.STRAP_CNT:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'STRAP_CNT');
+  vTlg.ProcessInstructions.STRAP_TYPE:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'STRAP_TYPE');
+  vTlg.ProcessInstructions.PCOIL_DIAM_INSIDE:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'PCOIL_DIAM_INSIDE');
+  vTlg.ProcessInstructions.WINDINGSENSEEXIT:= dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'WINDINGSENSEEXIT');
+  vTlg.ProcessInstructions.SLEEVE_CODE_OUT:= dlgCommonsPrj.GetPDIVALUETAR(vMat.ME_ID,'SLEEVE_CODE_OUT');
+  vTlg.ProcessInstructions.PROD_STEELGRADE:= dlgCommonsPrj.GetPDISVALUETAR(vMat.ME_ID,'PROD_STEELGRADE');
+   
+  
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxCAL.TLG_ProcessDataMES2CAL);
+
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+
+  L_enqueue( pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxCAL.TLG_ProcessDataMES2CAL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+  
+  
+  
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendReqStImageMES2CAL
+--
+-- DESCRIPTION: Senden von Request stock image
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendReqStImageMES2CAL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  vTlg TlgMESxCAL.TReqStImageMES2CAL;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+
+  vTlg.LineId := pi_MesgBuf.Line;
+  vTlg.LocationScope.Field :=pi_MesgBuf.FELDBEZ;
+  vTlg.LocationScope.Row   :=pi_MesgBuf.REIHEBEZ;
+  vTlg.LocationScope.Slot  :=pi_MesgBuf.PLATZBEZ;
+  vTlg.LocationScope.Layer :=pi_MesgBuf.LAGENR;
+
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxCAL.TLG_ReqStImageMES2CAL);
+
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+
+  L_enqueue( pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxCAL.TLG_ReqStImageMES2CAL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendPingMES2CAL
+--
+-- DESCRIPTION: Senden von Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendPingMES2CAL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  vTlg TlgMESxCAL.TPingMES2CAL;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxCAL.TLG_PingMES2CAL);
+
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+
+  L_enqueue( pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxCAL.TLG_PingMES2CAL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);  
+  
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendPingAckMES2CAL
+--
+-- DESCRIPTION: Senden von Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendPingAckMES2CAL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  vTlg TlgMESxCAL.TPingAckMES2CAL;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlg.TelegramSeqNo := pi_MesgBuf.MsgId;
+  
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxCAL.TLG_PingMES2CAL);
+
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+
+  L_enqueue( pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxCAL.TLG_PingMES2CAL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);  
+ 
+   
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendGeneralAckPES2L2
+--
+-- DESCRIPTION: Senden von Logical acknowledge
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendGeneralAckMES2CAL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_CAL
+)
+IS
+  vTlg TlgMESxCAL.TGeneralAckMES2CAL;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxCAL.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendHeaderTlg
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+
+BEGIN
+
+
+  L_callSend('HeaderTlg', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendRollDataMES2CAL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Request process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE  SendRollDataMES2CAL(
+  pio_Tlg IN OUT TlgMESxCAL.TRollDataMES2CAL
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+  vTlgData gloTlg.typTlgData;
+
+BEGIN
+  
+  L_setHeader (pio_Header  =>  pio_Tlg.Header,
+               pi_MsgType  =>  TlgMESxCAL.TLG_RollDataMES2CAL);
+  vTlgData := TlgMESxCAL.serialize(pio_Tlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxCAL.TLG_RollDataMES2CAL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => pio_Tlg.Header.TelegramSeqNo);
+   
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendLinSeqMES2CAL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendLinSeqMES2CAL(
+  pi_Line     IN ANLAGE.ANLAGE%TYPE,
+  pi_PgId     IN PG.PG_ID%TYPE,
+  pi_Context  IN VARCHAR2
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+
+BEGIN
+
+  vMesgBuf.PG_ID := pi_PgId;
+  vMesgBuf.Line := pi_Line; 
+  vMesgBuf.Context := pi_Context;
+  
+  L_callSend('LinSeqMES2CAL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendProcessDataMES2CAL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Process data
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendProcessDataMES2CAL(
+  pi_Line     IN ANLAGE.ANLAGE%TYPE,
+  pi_ME_ID    IN MAT.ME_ID%TYPE,
+  pi_PG_ID    IN PG.PG_ID%TYPE:=NULL,
+  pi_Context  IN VARCHAR2
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+
+BEGIN
+  vMesgBuf.ME_ID :=pi_ME_ID;
+  vMesgBuf.Context :=pi_Context;
+  vMesgBuf.Line := pi_Line;
+  vMesgBuf.PG_ID := pi_PG_ID;
+   
+  L_callSend('ProcessDataMES2CAL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendReqStImageMES2CAL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Request stock image
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendReqStImageMES2CAL(
+  pi_Line     IN ANLAGE.ANLAGE%TYPE,
+  pi_Field    IN Feld.FeldBez%TYPE,
+  pi_Row      IN REIHE.REIHEBEZ%TYPE,
+  pi_Slot     IN PLATZ.PLATZBEZ%TYPE,
+  pi_LAGENR   IN PLATZ.LAGENR%TYPE 
+)
+IS
+ vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+
+BEGIN
+              
+  vMesgBuf.Line  := pi_Line;
+  vMesgBuf.FELDBEZ  := pi_Field;
+  vMesgBuf.REIHEBEZ  := pi_Row;
+  vMesgBuf.PLATZBEZ  := pi_Slot;
+  vMesgBuf.LAGENR  := pi_LAGENR;
+  
+  L_callSend('ReqStImageMES2CAL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendPingMES2CAL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendPingMES2CAL
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+
+BEGIN
+   
+  L_callSend('PingMES2CAL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendPingAckMES2CAL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+-- 
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendPingAckMES2CAL(
+  pi_SeqNo     IN VARCHAR2
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+
+BEGIN
+  vMesgBuf.MsgId := pi_SeqNo;
+  L_callSend('PingAckMES2CAL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendGeneralAckPES2L2
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Logical acknowledge
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendGeneralAckMES2CAL(
+  pi_Coil_Id  IN MAT.BEZEICHNUNG%TYPE,
+  pi_AckState IN gloTlgL2Prj.typTlgAckState
+
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+
+BEGIN
+  
+  vMesgBuf.BEZEICHNUNG :=   pi_Coil_Id;
+  vMesgBuf.AckState := pi_AckState;
+  
+  L_callSend('GeneralAckMES2CAL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   dispatch
+--
+-- DESCRIPTION: Sendeauftrag abhaengig vom Code weiterleiten
+--
+-- HISTORY:     Generated on Wed Nov 06 16:54:20 CST 2013
+--
+-- ===========================================================================
+PROCEDURE dispatch(
+  pi_Ide IN INTEGER,
+  pi_Code IN gloIPC.typMesgCode,
+  pi_Data IN gloIPC.typMesgBuf,
+  pi_Sender IN gloIPC.typIPCName,
+  pi_Prio IN INTEGER,
+  pi_DTCreated IN DATE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_CAL;
+BEGIN
+  IF pi_Code = gloIPCPRJ.IPC_MESGCODE_CAL THEN
+    gloIpcPRJ.konvMesgBuf_CAL(pi_Data, vMesgBuf);
+   -- gloLogPrj.write('Auftrag zur Generierung von Tlg <' || vMesgBuf.TlgId || '> erhalten.', gloPRJ.LOG_DETAILS);
+
+    IF vMesgBuf.TlgId = 'HeaderTlg' THEN
+      NULL;
+    ELSIF vMesgBuf.TlgId = 'RollDataMES2CAL' THEN
+      L_sendRollDataMES2CAL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'LinSeqMES2CAL' THEN
+      L_sendLinSeqMES2CAL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'ProcessDataMES2CAL' THEN
+      L_sendProcessDataMES2CAL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'ReqStImageMES2CAL' THEN
+      L_sendReqStImageMES2CAL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'PingMES2CAL' THEN
+      L_sendPingMES2CAL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'PingAckMES2CAL' THEN
+      L_sendPingAckMES2CAL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'GeneralAckMES2CAL' THEN
+      L_sendGeneralAckMES2CAL(vMesgBuf);
+    ELSE
+      gloErr.setPar('TLGID', vMesgBuf.TlgId);
+     -- gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.TlgIdNotExist);
+    END IF;
+  ELSE
+    gloErr.setPar('MSGCODE', pi_Code);
+    --gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.UnknownMsgCode);
+  END IF;
+END;
+
+END;
+
+/
+show errors

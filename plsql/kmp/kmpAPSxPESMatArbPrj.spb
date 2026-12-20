@@ -1,0 +1,237 @@
+CREATE OR REPLACE PACKAGE BODY kmpAPSxPESMatArbPrj AS
+-- ===========================================================================
+-- PACKAGE:     kmpAPSxPESMatArbPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Fri May 09 08:42:45 CEST 2008
+--
+-- ===========================================================================
+-- local constants
+PACKNAME CONSTANT VARCHAR2(32) := 'kmpAPSxPESMatArbPrj.';
+--
+-- ===========================================================================
+-- PROCEDURE:   processTlgMatAllocation
+--
+-- DESCRIPTION: Material Al-, Deal-, Reallocation
+--
+-- HISTORY:     Generated on Fri May 09 08:42:45 CEST 2008
+--
+-- ===========================================================================
+PROCEDURE processTlgMatAllocation(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgMatAllocation';
+  vTlg tlgAPSxPES.TMatAllocation;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  --vEventContext      TyprEreigniskontextPrj;
+  --vEAttr_L      gloDef.typEreignisAttr_L;
+  --vEventAttributes  TyptEreignisattribute;
+  vMatPrjRec      gloDefPrj.typMatPrjRec;
+  vMat            MAT%ROWTYPE;
+  vLagerortLeer   gloDefPES.typLagerort;
+  vTableName      VARCHAR2(64);
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  --todo: zhouxm 20131205
+  vEK.Ausloeser   := vTlgInfo.TlgType;
+  vEK.Subsystem   := vTlgInfo.Sender;
+  vEK.SubSystemId := vTlgInfo.Id;
+  --
+  -- call pre-handler for project
+  kmpAPSxPESMatPrj.MatAllocationPre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all allocation requests
+    FOR vIdx IN 1 .. to_number(NVL(vTlg.MatAllocationArray.Count,'0')) LOOP
+      gloLogPrj.trace('-> AllocType/MatId/MatName'||'/'
+        ||vTlg.MatAllocationArray(vIdx).AllocationType ||'/'
+        ||vTlg.MatAllocationArray(vIdx).MatId||'/'
+        ||vTlg.MatAllocationArray(vIdx).MatName
+        ||'  PoId/StepSrc='||vTlg.MatAllocationArray(vIdx).PoIdSrc||'/'
+        ||vTlg.MatAllocationArray(vIdx).PoStepSrc||'/'
+        ||vTlg.MatAllocationArray(vIdx).PoStepDescriptionSrc||'/'
+        ||'  PoId/StepTgt='||vTlg.MatAllocationArray(vIdx).PoIdTgt||'/'
+        ||vTlg.MatAllocationArray(vIdx).PoStepTgt||'/'
+        ||vTlg.MatAllocationArray(vIdx).PoStepDescriptionTgt||'/'
+        ,LOCATION);
+      -- read MAT by ME_Id or Bezeichnung
+      IF vTlg.MatAllocationArray(vIdx).MatId IS NOT NULL  THEN
+        tabMAT.sel (vTlg.MatAllocationArray(vIdx).MatId, vMat);
+      ELSIF vTlg.MatAllocationArray(vIdx).MatName IS NOT NULL  THEN
+        entMatPES.selByName (vTlg.MatAllocationArray(vIdx).MatName, vMAT);
+      ELSE
+        GloErr4PES.RaiseMAT2BezeichnungNotExist(pi_BEZEICHNUNG =>
+         vTlg.MatAllocationArray(vIdx).MatName);
+      END IF;
+      --
+      -- check version
+      kmpAPSxPES.checkVersion ( pi_VERSIONACT => vMat.Version
+                   , pi_VERSIONOLD => vTlg.MatAllocationArray(vIdx).MatVersion
+                   , pi_KEY => vTlg.MatAllocationArray(vIdx).MatId
+                   , pi_TableName => vTableName);
+      --
+      vEK.PG_ID := null;
+      vMatPrjRec.vMat := vMat;
+      --
+      --block/unblock material in MAT.SP_STATUS (not in MAT.KZGESPERRT)
+      IF vTlg.MatAllocationArray(vIdx).MatBlockingStatus IS NOT NULL  THEN
+  --TODO: hier ist das Verhaeltnis SP_STATUS <-> KZGESPERRT zu kl鋜en
+  --      welche PES-Buchungen sollen hier ausgeloest werden?
+        gloLogPrj.trace('-> AllocType/MatId/MatName'||'/'
+          ||vTlg.MatAllocationArray(vIdx).AllocationType ||'/'
+          ||vTlg.MatAllocationArray(vIdx).MatId||'/'
+          ||vTlg.MatAllocationArray(vIdx).MatName||'  MatBlockingStatus='
+          ||vTlg.MatAllocationArray(vIdx).MatBlockingStatus||'/'
+          ||'  IST in MAT: SP_STATUS='||vMatPrjRec.vMat.SP_Status||'/'
+          ||'  KzGesperrt='||vMatPrjRec.vMat.KzGesperrt||'/'
+          ,LOCATION);
+  --TODO: hier ist die Procedure zum block/unblock zu kl鋜en
+        --kmpInspectionLotPrj.blockForInspection(vMatPrjRec.vMat.ME_Id, vEK);
+        UPDATE MAT
+           SET SP_STATUS = vTlg.MatAllocationArray(vIdx).MatBlockingStatus
+         WHERE ME_ID = vTlg.MatAllocationArray(vIdx).MatId
+           AND NVL(SP_STATUS,' ') <> vTlg.MatAllocationArray(vIdx).MatBlockingStatus;
+      END IF;
+
+      --block/unblock po step in FAG.SP_STATUS
+      IF vTlg.MatAllocationArray(vIdx).PoIdTgt IS NOT NULL
+         AND vTlg.MatAllocationArray(vIdx).PoStepTgt IS NOT NULL  THEN
+        IF vTlg.MatAllocationArray(vIdx).POStepBlockingStatus IS NOT NULL  THEN
+  --TODO: hier ist die Procedure zum block/unblock zu kl鋜en
+  --      welche PES-Buchungen sollen hier ausgeloest werden?
+        gloLogPrj.trace('-> AllocType/MatId/MatName'||'/'
+          ||vTlg.MatAllocationArray(vIdx).AllocationType ||'/'
+          ||vTlg.MatAllocationArray(vIdx).MatId||'/'
+          ||vTlg.MatAllocationArray(vIdx).MatName||'  PoStepBlockingStatus='
+          ||vTlg.MatAllocationArray(vIdx).POStepBlockingStatus||'/',LOCATION);
+          UPDATE FAG
+             SET SP_STATUS = vTlg.MatAllocationArray(vIdx).POStepBlockingStatus
+           WHERE FA_NR = vTlg.MatAllocationArray(vIdx).PoIdTgt
+             AND AG_ID = vTlg.MatAllocationArray(vIdx).PoStepTgt
+             AND NVL(SP_STATUS,' ') <> vTlg.MatAllocationArray(vIdx).POStepBlockingStatus;
+        END IF;
+      END IF;
+      --
+      -- decide functionality
+      IF vTlg.MatAllocationArray(vIdx).AllocationType = kmpAPSDef.Alloc  THEN
+        -- Allocation
+        vEK.FA_NR := vTlg.MatAllocationArray(vIdx).PoIdTgt;
+        vEK.AG_ID := vTlg.MatAllocationArray(vIdx).PoStepTgt;
+        vMatPrjRec.vMat.FA_NR := vTlg.MatAllocationArray(vIdx).PoIdTgt;
+        vMatPrjRec.vMat.AG_ID := vTlg.MatAllocationArray(vIdx).PoStepTgt;
+
+        --todo zhouxm
+        gloLogPrj.trace('po: '|| vMatPrjRec.vMat.FA_NR || '  postep:' ||  vMatPrjRec.vMat.AG_ID,LOCATION);
+
+        kmpPES.MatAnbinden(vMatPrjRec, vEK);
+      --
+      ELSIF vTlg.MatAllocationArray(vIdx).AllocationType = kmpAPSDef.DeAlloc  THEN
+        -- Deallocation
+        -- there is no standard check for the actual fa_nr/ag_id
+        vEK.FA_NR := vTlg.MatAllocationArray(vIdx).PoIdSrc;
+        vEK.AG_ID := vTlg.MatAllocationArray(vIdx).PoStepSrc;
+   --   vMatPrjRec.vMat.FA_NR := NULL;
+   --   vMatPrjRec.vMat.AG_ID := NULL;
+        kmpPES.MatAbbinden(vMatPrjRec, vEK, vLagerortLeer);
+      ELSIF vTlg.MatAllocationArray(vIdx).AllocationType = kmpAPSDef.ReAlloc  THEN
+        --
+        -- Reallocation
+        -- first: Deallocation
+        vEK.FA_NR := vTlg.MatAllocationArray(vIdx).PoIdSrc;
+        vEK.AG_ID := vTlg.MatAllocationArray(vIdx).PoStepSrc;
+   --   vMatPrjRec.vMat.FA_NR := NULL;
+   --   vMatPrjRec.vMat.AG_ID := NULL;
+        kmpPES.MatAbbinden(vMatPrjRec, vEK, vLagerortLeer);
+        -- second: Allocation
+        vEK.FA_NR := vTlg.MatAllocationArray(vIdx).PoIdTgt;
+        vEK.AG_ID := vTlg.MatAllocationArray(vIdx).PoStepTgt;
+        vMatPrjRec.vMat.FA_NR := vTlg.MatAllocationArray(vIdx).PoIdTgt;
+        vMatPrjRec.vMat.AG_ID := vTlg.MatAllocationArray(vIdx).PoStepTgt;
+        kmpPES.MatAnbinden(vMatPrjRec, vEK);
+      ELSE
+        -- Error: Unknown AllocationType in telegram
+        GloErr4GLO.raiseInvalidParamValue (
+          pi_WERT => vTlg.MatAllocationArray(vIdx).AllocationType,
+          pi_PARAMETERBEZ => 'AllocationType') ;
+      END IF;
+    END LOOP; -- allocation requests
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESMatPrj.MatAllocationPost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgMatAllocation;
+--
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Fri May 09 08:42:45 CEST 2008
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'ErrorHandler';
+  vMsgIdAnswer  PLS_INTEGER;
+BEGIN
+  gloLogPRJ.err('Fehler <'||pi_SQLCode||'> bei Verarb. von TlgType <'
+    || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Fehlermeldung: '|| pi_ErrMesg ||'>.', LOCATION);
+END ErrorHandler;
+
+END kmpAPSxPESMatArbPrj;
+
+/

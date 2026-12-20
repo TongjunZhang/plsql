@@ -1,0 +1,786 @@
+CREATE OR REPLACE PACKAGE BODY kmpRCLGenPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpMESxRCLGen
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PACK_NAME CONSTANT VARCHAR2(32) := 'kmpRCLGenPrj.';
+-- ===========================================================================
+-- FUNCTION:   L_GetFAUPPAR
+--
+-- DESCRIPTION: Get FAU's PPAR value via FA_NR
+--
+-- HISTORY:     Generated on Mon Nov 18 15:24:37 CST 2013
+--
+-- ===========================================================================
+FUNCTION L_GetFAUPPAR(
+  pi_FA_NR      IN FAU.FA_NR%TYPE,
+  pi_ValueType  IN PPAR.VALUETYPE%TYPE,
+  pi_Parameter  IN PPAR.PARAMETER%TYPE
+)
+RETURN tlgMESxRCL.TTypeParameterList
+IS
+  vColumnName       VARCHAR2(10);
+  vSql              VARCHAR2(1000);
+  vParameterList    tlgMESxRCL.TTypeParameterList;
+BEGIN
+  vSql := 'select '||vColumnName||' from PPAR where FA_NR=:1 and PARAMETER=:2';
+  CASE pi_ValueType
+    WHEN 'C' THEN vColumnName := 'SVALUEACT';
+           EXECUTE IMMEDIATE vSql INTO vParameterList.ParameterValueString
+           USING pi_FA_NR, pi_Parameter;
+    WHEN 'N' THEN vColumnName := 'VALUEACT';
+           EXECUTE IMMEDIATE vSql INTO vParameterList.ParameterValueNumber
+           USING pi_FA_NR, pi_Parameter;
+    WHEN 'D' THEN vColumnName := 'DVALUEACT';
+           EXECUTE IMMEDIATE vSql INTO vParameterList.ParameterDate.vTimeStamp
+           USING pi_FA_NR, pi_Parameter;
+    ELSE GLOERR4DD.raiseError('Unknown value type <'||pi_ValueType||'>');
+  END CASE;
+  RETURN vParameterList;
+END;
+-- ===========================================================================
+-- PROCEDURE:   L_setHeader
+--
+-- DESCRIPTION: set telegram header
+--
+-- HISTORY:
+--
+-- ===========================================================================
+PROCEDURE L_setHeader(
+  pio_Header  IN OUT TlgMESxRCL.TTypeHeader,
+  pi_MsgType  IN     gloTlg.typTlgType
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACK_NAME||'L_setHeader';
+BEGIN
+  SELECT GLO_SENTMSG_SQ.NEXTVAL INTO pio_Header.TelegramSeqNo FROM DUAL;
+
+  pio_Header.vTimeStamp.vTimeStamp  := To_Char(SYSDATE,'YYYYMMDDHH24MISS');
+  pio_Header.Sender     := 'MES';
+  pio_Header.Receiver   := 'RCL';
+  pio_Header.TelegramType :=  pi_MsgType;
+
+  -- Synchronisation zwischen Anweisung und Quittung
+  IF pi_MsgType = TlgMESxRCL.TLG_PrcDataMES2RCL THEN
+    pio_Header.TelegramLength := TlgMESxRCL.LEN_PrcDataMES2RCL;
+  ELSIF pi_MsgType = TlgMESxRCL.TLG_ReqStkImgMES2RCL THEN
+    pio_Header.TelegramLength := TlgMESxRCL.LEN_ReqStkImgMES2RCL;
+  ELSIF pi_MsgType = TlgMESxRCL.TLG_PingAckMES2RCL THEN
+    pio_Header.TelegramLength := TlgMESxRCL.LEN_PingAckMES2RCL;
+  ELSIF pi_MsgType = TlgMESxRCL.TLG_PingMES2RCL THEN
+    pio_Header.TelegramLength := TlgMESxRCL.LEN_PingMES2RCL;
+  ELSIF pi_MsgType = TlgMESxRCL.TLG_CoilIOMES2RCL THEN
+    pio_Header.TelegramLength := TlgMESxRCL.LEN_CoilIOMES2RCL;
+  ELSIF pi_MsgType = TlgMESxRCL.TLG_LineSeqMES2RCL THEN
+    pio_Header.TelegramLength := TlgMESxRCL.LEN_LineSeqMES2RCL;
+  ELSIF pi_MsgType = TlgMESxRCL.TLG_GeneralAckRCL2MES THEN
+    pio_Header.TelegramLength := TlgMESxRCL.LEN_GeneralAckRCL2MES;
+  ELSE
+    gloErr4Glo.raiseTlgIdNotExist (pi_TLGID =>  pi_MsgType);
+  END IF;
+
+ gloLogPrj.info('Header ' || pi_MsgType  ||
+                   ' for TlgId <' || pio_Header.TelegramSeqNo || '> filled.', LOCATION);
+END;
+-- ===========================================================================
+--
+-- PROCEDURE:    L_enqueue
+--
+-- BESCHREIBUNG: enqueues th given telegramm
+--
+-- HISTORIE:     lchang 2013-09-01 creation
+--
+-- ===========================================================================
+PROCEDURE L_enqueue(
+     pi_TlgData      IN   gloTlg.typTlgData,
+     pi_MsgType      IN   gloTlg.typTlgType,
+     pi_Attr1        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr2        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr3        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     po_MsgId        OUT  INTEGER
+     )
+IS
+  vAttr1  gloTlg.typTlgAttr := pi_Attr1;
+  vAttr2  gloTlg.typTlgAttr := pi_Attr2;
+  vAttr3  gloTlg.typTlgAttr := pi_Attr3;
+  LOCATION CONSTANT gloLog.typContext := PACK_NAME||'L_enqueue';
+BEGIN
+  tc_q.enqueue (
+       queue_name => 'TCQ_RCL_S',
+       payload    => pi_TlgData,
+       msgtype    => pi_MsgType,
+       sender     => 'MES',
+       attr1      => vAttr1,
+       attr2      => vAttr2,
+       attr3      => vAttr3,
+       msgid      => po_MsgId
+       );
+
+ gloLogPrj.info('Tlg ' || pi_MsgType  ||
+                   ' with MsgId <' || po_MsgId || '> enqueued.', LOCATION);
+END L_enqueue;
+-- ===========================================================================
+
+-- PROCEDURE:   L_callSend
+--
+-- DESCRIPTION: informiert den Gen-Prozess asynchron
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_callSend(
+  pi_TlgId IN gloTlg.typTlgType,
+  pio_MesgBuf IN OUT gloIPCprj.typMesgBuf_GEN_RCL
+)
+IS
+BEGIN
+  pio_MesgBuf.TlgId := pi_TlgId;
+  gloIpcPRJ.sendMesg_RCL(pi_TlgId, pio_MesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendReqStkImgMES2RCL
+--
+-- DESCRIPTION: Senden von Request stock image
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendReqStkImgMES2RCL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_RCL
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_sendReqStkImgMES2RCL';
+  vTlg        tlgMESxRCL.TReqStkImgMES2RCL;
+  vTlgData    gloTlg.typTlgData;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendReqStkImgMES2RCL ...', LOCATION);
+
+  vTlgData                  := tlgMESxRCL.serialize(vTlg);
+  vTlg.LineId               := entAnlagePESPrj.GetL2Anlage2MES(pi_MesgBuf.Line);
+  vTlg.LocationScope.Field  := pi_MesgBuf.FELDBEZ;
+  vTlg.LocationScope.vRow   := pi_MesgBuf.REIHEBEZ;
+  vTlg.LocationScope.slot   := pi_MesgBuf.PLATZBEZ;
+  vTlg.LocationScope.layer  := pi_MesgBuf.LAGENR;
+
+   L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxRCL.TLG_ReqStkImgMES2RCL);
+
+   L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRCL.TLG_ReqStkImgMES2RCL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendReqStkImgMES2RCL ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendLineSeqMES2RCL
+--
+-- DESCRIPTION: Senden von line sequence
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendLineSeqMES2RCL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_RCL
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_sendLineSeqMES2RCL';
+  vTlg        tlgMESxRCL.TLineSeqMES2RCL;
+  vTlgData    gloTlg.typTlgData;
+  vMAT        MAT%ROWTYPE;
+  vMatId      tlgMESxRCL.TTypeMatId;
+  vIdx        NUMBER := 1;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendLineSeqMES2RCL ...', LOCATION);
+
+  vTlg.EventCode          := pi_MesgBuf.EventCode;
+  vTlg.LineId             := entAnlagePESPrj.GetMESAnlage2L2(pi_MesgBuf.Line);
+  vTlg.LineSequenceId     := pi_MesgBuf.PG_ID;
+  select count(*) into vTlg.CountMatId
+    from PGZ where PG_ID = pi_MesgBuf.PG_ID and PGZTYP = 'M';
+  --locate the PG
+  --loop Mat in PGZ
+  FOR r in (select * from PGZ
+            where PG_ID = pi_MesgBuf.PG_ID
+            and PGZTYP = 'M'
+            order by LFD_ZEILE, LFD_ZEILE_SUB asc)
+  LOOP
+    tabMAT.sel(r.ME_ID, vMAT);
+    vMatId.LocalId      := vMat.BEZEICHNUNG;
+    vTlg.MatId(vIdx)    := tlgMESxRCL.serialize(vMatId);
+    vIdx                := vIdx + 1;
+  END LOOP;
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxRCL.Tlg_LineSeqMES2RCL);
+
+  vTlgData := TlgMESxRCL.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRCL.Tlg_LineSeqMES2RCL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendLineSeqMES2RCL ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendPrcDataMES2RCL
+--
+-- DESCRIPTION: Senden von Process data
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendPrcDataMES2RCL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_RCL
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_SendPrcDataMES2RCL';
+  vTlg        tlgMESxRCL.TPrcDataMES2RCL;
+  vTlgData    gloTlg.typTlgData;
+  vParameter  tlgMESxRCL.TTypeParameterList;
+  vDefect     tlgMESxRCL.TTypeDefectList;
+  vMat        MAT%ROWTYPE;
+  vIdx        NUMBER := 0;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendPrcDataMES2RCL ...', LOCATION);
+
+  vTlg.EventTime.vTimeStamp := sysdate;
+  vTlg.LineId               := entAnlagePESPrj.GetMESAnlage2L2(pi_MesgBuf.Line);
+  vTlg.LineSequenceId       := pi_MesgBuf.PG_ID;
+  vTlg.CountProcessInstructions := 1;
+
+  vTlg.ProcessInstructions.InputMat.MatId.LocalId       := pi_MesgBuf.BEZEICHNUNG;
+  vTlg.ProcessInstructions.InputMat.CountInputParameter := 11;
+  tabMat.sel(pi_MesgBuf.ME_ID, vMat);
+  --set input parameters
+  --LENGTH
+  vParameter.ParameterName          := 'LENGTH';
+  vParameter.ParameterValueNumber   := vMat.LAENGE;
+  vParameter.UnitOfMeasurement      := 'mm';
+  vTlg.ProcessInstructions.InputMat.ParameterList(1) := tlgMESxRCL.serialize(vParameter);
+  --THICKNESS
+  vParameter.ParameterName          := 'THICKNESS';
+  vParameter.ParameterValueNumber   := vMat.DICKE;
+  vParameter.UnitOfMeasurement      := 'mm';
+  vTlg.ProcessInstructions.InputMat.ParameterList(3) := tlgMESxRCL.serialize(vParameter);
+  --WIDTH
+  vParameter.ParameterName          := 'WIDTH';
+  vParameter.ParameterValueNumber   := vMat.BREITE;
+  vParameter.UnitOfMeasurement      := 'mm';
+  vTlg.ProcessInstructions.InputMat.ParameterList(2) := tlgMESxRCL.serialize(vParameter);
+  --WEIGHT
+  vParameter.ParameterName          := 'WEIGHT';
+  vParameter.ParameterValueNumber   := vMat.GEW;
+  vParameter.UnitOfMeasurement      := 'kg';
+  vTlg.ProcessInstructions.InputMat.ParameterList(4) := tlgMESxRCL.serialize(vParameter);
+  --INNERDIAMETER
+  vParameter.ParameterName          := 'INNERDIAMETER';
+  vParameter.ParameterValueNumber   := vMat.INNENDM;
+  vParameter.UnitOfMeasurement      := 'mm';
+  vTlg.ProcessInstructions.InputMat.ParameterList(5) := tlgMESxRCL.serialize(vParameter);
+  --OUTERDIAMETER
+  vParameter.ParameterName          := 'OUTERDIAMETER';
+  vParameter.ParameterValueNumber   := vMat.DIAGONALE;
+  vParameter.UnitOfMeasurement      := 'mm';
+  vTlg.ProcessInstructions.InputMat.ParameterList(6) := tlgMESxRCL.serialize(vParameter);
+  --STEELGRADE
+  vParameter.ParameterName          := 'STEELGRADE';
+  vParameter.ParameterValueString   := vMat.GRADE;
+  vParameter.UnitOfMeasurement      := '';
+  vTlg.ProcessInstructions.InputMat.ParameterList(7) := tlgMESxRCL.serialize(vParameter);
+  --SLEEVE
+  vParameter.ParameterName          := 'SLEEVE';
+  vParameter.ParameterValueString   := '';
+  vParameter.UnitOfMeasurement      := '';
+  vTlg.ProcessInstructions.InputMat.ParameterList(8) := tlgMESxRCL.serialize(vParameter);
+  --FLATNESS
+  vParameter.ParameterName          := 'FLATNESS';
+  vParameter.ParameterValueNumber   := 0;
+  vParameter.UnitOfMeasurement      := '';
+  vTlg.ProcessInstructions.InputMat.ParameterList(9) := tlgMESxRCL.serialize(vParameter);
+  --FLATNESSCODE
+  vParameter.ParameterName          := 'FLATNESSCODE';
+  vParameter.ParameterValueString   := '';
+  vParameter.UnitOfMeasurement      := '';
+  vTlg.ProcessInstructions.InputMat.ParameterList(10) := tlgMESxRCL.serialize(vParameter);
+  --ROUGHNESSCODE
+  vParameter.ParameterName          := 'ROUGHNESSCODE';
+  vParameter.ParameterValueString   := '';
+  vParameter.UnitOfMeasurement      := '';
+  vTlg.ProcessInstructions.InputMat.ParameterList(11) := tlgMESxRCL.serialize(vParameter);
+
+  --set defects
+  select count(*) into vTlg.ProcessInstructions.InputMat.CountInputDefects
+              from MATFEHLER
+              where ME_ID = vMat.ME_ID
+              and XPOSVON > 0
+              and DtErledigung is not null
+              and DtStorno is null;
+  --set defects
+  FOR r in (select * from MATFEHLER
+              where ME_ID = vMat.ME_ID
+              and XPOSVON > 0
+              and DtErledigung is not null
+              and DtStorno is null)
+  LOOP
+    vDefect.DefectCode            := r.FEHLERTYP;
+    vDefect.DefectSeverity        := r.AUSPRAEGUNG;
+    vDefect.DefectLengthStartPos  := r.XPOSVON;
+    vDefect.DefectLength          := r.XPOSBIS - r.XPOSVON;
+    vDefect.DefectWidthStartPos   := r.YPOSVON;
+    vDefect.DefectWidth           := r.YPOSBIS - r.YPOSVON;
+    vTlg.ProcessInstructions.InputMat.InputDefectList(vIdx) := tlgMESxRCL.serialize(vDefect);
+    vIdx := vIdx + 1;
+  END LOOP;
+
+  --set prod parameters
+  vTlg.ProcessInstructions.CountProdParameter := 15;
+  --PREVIOUSLINE
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'C', 'PREVIOUSLINE');
+  vTlg.ProcessInstructions.ProdParameterList(1) := tlgMESxRCL.serialize(vParameter);
+  --NEXTLINE
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'C', 'NEXTLINE');
+  vTlg.ProcessInstructions.ProdParameterList(2) := tlgMESxRCL.serialize(vParameter);
+  --OILTYPE
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'C', 'OILTYPE');
+  vTlg.ProcessInstructions.ProdParameterList(3) := tlgMESxRCL.serialize(vParameter);
+  --OIL_AMOUNT_TOP
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'OIL_AMOUNT_TOP');
+  vTlg.ProcessInstructions.ProdParameterList(4) := tlgMESxRCL.serialize(vParameter);
+  --OIL_AMOUNT_BOT
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'OIL_AMOUNT_BOT');
+  vTlg.ProcessInstructions.ProdParameterList(5) := tlgMESxRCL.serialize(vParameter);
+  --ALLOYRATIO
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'ALLOYRATIO');
+  vTlg.ProcessInstructions.ProdParameterList(6) := tlgMESxRCL.serialize(vParameter);
+  --THICKNESS_EXIT
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'THICKNESS_EXIT');
+  vTlg.ProcessInstructions.ProdParameterList(7) := tlgMESxRCL.serialize(vParameter);
+  --THICKNESS_EXIT_MIN
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'THICKNESS_EXIT_MIN');
+  vTlg.ProcessInstructions.ProdParameterList(8) := tlgMESxRCL.serialize(vParameter);
+  --THICKNESS_EXIT_MAX
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'THICKNESS_EXIT_MAX');
+  vTlg.ProcessInstructions.ProdParameterList(9) := tlgMESxRCL.serialize(vParameter);
+  --WIDTH_EXIT_MIN
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'WIDTH_EXIT_MIN');
+  vTlg.ProcessInstructions.ProdParameterList(10) := tlgMESxRCL.serialize(vParameter);
+  --WIDTH_EXIT_MAX
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'WIDTH_EXIT_MAX');
+  vTlg.ProcessInstructions.ProdParameterList(11) := tlgMESxRCL.serialize(vParameter);
+  --STRAP_CNT
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'STRAP_CNT');
+  vTlg.ProcessInstructions.ProdParameterList(12) := tlgMESxRCL.serialize(vParameter);
+  --SAMPLE_HEAD
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'SAMPLE_HEAD');
+  vTlg.ProcessInstructions.ProdParameterList(13) := tlgMESxRCL.serialize(vParameter);
+  --SAMPLE_MIDDLE
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'SAMPLE_MIDDLE');
+  vTlg.ProcessInstructions.ProdParameterList(14) := tlgMESxRCL.serialize(vParameter);
+  --SAMPLE_TAIL
+  vParameter := L_GetFAUPPAR(vMat.FA_NR, 'N', 'SAMPLE_TAIL');
+  vTlg.ProcessInstructions.ProdParameterList(15) := tlgMESxRCL.serialize(vParameter);
+
+  vTlgData := tlgMESxRCL.serialize(vTlg);
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxRCL.TLG_PrcDataMES2RCL);
+
+  L_enqueue( pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRCL.TLG_PrcDataMES2RCL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendPrcDataMES2RCL ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendCoilIOMES2RCL
+--
+-- DESCRIPTION: Senden von Coil Load
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendCoilIOMES2RCL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_RCL
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_sendCoilIOMES2RCL';
+  vTlg        tlgMESxRCL.TCoilIOMES2RCL;
+  vTlgData    gloTlg.typTlgData;
+  vLager      LAGER%ROWTYPE;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendCoilIOMES2RCL ...', LOCATION);
+
+  vTlg.EventTime.vTimeStamp  := sysdate;
+  vTlg.LineId                := entAnlagePESPrj.GetMESAnlage2L2(pi_MesgBuf.Line);
+  vTlg.CountLocation         := 1;
+
+  tabLager.sel(pi_MesgBuf.ME_ID, vLager);
+  vTlg.LocationList.Location.Field  := vLager.FELDBEZ;
+  vTlg.LocationList.Location.vRow   := vLager.REIHEBEZ;
+  vTlg.LocationList.Location.Slot   := vLager.PLATZBEZ;
+  vTlg.LocationList.Location.Layer  := vLager.LAGENR;
+
+  vTlg.LocationList.CountImage      := 1;
+  --about the properties data, just keep it empty
+  --otherwise we only have coordinate value
+  vTlg.LocationList.ImageList.MatId.LocalId     := pi_MesgBuf.BEZEICHNUNG;
+  vTlg.LocationList.ImageList.MatId.InternalID  := pi_MesgBuf.ME_ID;
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxRCL.Tlg_CoilIOMES2RCL);
+
+  vTlgData := TlgMESxRCL.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRCL.Tlg_CoilIOMES2RCL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendCoilIOMES2RCL ...', LOCATION);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendPingMES2RCL
+--
+-- DESCRIPTION: Senden von Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendPingMES2RCL
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_sendPingMES2RCL';
+  vTlg        tlgMESxRCL.TPingMES2RCL;
+  vTlgData    gloTlg.typTlgData;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendPingMES2RCL ...', LOCATION);
+
+  vTlgData := tlgMESxRCL.serialize(vTlg);
+
+  L_setHeader (pio_Header => vTlg.Header,
+               pi_MsgType => TlgMESxRCL.Tlg_PingMES2RCL);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRCL.Tlg_PingMES2RCL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendPingMES2RCL ...', LOCATION);
+
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendPingAckMES2RCL
+--
+-- DESCRIPTION: Senden von Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendPingAckMES2RCL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_RCL
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_sendPingAckMES2RCL';
+  vTlg        tlgMESxRCL.TPingAckMES2RCL;
+  vTlgData    gloTlg.typTlgData;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendPingAckMES2RCL ...', LOCATION);
+  vTlgData := tlgMESxRCL.serialize(vTlg);
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxRCL.Tlg_PingAckMES2RCL);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRCL.Tlg_PingAckMES2RCL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+  gloLogPrj.TraceOut('<---Exit L_sendPingAckMES2RCL ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendGeneralAckMES2RCL
+--
+-- DESCRIPTION: Senden von Logical acknowledge
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendGeneralAckMES2RCL(
+  pi_MesgBuf IN gloIpcPRJ.typMesgBuf_GEN_RCL
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACK_NAME||'L_sendGeneralAckMES2RCL';
+  vTlg        tlgMESxRCL.TGeneralAckMES2RCL;
+  vTlgData    gloTlg.typTlgData;
+BEGIN
+  gloLogPrj.TraceIn('-->Enter L_sendGeneralAckMES2RCL ...', LOCATION);
+
+  vTlg.AckState       := pi_MesgBuf.AckState;
+  vTlg.InfoCode       := pi_MesgBuf.InfoCode;
+  vTlg.InfoText       := pi_MesgBuf.InfoText;
+  vTlg.TelegramSeqNo  := vTlg.Header.TelegramSeqNo;
+  vTlgData := tlgMESxRCL.serialize(vTlg);
+
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxRCL.Tlg_GeneralAckMES2RCL);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRCL.Tlg_GeneralAckMES2RCL,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+  gloLogPrj.TraceOut('<---Exit L_sendGeneralAckMES2RCL ...', LOCATION);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendHeaderTlg
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg tlgMESxRCL.THeaderTlg;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := tlgMESxRCL.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendReqStkImgMES2RCL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Request stock image
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendReqStkImgMES2RCL(
+  pi_Field  IN  LAGER.FELDBEZ%TYPE,
+  pi_Row    IN  LAGER.REIHEBEZ%TYPE,
+  pi_Slot   IN  LAGER.PLATZBEZ%TYPE,
+  pi_Layer  IN  LAGER.LAGENR%TYPE,
+  pi_Line   IN  ANLAGE.ANLAGE%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+BEGIN
+  vMesgBuf.FELDBEZ  := pi_Field;
+  vMesgBuf.REIHEBEZ := pi_Row;
+  vMesgBuf.PLATZBEZ := pi_Slot;
+  vMesgBuf.LAGENR   := pi_Layer;
+  vMesgBuf.Line     := pi_Line;
+  L_callSend('ReqStkImgMES2RCL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendLineSeqMES2RCL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von line sequence
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendLineSeqMES2RCL(
+  pi_Line        IN ANLAGE.ANLAGE%TYPE,
+  pi_PG_ID       IN PG.PG_ID%TYPE,
+  pi_EventCode   IN VARCHAR2
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+BEGIN
+  vMesgBuf.PG_ID      := pi_PG_ID;
+  vMesgBuf.Line       := pi_Line;
+  vMesgBuf.EventCode  := pi_EventCode;
+  L_callSend('LineSeqMES2RCL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendPrcDataMES2RCL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Process data
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendPrcDataMES2RCL(
+   pi_ME_ID    IN MAT.ME_ID%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+BEGIN
+  vMesgBuf.ME_ID :=pi_ME_ID;
+  L_callSend('PrcDataMES2RCL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendCoilIOMES2RCL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Coil Load
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendCoilIOMES2RCL(
+  pi_ME_ID    IN MAT.ME_ID%TYPE,
+  pi_Line     IN ANLAGE.ANLAGE%TYPE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+  vMat     MAT%ROWTYPE;
+BEGIN
+  tabMat.sel(pi_ME_ID, vMat);
+  vMesgBuf.ME_ID        := pi_ME_ID;
+  vMesgBuf.BEZEICHNUNG  := vMat.BEZEICHNUNG;
+  vMesgBuf.Line         := pi_Line;
+  L_callSend('CoilIOMES2RCL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendPingMES2RCL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendPingMES2RCL
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+BEGIN
+  L_callSend('PingMES2RCL',vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendPingAckMES2RCL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendPingAckMES2RCL(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+BEGIN
+  vMesgBuf.TelegramSeqNo := pi_SeqNo;
+  vMesgBuf.AckState      := pi_AckState;
+  L_callSend('PingAckMES2RCL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendGeneralAckMES2RCL
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Logical acknowledge
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendGeneralAckMES2RCL(
+  pi_SeqNo     IN VARCHAR2,
+  pi_AckState  IN gloTlgL2Prj.typTlgAckState
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+BEGIN
+  vMesgBuf.Info       := pi_SeqNo;
+  vMesgBuf.AckState   := pi_AckState;
+  L_callSend('GeneralAckMES2RCL', vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendHeaderTlg
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+  NULL;
+  --L_callSend(pi_TlgId => 'HeaderTlg', pi_Dummy => 0);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   dispatch
+--
+-- DESCRIPTION: Sendeauftrag abhaengig vom Code weiterleiten
+--
+-- HISTORY:     Generated on Thu Nov 21 17:20:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE dispatch(
+  pi_Ide IN INTEGER,
+  pi_Code IN gloIPC.typMesgCode,
+  pi_Data IN gloIPC.typMesgBuf,
+  pi_Sender IN gloIPC.typIPCName,
+  pi_Prio IN INTEGER,
+  pi_DTCreated IN DATE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RCL;
+BEGIN
+  IF pi_Code = gloIPCPRJ.IPC_MESGCODE_RCL THEN
+    gloIpcPRJ.konvMesgBuf_RCL(pi_Data, vMesgBuf);
+    --gloLogPrj.write('Auftrag zur Generierung von Tlg <' || vMesgBuf.TlgId || '> erhalten.', gloPRJ.LOG_DETAILS);
+
+    IF vMesgBuf.TlgId = 'ReqStkImgMES2RCL' THEN
+      L_sendReqStkImgMES2RCL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'LineSeqMES2RCL' THEN
+      L_sendLineSeqMES2RCL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'PrcDataMES2RCL' THEN
+      L_sendPrcDataMES2RCL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'CoilIOMES2RCL' THEN
+      L_sendCoilIOMES2RCL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'PingMES2RCL' THEN
+      L_sendPingMES2RCL();
+    ELSIF vMesgBuf.TlgId = 'PingAckMES2RCL' THEN
+      L_sendPingAckMES2RCL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'GeneralAckMES2RCL' THEN
+      L_sendGeneralAckMES2RCL(vMesgBuf);
+    ELSIF vMesgBuf.TlgId = 'HeaderTlg' THEN
+      L_sendHeaderTlg(0);
+    ELSE
+      gloErr.setPar('TLGID', vMesgBuf.TlgId);
+      --gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.TlgIdNotExist);
+    END IF;
+  ELSE
+    gloErr.setPar('MSGCODE', pi_Code);
+    --gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.UnknownMsgCode);
+  END IF;
+END;
+
+END;
+/
+

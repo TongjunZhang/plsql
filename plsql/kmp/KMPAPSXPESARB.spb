@@ -1,0 +1,534 @@
+CREATE OR REPLACE PACKAGE BODY VAMAMES.kmpAPSxPESArb
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpAPSxPESArb
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+
+-- local constants
+PACKNAME CONSTANT VARCHAR2(32) := 'kmpAPSxPESArb.';
+--
+--
+-- ===========================================================================
+-- PROCEDURE:   processTlgMatAllocation
+--
+-- DESCRIPTION: Material Al-, Deal-, Reallocation
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgMatAllocation(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgMatAllocation';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESMatArbPrj.processTlgMatAllocation(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgMatAllocation;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgTextChange
+--
+-- DESCRIPTION: insert, update or delete a general text object
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgTextChange(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgTextChange';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESTextArbPrj.processTlgTextChange(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgTextChange;
+
+
+--
+-- ===========================================================================
+-- PROCEDURE:   processTlgPgChange
+--
+-- DESCRIPTION: insert, update or delete a line sequence
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPgChange(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPgChange';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPgArbPrj.processTlgPgChange(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPgChange;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPgState
+--
+-- DESCRIPTION: line program status (changing p_status)
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPgState(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPgState';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPgArbPrj.processTlgPgState(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPgState;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgProgramSequence
+--
+-- DESCRIPTION: changing line and date for a list of line sequences
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgProgramSequence(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgProgramSequence';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPgArbPrj.processTlgProgramSequence(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgProgramSequence;
+
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoChange
+--
+-- DESCRIPTION: insert, update or delete a list of production orders
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPoChange(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoChange';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPoArbPrj.processTlgPoChange(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPoChange;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoState
+--
+-- DESCRIPTION: production order status
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPoState(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoState';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPoArbPrj.processTlgPoState(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPoState;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoPrioChange
+--
+-- DESCRIPTION: changing a list of production orders (insert, update or delete)
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPoPrioChange(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgMatAllocation';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPoArbPrj.processTlgPoPrioChange(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPoPrioChange;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoDate
+--
+-- DESCRIPTION: production order date information
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPoDate(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoDate';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPoArbPrj.processTlgPoDate(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPoDate;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgFagParm
+--
+-- DESCRIPTION: production order step detail information
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgFagParm(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgFagParm';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPoArbPrj.processTlgFagParm(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgFagParm;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPrintOrder
+--
+-- DESCRIPTION: order to print a document
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPrintOrder(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPrintOrder';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESMiscArbPrj.processTlgPrintOrder(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPrintOrder;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgExportLogisticValues
+--
+-- DESCRIPTION: insert or delete an export of logistic key figures
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgExportLogisticValues(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgExportLogisticValues';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESMiscArbPrj.processTlgExportLogisticValues(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgExportLogisticValues;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoIndexAggregation
+--
+-- DESCRIPTION: changing index aggregation of production order steps
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPoIndexAggregation(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoIndexAggregation';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPoArbPrj.processTlgPoIndexAggregation(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPoIndexAggregation;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoAggregation
+--
+-- DESCRIPTION: hanging aggregation of production orders
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPoAggregation(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoAggregation';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPoArbPrj.processTlgPoAggregation(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgPoAggregation;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgObjChange
+--
+-- DESCRIPTION: changing object attributes
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgObjChange(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgObjChange';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESMiscArbPrj.processTlgObjChange(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgObjChange;
+
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgGetObjVersion
+--
+-- DESCRIPTION: get current version of object id from database
+--                'PG'             version of given line sequence
+--                'PO'             version of given production order
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgGetObjVersion(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESMiscArbPrj.processTlgGetObjVersion(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgGetObjVersion;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgGetObjId
+--
+-- DESCRIPTION: get new object ids from database
+--                'CAMP-GET-ID'    Ermittlung eines neuen Kampagnen-Identen
+--                'FAG-GET-INDEX-ID' Index zur Indexaggregation ermitteln
+--                'FAU-GET-ID'     Ermittlung eines neuen FAU-Identen
+--                'FAU-N-GET-ID'   Ermittlung eines neuen FAU-Identen (Nacharbeit)
+--                'GET-SQ-AKTION'  naechster Wert aus Aktion_SQ
+--                'GROUP-GET-ID'   Ermittlung eines neuen Identen fuer Gruppen, Stapel, ..
+--                'MAT-GET-ID'     Ermittlung eines neuen MAT-Identen
+--                'MATP-GET-ID'    Ermittlung eines neuen Plan-MAT-Identen
+--                'PG-GET-ID'      Ermittlung eines neuen PG-Identen
+--                'TEXT-GET-ID'    Ermittlung eines neuen TEXT-Identen
+--
+--               get the first changable row of a line sequence
+--                'PG-GET-CHG-POS' Ermitteln der ersten veraenderbaren PGZ der PG
+--
+-- HISTORY:     Hau 24.06.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgGetObjId(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION   CONSTANT gloLog.typLocation := PACKNAME||'processTlgGetObjId';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESMiscArbPrj.processTlgGetObjId(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgGetObjId;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgGetPgCapCheck
+--
+-- DESCRIPTION: processing a capacity check on a line sequence
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgGetPgCapCheck(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgGetPgCapCheck';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPgArbPrj.processTlgGetPgCapCheck(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgGetPgCapCheck;
+
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgDatabaseTask
+--
+-- DESCRIPTION: processing a database task (execution of SQL- or PL/SQL-code)
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgDatabaseTask(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgDatabaseTask';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESPgArbPrj.processTlgDatabaseTask(pi_TlgType, pi_TlgData, pi_Date);
+END processTlgDatabaseTask;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgAssignPoToPlant
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgAssignPoToPlant(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgAssignPoToPlant';
+BEGIN
+  -- forward to prj-handler
+  kmpAPSxPESMiscArbPrj.processTlgAssignPoToPlant(pi_TlgType, pi_TlgData, pi_Date);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgFlowPlan
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgFlowPlan(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgFlowPlan';
+--  vTlg tlgAPSxPES.TFlowPlan;
+--  vTlgData gloTlg.typTlgData := pi_TlgData;
+--  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+--  vMsgBuf         tc_csvBuf2.TBuffer;
+BEGIN
+--  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+
+--  tlgAPSxPES.load(vMsgBuf, vTlg);
+--  gloTlg.setTlgInfo(vTlgInfo);
+
+  kmpAPSxPESFlowPLanArbPrj.processTlgFlowPlan(pi_TlgType, pi_TlgData, pi_Date);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgCalPlanVariant
+--
+-- DESCRIPTION: insert, update or delete a plan-calendar, containing all time relative planning informations.
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgCalPlanVariant(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgCalPlanVariant';
+--  vTlg tlgAPSxPES.TCalPlanVariant;
+--  vTlgData gloTlg.typTlgData := pi_TlgData;
+--  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+--  vMsgBuf         tc_csvBuf2.TBuffer;
+BEGIN
+--  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+
+--  tlgAPSxPES.load(vMsgBuf, vTlg);
+--  gloTlg.setTlgInfo(vTlgInfo);
+
+  kmpAPSxPESCalPlanArbPrj.processTlgCalPlanVariant(pi_TlgType, pi_TlgData, pi_Date);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgCutPlan
+--
+-- DESCRIPTION: insert, update or delete a plan-calendar, containing all time relative planning informations.
+--
+-- HISTORY:     BGi 2013-03-22 created
+--
+-- ===========================================================================
+PROCEDURE processTlgCutPlan(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgCutPlan';
+BEGIN
+  kmpAPSxPESCutPlanArbPrj.processTlgCutPlan(pi_TlgType, pi_TlgData, pi_Date);
+END;
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION: Allgemeiner Fehlerhandler
+--
+-- HISTORY:     Generated on Tue Feb 12 14:25:01 CET 2013
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'ErrorHandler';
+  vMsgIdAnswer  PLS_INTEGER;
+BEGIN
+  gloLogPRJ.err('Fehler <'||pi_SQLCode||'> bei Verarb. von TlgType <'
+    || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Fehlermeldung: '|| pi_ErrMesg ||'>.', LOCATION);
+END ErrorHandler;
+
+END kmpAPSxPESArb;
+/

@@ -1,0 +1,3562 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-12-08 19:36:34 +0800 #$ $Revision: 1345 $
+kmpERPMatPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     kmpERPMatPrj
+--
+-- DESCRIPTION: Mat related handling with ERP interface.
+--
+-- HISTORY:     moer 2010-06-23 created
+--                              Functions/Procedures moved from kmpERPCheck
+--                              (old: kmpSAPCheck)
+--              moer 2010-06-28 add blockMatForSAP, checkAndSetMatToBlocked,
+--                              unblockMatForSAP, setStockOwner2Mat, getInspectionUsage,
+--                              getInspectionChType, getSatzart4IData,
+--                              getMatTypForMatMaster (moved from kmpSAP)
+--              bgi  2011-08-09 add GM data functions
+--              wf 2013-01-14   COM-ERPSIBB-291 EventId with reference to gloDef
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+  PACKNAME  CONSTANT gloLog.typLocation := 'kmpERPMatPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+  vgtLeereEreignisAttr  gloDef.typEreignisAttr_L;
+
+-- =========================================================================
+--
+-- FUNCTION:    L_checkMatLeavesPlant
+--
+-- DESCRIPTION:  return TRUE for material leaves plant, if
+--               source plant/storage location is PES controlled
+--               and
+--               target plant/storage location is NOT PES controlled
+--
+-- EXCEPTION:
+--
+-- HISTORY:     wf 2006-05-30 created
+--              wen copy this function from KMPSAPANSWER 2007-01-19
+--
+-- =========================================================================
+FUNCTION L_checkMatLeavesPlant(
+  pi_ME_ID       IN MAT.ME_ID%TYPE
+ ,pi_PlantFrom   IN MAT.ERPWERK%TYPE      := NULl
+ ,pi_StorLocFrom IN MAT.ERPLAGERORT%TYPE  := NULL
+ ,pi_PlantTo     IN MAT.ERPWERK%TYPE      := NULL
+ ,pi_StorLocTo   IN MAT.ERPLAGERORT%TYPE  := NULL
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkMatLeavesPlant';
+  vLeavePlant           BOOLEAN := FALSE;
+  vSourcePesControlled  BOOLEAN := FALSE;
+  vTargetPesControlled  BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn(' ', LOCATION);
+
+  IF    vSourcePesControlled = TRUE
+    AND vTargetPesControlled = FALSE
+  THEN
+    gloLogPrj.detail('leaves plant ME_ID=' || pi_ME_ID, LOCATION);
+    vLeavePlant := TRUE;
+  ELSE
+    gloLogPrj.detail('stays in plant ME_ID=' || pi_ME_ID, LOCATION);
+    vLeavePlant := FALSE;
+  END IF;
+
+  RETURN (vLeavePlant);
+
+END L_checkMatLeavesPlant; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    checkAndBookMatLeavesPlant
+--
+-- DESCRIPTION:  Returns TRUE if  Matearial leaves the plant
+--               and therefore material is booked out to P_status 'AU'
+--               if parameters pi_*From and pi_*To  are set the checking is
+--               according to project defintions
+--
+--               please adjust to project specification
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf  2006-05-29  created
+--               wen 2007-01-19  copy this function from KMPSAPANSWER
+--               wf  2008-05-06  adjusted for SIBB
+--==========================================================================
+PROCEDURE checkAndBookMatLeavesPlant(
+  pi_ME_ID IN MAT.ME_ID%TYPE
+ ,pi_PlantFrom   IN MAT.ERPWERK%TYPE     := NULL
+ ,pi_StorLocFrom IN MAT.ERPLAGERORT%TYPE := NULL
+ ,pi_PlantTo     IN MAT.ERPWERK%TYPE     := NULL
+ ,pi_StorLocTo   IN MAT.ERPLAGERORT%TYPE := NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'checkAndBookMatLeavesPlant';
+  vMatPrjRec   gloDefPrj.typMatPrjRec;
+  vMat         MAT%ROWTYPE;
+  vEK          gloDefPrj.typEreigniskontextPrj := NULL;
+
+BEGIN
+  gloLogPrj.traceIn(' ', LOCATION);
+
+
+  IF L_checkMatLeavesPlant(pi_ME_ID       => pi_ME_ID
+                          ,pi_PlantFrom   => pi_PlantFrom
+                          ,pi_StorLocFrom => pi_StorlocFrom
+                          ,pi_PlantTo     => pi_PlantTo
+                          ,pi_StorLocTo   => pi_StorLocTo)
+  THEN
+    tabMat.sel(pi_ME_ID, vMat);
+    -- Ereigniskontext vorbereiten
+    vEK.SUBSYSTEM   := gloDefPES.SUBSYSTEM_SAP;
+    vEK.FA_NR       := NVL(vMAT.FA_NR, vMAT.FA_NRIST);
+    vEK.AG_ID       := vMat.AG_ID;
+--    vEK.GRUNDPRJ    := entEreignisPESPrj.GRUNDPRJ_AENDERUNG_SAP;
+    vEK.BEMERKUNG   := 'Material leaves plant';
+
+    vMatprjRec.vMat := vMat;
+    kmpPES.MatWarenausgang(vMatPrjRec, vEK);
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END checkAndBookMatLeavesPlant; -- =========================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getPreviousFA_NrConnect2Mat
+--
+-- DESCRIPTION:  returns last FA_NRIst to which material has been
+--               connected before current state
+--
+--
+-- EXCEPTION:
+--
+-- HISTORY:     wf 2006-07-17 created
+--
+-- =========================================================================
+FUNCTION getPreviousFA_NrConnect2Mat(
+  pi_ME_ID   IN  MAT.ME_ID%TYPE
+)
+RETURN  MATHIST.FA_NRIST%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getPreviousFA_NrConnect2Mat';
+  vFA_NRLast  MATHIST.FA_NRIST%TYPE := NULL;
+  vMatHist    MATHIST%ROWTYPE;
+BEGIN
+--  gloLogPrj.traceIn(' ', LOCATION);
+
+  SELECT MAX(MatHistId) INTO vMatHist.MatHistId
+    FROM MATHIST
+   WHERE ME_ID = pi_ME_ID
+     AND FA_NR IS NULL
+     AND FA_NRIst IS NOT NULL;
+
+  IF vMatHist.MatHistId IS NOT NULL THEN
+    tabMATHIST.sel(vMatHist.MatHistId, vMatHist);
+    vFA_NRLast := vMatHist.FA_NRIST;
+  ELSE
+    gloLogPrj.detail('ME_ID='||pi_ME_ID ||' MAX(MatHistId) not found', LOCATION);
+  END IF;
+
+  gloLogPrj.traceOut('ME_ID <'||pi_ME_ID || '> FA_NR last <'|| vFA_NRLast ||
+                     '>', LOCATION);
+  RETURN (vFA_NRLast);
+
+END getPreviousFA_NrConnect2Mat; -- ============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    check4RawMatInspection
+--
+-- DESCRIPTION:  raw material inspection ist NOT necessary for material with
+--               - 1 step subcontracting
+--               - rework for finished goods batches
+--
+--
+-- RETURNS:     TRUE    if raw material inspection should be done
+--              FALSE   for no raw material inspection
+--
+-- HISTORY:     wf 2006-05-08 created
+--
+-- =========================================================================
+FUNCTION check4RawMatInspection(
+  pi_ME_ID   IN  MAT.ME_ID%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'check4RawMatInspection';
+  vRMInspec     BOOLEAN     := FALSE;  -- TRUE;
+  vMat          MAT%ROWTYPE;
+  vFau          FAU%ROWTYPE;
+BEGIN
+--  tabMat.sel(pi_ME_ID, vMat);
+--  tabFAU.sel(vMat.FA_Nr, vFau);
+
+--  IF
+--  --check1StepSubcontract(pi_FA_NR => vMat.FA_Nr) = TRUE
+--  --  OR
+--      vFau.AuftragsArt IN (entFauPESprj.AUFTRAGSART_REWORK
+--                          ,entFauPESprj.AUFTRAGSART_REWORKCC)
+--  THEN
+--    vRMInspec := FALSE;
+--  END IF;
+--
+  gloLogPrj.detail('ME_ID='|| pi_ME_ID || ' raw material inspection=' ||
+                     glo.TO_VARCHAR(vRMInspec) , LOCATION);
+
+  RETURN ( vRMInspec );
+
+EXCEPTION
+  WHEN gloErr4GLO.RowNotExist THEN
+    gloLogPrj.warn('ME_ID= ' ||pi_ME_ID ||
+                   ' is not allocated to FAU => no raw mat inspection !'
+                   , LOCATION);
+    RETURN (FALSE);
+
+END check4RawMatInspection; -- =============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    checkSendMatDecharge
+-- DESCRIPTION:   Returns true if
+--                - material is decharged to first AG of FAU
+--                  and
+--                - not production has been done on this material
+--                  (checked against FAG_ME4CONFIRM)
+--
+-- EXCEPTION:
+--
+-- HISTORY:     wf 2006-05-27 created
+--
+-- =========================================================================
+FUNCTION checkSendMatDecharge(
+  pi_ME_ID   IN  MAT.ME_ID%TYPE
+ ,pi_FA_Nr   IN  FAU.FA_NR%TYPE
+ ,pi_AG_ID   IN  FAG.AG_ID%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'checkSendMatDecharge';
+  vSendToERP    BOOLEAN        := FALSE;
+  vAG_IDFirst   FAG.AG_ID%TYPE := NULL;
+  vAnz          INTEGER        := 0;
+BEGIN
+  -- check first AG to FAU
+  vAG_IDFirst := entFAGPES.getFirstAG (pi_FA_NR);
+
+  IF vAG_IDFirst = pi_AG_ID THEN
+
+-- <<< SIBB-CUSTOMIZE >>> PRODUCTIONJOURNAL is not necessarily available in all
+--                        DBs using ERP_SIBB component
+--    -- check if there are entries in PJ for production
+--    -- where this  material is used as input
+--    SELECT COUNT(*) INTO vAnz
+--      FROM PRODUCTIONJOURNAL
+--     WHERE INSTR(';'||ME_IDINPUT||';',';'||pi_Me_ID||';') > 0
+--     AND   FA_NR = pi_FA_NR
+--     AND CONTROLID IS NOT NULL
+--     AND ROWNUM <= 1; -- one row ist enough
+
+
+    IF vAnz = 0 THEN
+      -- no entries for production found mat decharge may be send to SAP
+      vSendToERP := TRUE;
+    ELSE
+      gloLogPrj.detail('found some production for ME_ID='||pi_ME_ID, LOCATION);
+    END IF;
+
+  ELSE
+    gloLogPrj.detail('not first AG_ID='||pi_AG_ID, LOCATION);
+    NULL;
+  END IF;
+
+  RETURN (vSendToERP);
+
+END checkSendMatDecharge; --================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    existProductionToMat
+--
+-- DESCRIPTION:  returns true if there has been done any production on this
+--               material
+--
+-- EXCEPTION:
+--
+-- HISTORY:     wf 2006-07-16 created
+--
+-- =========================================================================
+FUNCTION existProductionToMat(
+  pi_ME_Id   IN  MAT.ME_ID%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'existProductionToMat';
+  vExist     BOOLEAN := FALSE;
+  vMat       MAT%RowType;
+  vAnz       NUMBER  := 0;
+  vFA_NrLast MATHIST.FA_NR%TYPE := NULL;
+
+BEGIN
+
+-- <<< SIBB-CUSTOMIZE >>> use PRODUCTIONJOURNAL for checking
+--                        FAG_ME4Confirm table is deprecated
+-- example see: checkSendMatDecharge
+-- NOTE: PRODUCTIONJOURNAL is not necessarily available in all DBs using ERP_SIBB component
+
+--  tabMat.sel(pi_ME_Id, vMat);
+--
+--  IF kmpERPCheckPlant.excludeFromProdCheck(vMat) THEN
+--
+--    -- 1. check to current production  current production order
+--    IF vMat.FA_NR IS NOT NULL
+--    THEN
+--      vExist := entFAG_ME4Confirm.existsFa_NrME_ID(
+--                                  pi_FA_NR         => vMat.FA_NR
+--                                 ,pi_ME_ID_EINSATZ => vMat.ME_Id  );
+--
+--      gloLogPrj.detail('ME_ID='||pi_ME_Id     || ' FA_NR <'|| vMat.FA_NR ||
+--                         '> with production = <'|| glo.TO_VARCHAR(vExist)  ||
+--                         '>',LOCATION);
+--    END IF;
+--
+--    IF NOT vExist  THEN
+--       -- 2. check for former production order
+--       IF     vMat.FA_NRIST IS NOT NULL
+--          AND(vMat.FA_NR <> vMat.FA_NRIST OR vMat.FA_NR IS NULL)
+--       THEN
+--         vExist := entFAG_ME4Confirm.existsFa_NrME_ID(
+--                                     pi_FA_NR         => vMat.FA_NRIST
+--                                    ,pi_ME_ID_EINSATZ => vMat.ME_Id  );
+--
+--         gloLogPrj.detail('ME_ID='||pi_ME_Id || ' FA_NRIST <'|| vMat.FA_NRIST ||
+--                            '> with production = <'||
+--                            glo.TO_VARCHAR(vExist)||'>',LOCATION);
+--       END IF;
+--
+--       IF NOT vExist THEN
+--         -- 3. check  former production order  from Mat Hist
+--         vFA_NrLast := getPreviousFA_NrConnect2Mat(vMat.ME_Id);
+--
+--         IF vFA_NrLast IS NOT NULL THEN
+--           vExist := entFAG_ME4Confirm.existsFa_NrME_ID(
+--                                     pi_FA_NR         => vFA_NrLast
+--                                    ,pi_ME_ID_EINSATZ => vMat.ME_Id  );
+--
+--           gloLogPrj.detail('ME_ID='||pi_ME_Id || ' FA_NR last <'||
+--                              vFA_NrLast ||'> with production = <'||
+--                              glo.TO_VARCHAR(vExist)||'>',LOCATION);
+--         END IF;
+--
+--       END IF;
+----
+--    -- gloLogPrj.detail('ME_ID='||pi_ME_Id || ' FA_NR <'|| vMat.FA_NR  ||
+--    --                    '>/ FA_NRIST <'|| vMat.FA_NRIST ||'> production exist <'||
+--    --                    glo.TO_VARCHAR(vExist)||'>',LOCATION);
+--    END IF;
+--
+--  END IF; -- exclude
+
+  gloLogPrj.traceOut(' ME_ID='||pi_ME_Id  || ' production exist <'||
+                     glo.TO_VARCHAR(vExist)||'>',LOCATION);
+
+  RETURN (vExist);
+
+END existProductionToMat; --================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    existChargingToMat
+--
+-- DESCRIPTION: returns TRUE if there is any NOT cancelled charging to mat
+--
+--
+-- EXCEPTION:
+--
+-- HISTORY:     wf 2006-10-31 created
+--
+-- =========================================================================
+FUNCTION existChargingToMat(
+  pi_ME_Id   IN  MAT.ME_ID%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'existChargingToMat';
+  vCharge  BOOLEAN := FALSE;
+
+BEGIN
+
+  gloLogPrj.detail('Procedure not implemented', LOCATION);
+
+-- <<< SIBB-CUSTOMIZE >>> use PRODUCTIONJOURNAL for checking
+-- example see: checkSendMatDecharge
+-- NOTE: PRODUCTIONJOURNAL is not necessarily available in all DBs using ERP_SIBB component
+
+
+  RETURN (vCharge);
+
+END existChargingToMat; -- =================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    isMatKnownToPES
+--
+-- DESCRIPTION:  returns true if Mat was found to ERPCHARGENR, ERPWERK
+--               and  ERPMaterialNr
+--
+-- EXCEPTION:
+--
+-- HISTORY:     wf 2006-07-21 created
+--
+-- =========================================================================
+FUNCTION isMatKnownToPES(
+  pi_ERPChargeNr     IN   MAT.ERPCHARGENR%TYPE
+ ,pi_ERPWerk         IN   MAT.ERPWERK%TYPE
+ ,pi_ERPMaterialNr   IN   MAT.ERPMATERIALNR%TYPE
+ ,po_MAT             OUT  MAT%ROWTYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'isMatKnownToPES';
+  vMatIsKnown  BOOLEAN := FALSE;
+
+BEGIN
+   gloLogPrj.traceIn('search MAT for ERPChargeNr=<'||pi_ERPChargeNr||'>, ERPWerk=<'||
+     pi_ERPWerk||'>, ERPMaterialNr=<'||pi_ERPMaterialNr||'>', LOCATION);
+
+   -- check Mat to ERPChargeNr exists
+   entMatPES.selByERPChargeNr (pi_ERPChargeNr   => pi_ERPChargeNr
+                              ,pi_ERPWerk       => pi_ERPWerk
+                              ,pi_ERPMaterialNr => pi_ERPMaterialNr
+                              ,po_Mat           => po_Mat);
+    -- Material found
+    gloLogPrj.traceOut('found ME_ID=<'||po_Mat.ME_ID || '>, P_Status=<' ||
+                        po_Mat.P_Status||'>', LOCATION);
+
+    vMatIsKnown := TRUE;
+    RETURN (vMatIsKnown);
+
+EXCEPTION
+  WHEN GloErr4PES.MAT2ERPChargeNrNotExist THEN
+    gloLogPrj.traceOut('not found ERPCharge='|| pi_ERPChargeNr ||
+                       ' ERPWerk='           || pi_ERPWerk     ||
+                       ' ERPMaterialNr='     || pi_ERPMaterialNr, LOCATION);
+    vMatIsKnown := FALSE;
+    RETURN (vMatIsKnown);
+
+  WHEN GloErr4PES.Mat2ERPChargeNotUnique THEN
+    gloLogPrj.traceOut('not unique ERPCharge='|| pi_ERPChargeNr ||
+                       ' ERPWerk='            || pi_ERPWerk     ||
+                       ' ERPMaterialNr='      || pi_ERPMaterialNr, LOCATION);
+    vMatIsKnown := TRUE;
+    RETURN (vMatIsKnown);
+
+END isMatKnownToPES; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    blockMatForSAP
+--
+-- DESCRIPTION:  books given defect type for blocking Mat
+--               if mat already got this defect do nothing
+--
+--               EK.Bemerkung and Mat.Sperrgrund will be used, if set outside
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2007-02-22 created
+--
+--==========================================================================
+PROCEDURE blockMatForSAP(
+  pi_FehlerTyp  IN     MATFEHLER.FEHLERTYP%TYPE
+ ,pio_Mat       IN OUT MAT%ROWTYPE
+ ,pio_EK        IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'blockMatForSAP';
+  vtMatFehler       gloDefPES.typMatFehler_L;
+  vMATPrjRec        gloDefPrj.typMatPrjRec;
+  vAnz              NUMBER := 0;
+BEGIN
+
+  gloLogPrj.traceIn(' ', LOCATION);
+
+  -- check if material is already blocked
+  SELECT count(*) INTO vAnz
+    FROM MATFEHLER
+   WHERE ME_ID      = pio_Mat.ME_ID
+     AND FEHLERTYP  = pi_FehlerTyp
+     AND DTSTORNO     IS NULL
+     AND DTLOESCHUNG  IS NULL
+     AND DTERLEDIGUNG IS NULL
+     AND ROWNUM <= 1;
+
+  IF vAnz >= 1 THEN
+    gloLogPrj.info('ME_ID=' ||pio_Mat.ME_ID || ' has already valid Fehlertyp='||
+                      pi_FehlerTyp, LOCATION);
+  ELSE
+    pio_EK.Subsystem   := NVL(pio_EK.Subsystem, gloDefPES.SUBSYSTEM_SAP);
+    pio_EK.GrundPrj    := NVL(pio_EK.GrundPrj, entEreignisPESPrj.GRUNDPRJ_SAP_INTERFACE);
+--TODO pio_EK.Anlage      := NVL(pio_EK.Anlage, entAnlagePesPrj.ANLAGE_SYS);
+    pio_EK.Anlage      := pio_EK.Anlage;
+
+    pio_EK.Bemerkung   := NVL(pio_EK.Bemerkung, kmpERPDefPrj.SAP_BLOCK_WAITING_ANSWER);
+    pio_Mat.Sperrgrund := NVL(pio_Mat.Sperrgrund, kmpERPDefPrj.SAP_BLOCK_WAITING_ANSWER);
+
+
+    -- fill defect list
+    vtMatFehler.Delete;
+    vtMatFehler(1)             := NULL;
+    tabMatfehler.init(vtMatFehler(1));
+    vtMatFehler(1).ME_Id       := pio_Mat.ME_ID;
+    vtMatFehler(1).Erfasser    := NVL(pio_EK.Subsystem , gloDefPES.SUBSYSTEM_SAP);
+    vtMatFehler(1).FehlerVerursacher := entMatFehlerPES.VERURSACHER_SAP;
+    vtMatFehler(1).KzSperrt    := glo.Flag_YES; -- change J->Y
+    vtMatFehler(1).FehlerTyp   := pi_Fehlertyp;
+    vtMatFehler(1).Auspraegung := gloDefPesPrj.FEHLER_AUSPRAEGUNG_LIGHT;
+    vtMatFehler(1).Bemerkung   := pio_EK.BEMERKUNG;
+
+    -- needs to be set
+--TODO    pio_EK.Anlage := NVL(pio_EK.Anlage, entAnlagePesPrj.ANLAGE_SYS);
+
+    vMatPrjRec.vMat := pio_Mat;
+    kmpPES.MatFehlerErfassen(vMatPrjRec
+                            ,pio_EK
+                            ,vtMatFehler
+                            ,vgtLeereEreignisAttr);
+
+
+    gloLogPrj.traceOut('ME_ID='|| pio_Mat.ME_ID ||
+                       ' blocked with FehlerTyp='  || pi_Fehlertyp, LOCATION);
+
+  END IF;
+  gloLogPrj.traceOut(' ', LOCATION);
+END blockMatForSAP; --======================================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:    checkAndSetMatToBlocked
+--
+-- DESCRIPTION:  check and block material if pi_action leads to block material
+--               defect for block has to be set project specific according
+--               pi_Action, default defect for blockinng material is
+--               kmpERPDefPrj.FEHLERTYP_WAIT4SAPANSWER
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-05  created
+--
+--==========================================================================
+PROCEDURE checkAndSetMatToBlocked(
+  pi_ME_ID  IN     ERP_CONTROL.ME_ID%TYPE
+ ,pi_Action IN     ERP_CONTROL.Action%TYPE
+ ,pio_EK    IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'checkAndSetMatToBlocked';
+  vMat       MAT%ROWTYPE;
+  vAction    DDSAP_ACTION%ROWTYPE;
+  vFehlertyp MATFEHLER.FEHLERTYP%TYPE := kmpERPDefPrj.FEHLERTYP_WAIT4SAPANSWER;
+BEGIN
+  gloLogPrj.traceIn('ME_ID <'||pi_ME_ID||'> Action <'||pi_Action||'>', LOCATION);
+
+  tabDDSAP_Action.sel(pi_Action, vAction);
+
+  IF glo.to_Boolean(vAction.FlagBlockMat) = FALSE
+  THEN
+    NULL; -- Do nothing
+  ELSE -- block
+    tabMat.sel(pi_ME_ID, vMAT);
+
+    blockMatForSAP(pi_FehlerTyp => vFehlerTyp
+                  ,pio_Mat      => vMat
+                  ,pio_EK       => pio_EK);
+
+  END IF;
+
+  gloLogPrj.traceOut('FlagBlockMat <'||vAction.FlagBlockMat||
+                     '>' , LOCATION);
+
+END checkAndSetMatToBlocked; -- ============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    unblockMatForSAP
+--
+-- DESCRIPTION:  settles all SAP related blocks to material
+--               IF Fehlertyp is set, than only blocks on this Fehlertyp
+--               will be settled
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2006-08-09  created
+--               wf 2007-03-12  handling of FEHLERTYP added
+--==========================================================================
+PROCEDURE unblockMatForSAP(
+  pi_ME_ID      IN      MAT.ME_ID%Type
+ ,pio_EK        IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,po_KZGesperrt    OUT  MAT.KZGesperrt%Type
+ ,pi_Fehlertyp  IN      MATFEHLER.FEHLERTYP%TYPE := NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'unblockMatForSAP';
+  vMat               MAT%ROWTYPE;
+  vMATPrjRec         gloDefPrj.typMatPrjRec;
+  vtMatFehler       gloDefPES.typMatFehler_L;
+  vFehlerVerursacher MATFEHLER.FEHLERVERURSACHER%TYPE;
+  vMF                MATFEHLER%ROWTYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('ME_ID='|| pi_ME_ID , LOCATION);
+
+  tabMat.sel(pi_ME_ID, vMat);
+
+  vFehlerVerursacher := entMatFehlerPES.VERURSACHER_SAP;
+  -- needs to be set
+  pio_EK.Subsystem   := NVL(pio_EK.Subsystem, gloDefPES.SUBSYSTEM_SAP);
+  pio_EK.GrundPrj    := NVL(pio_EK.GrundPrj, entEreignisPESPrj.GRUNDPRJ_SAP_INTERFACE);
+--TODO pio_EK.Anlage      := NVL(pio_EK.Anlage, entAnlagePesPrj.ANLAGE_SYS);
+  pio_EK.Anlage      := pio_EK.Anlage;
+
+  IF pi_FehlerTyp IS NULL
+  THEN
+    -- settle all defects related to SAP
+    FOR viMatFehler IN (SELECT * FROM MATFEHLER
+                         WHERE ME_ID             = pi_ME_ID
+                           AND FEHLERVERURSACHER = vFehlerVerursacher
+                           AND DTSTORNO     IS NULL
+                           AND DTLOESCHUNG  IS NULL
+                           AND DTERLEDIGUNG IS NULL)
+      LOOP
+        vtMatFehler.Delete;
+        vtMatFehler(1).ME_Id       := viMatFehler.ME_ID;
+        vtMatFehler(1).lfd_nr      := viMatFehler.LFD_NR;
+        vtMatFehler(1).KzSperrt    := glo.FLAG_NO; -- change J->Y
+        vtMatFehler(1).FehlerTyp   := viMatFehler.FehlerTyp;
+
+        -- book defect settled
+        vMATPrjRec.vMat := vMat;
+
+        kmpPES.MatFehlerErledigen(vMATPrjRec
+                                 ,pio_EK
+                                 ,vtMatFehler
+                                 ,vgtLeereEreignisAttr
+                                 );
+        gloLogPrj.info('defect settled for ME_ID='  || viMatFehler.ME_ID||
+                          ' FehlerTyp='  || viMatFehler.FehlerTyp ||
+                          ' Verursacher='|| viMatFehler.FehlerVerursacher
+                          , LOCATION);
+    END LOOP;
+  ELSE
+    BEGIN
+      SELECT * INTO vMF
+        FROM MATFEHLER
+       WHERE ME_ID             = pi_ME_ID
+         AND FEHLERVERURSACHER = vFehlerVerursacher
+         AND Fehlertyp         = pi_FehlerTyp
+         AND DTSTORNO     IS NULL
+         AND DTLOESCHUNG  IS NULL
+         AND DTERLEDIGUNG IS NULL;
+
+
+      vtMatFehler.Delete;
+      vtMatFehler(1).ME_Id       := vMF.ME_ID;
+      vtMatFehler(1).lfd_nr      := vMF.LFD_NR;
+      vtMatFehler(1).KzSperrt    := glo.FLAG_NO; -- change J->Y
+      vtMatFehler(1).FehlerTyp   := vMF.FehlerTyp;
+
+      -- book defect settled
+      vMATPrjRec.vMat := vMat;
+      kmpPES.MatFehlerErledigen(vMATPrjRec
+                               ,pio_EK
+                               ,vtMatFehler
+                               ,vgtLeereEreignisAttr
+                               );
+      gloLogPrj.info('defect settled for ME_ID='  || vMF.ME_ID||
+                        ' FehlerTyp='  || vMF.FehlerTyp ||
+                        ' Verursacher='|| vMF.FehlerVerursacher, LOCATION);
+    EXCEPTION WHEN NO_DATA_FOUND THEN
+      gloLogPrj.info('<-- no defect to settle for ME_ID='|| pi_ME_ID||
+                        ' FehlerTyp='  || pi_FehlerTyp ||
+                        ' Verursacher='|| vFehlerVerursacher, LOCATION);
+
+      po_KZGesperrt := vMat.KZGesperrt;
+    END;
+  END IF;  -- Fehlertyp
+
+  po_KZGesperrt := vMat.KZGesperrt;
+
+  gloLogPrj.traceOut('ME_ID='|| pi_ME_ID || ' FehlerVerursacher: ' ||
+                     vFehlerVerursacher, LOCATION);
+
+END unblockMatForSAP; --====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    setStockOwner2Mat
+--
+-- DESCRIPTION:  updates Mat.StockOwner according to pi_Action
+--
+-- PARAMETER:    pi_WithMatEvent =TRUE write a material event to table
+--               MatEreignis on StockOwner change
+--               Default is  FALSE  for plain update
+--               No update if Action does not contain a stockowner,
+--               or DDSAP_Action.Stockowner == Mat.Stockowner
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-05  created
+--
+--==========================================================================
+PROCEDURE setStockOwner2Mat(
+  pi_ME_ID        IN     ERP_CONTROL.ME_ID%TYPE
+ ,pi_Action       IN     ERP_CONTROL.Action%TYPE
+ ,pio_EK          IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_WithMatEvent IN     BOOLEAN := FALSE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'setStockOwner2Mat';
+  vMat       MAT%ROWTYPE;
+  vAction    DDSAP_ACTION%ROWTYPE;
+  vMatPrjRec gloDefPrj.typMatPrjRec;
+  vOldStockowner  MAT.STOCKOWNER%TYPE;
+BEGIN
+  gloLogPrj.traceIn('ME_ID <'||pi_ME_ID||'> Action <'||pi_Action||'>', LOCATION);
+
+  tabDDSAP_Action.sel(pi_Action, vAction);
+  tabMat.sel(pi_ME_ID, vMAT);
+  vOldStockowner := vMat.Stockowner;
+
+  IF   (vAction.StockOwner IS NULL)
+    OR (NVL(vAction.StockOwner,'X') = NVL(vMat.StockOwner, 'Y'))
+  THEN
+     -- no change necessary  StockOwner is eaqual
+     NULL;
+  ELSE
+    -- set new stockowner
+    IF pi_withMatEvent THEN
+      -- set event context infirmation
+      vMat.StockOwner  := vAction.StockOwner;
+      pio_EK.Bemerkung := vAction.Action || ' with change StockOwner';
+      vMatprjRec.vMat  := vMat;
+
+      kmpPES.MatAenderung(vMatPrjRec, pio_EK);
+
+    ELSE
+      -- plain update
+      entMatPes.setStockOwner(pi_StockOwner => vAction.StockOwner
+                             ,pio_Mat       => vMat);
+    END IF;
+  END IF;
+  gloLogPrj.traceOut('stock owner is old/new=<'|| vOldStockowner ||
+    '>/<'||vMat.Stockowner||'>', LOCATION);
+END setStockOwner2Mat; -- ==================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getInspectionUsage
+--
+-- DESCRIPTION: get MES-Usage for Inspectionplan.INSPECPLNUSAGE or
+--              InspectionLot.USAGE
+--
+-- HISTORY:     wf 2006-05-21 created
+--              wf 2008-05-06 adjusted for SiBB
+-- =========================================================================
+FUNCTION getInspectionUsage(
+  pi_SAPUsage   IN  VARCHAR2
+)
+RETURN  InspectionLot.USAGE%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getInspectionUsage';
+  vUsage   InspectionLot.USAGE%TYPE := NULL;
+
+BEGIN
+
+ CASE (pi_SAPUsage)
+    WHEN kmpERPDefPrj.IPLAN_FOR_RAW_MATERIAL   THEN
+      vUsage := gloDefPESPrj.USAGE_RAW_MATERIAL;
+
+    WHEN kmpERPDefPrj.IPLAN_FOR_FINISHED_GOODS THEN
+      vUsage := gloDefPESPrj.USAGE_FINISHED_GOODS;
+
+    WHEN kmpERPDefPrj.ILOT_FOR_RAW_MATERIAL    THEN
+      vUsage := gloDefPESPrj.USAGE_RAW_MATERIAL;
+
+    WHEN kmpERPDefPrj.ILOT_FOR_FINISHED_GOODS  THEN
+      vUsage := gloDefPESPrj.USAGE_FINISHED_GOODS;
+
+    ELSE
+      vUsage := NVL(TRIM(pi_SAPUsage), 'unknown');
+      gloLogPrj.ERR('not defined usage=' || vUsage, LOCATION);
+  END CASE;
+
+  RETURN ( vUsage );
+
+END getInspectionUsage; --==================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getInspectionChType
+--
+-- BESCHREIBUNG:  Gets SAP-Inspection Type  for Inspection LOT from
+--                Telegramm: The field ERFASSART defines the type of
+--                inspection characteristic.
+--
+--                ERFASSART   Description
+--                    A       quantitative, multiple result recording
+--                    B       qualitative,  multiple result recording
+--                    G       quantitative, single result recording
+--                    H       qualitative,  single result recording
+--
+--                We just use single result recording,
+--                anyhow the function gives all known types
+--
+--                for internal checking also characteristic type of
+--                inpection plan is evaluated
+--                    N       quantitative, single result recording
+--                    C       qualitative,  single result recording
+--
+-- EXCEPTIONS:   keine
+--
+-- HISTORIE:     wf 2008-05-06 adjusted for SIBB
+--
+--=========================================================================
+FUNCTION getInspectionChType(
+  pi_ErfassArt IN VARCHAR2
+)
+RETURN  INSPECTIONLOTCH.InspectionChType%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getInspectionChType';
+  vType   INSPECTIONLOTCH.InspectionCHType%TYPE := NULL;
+BEGIN
+
+--gloLogPrj.traceIn('SAP_ERFASSART <' || pi_ERFASSART ||'>', LOCATION);
+
+  CASE  pi_ERFASSART
+    WHEN 'A' THEN
+       vType := gloDefPesPrj.INSPECCHTYPE_QUANT_M;
+    WHEN 'B' THEN
+        vType := gloDefPesPrj.INSPECCHTYPE_QUALI_M;
+    WHEN 'G' THEN
+        vType := gloDefPesPrj.INSPECCHTYPE_QUANT_S;
+    WHEN 'H' THEN
+         vType := gloDefPesPrj.INSPECCHTYPE_QUALI_S;
+
+    -- Characteristics types from inspectionplan has to be evaluated also
+    -- (internal use, not Erfassart from SAP)
+    WHEN 'C' THEN
+         vType := gloDefPesPrj.INSPECCHTYPE_QUALI_S;
+    WHEN 'N' THEN
+        vType := gloDefPesPrj.INSPECCHTYPE_QUANT_S;
+    ELSE
+       gloLogPrj.err('unknown pi_ERFASSART ' || pi_ERFASSART
+                        , LOCATION);
+  END CASE;
+
+  gloLogPrj.detail('InspectionChType '|| vType , LOCATION);
+
+  RETURN ( vType );
+
+END getInspectionChType; -- ================================================
+
+
+-- =========================================================================
+--
+-- FUNCTION:    getSatzart4IData
+--
+-- DECRIPTION:  Gets SAP-SATZART to Inspection characteristic Type
+--              for upload Inspection LOT  type
+--
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORIE:    wf2006-04-29 created
+--              wf 2008-05-06 adjusted for SIBB
+--==========================================================================
+FUNCTION getSatzart4IData(
+  pi_InspectionCHType IN INSPECTIONLOTCH.INSPECTIONCHTYPE%Type
+)
+RETURN  VARCHAR2
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getSatzart4IData';
+  vSatzart   VARCHAR2(10) := NULL;
+
+BEGIN
+
+  CASE (pi_InspectionCHType)
+     WHEN gloDefPesPrj.INSPECCHTYPE_QUANT_M THEN
+       vSatzart := kmpERPDefPrj.ILOT_UPLOAD_SATZART_QUANT_M;
+
+     WHEN gloDefPesPrj.INSPECCHTYPE_QUALI_M THEN
+       vSatzart := kmpERPDefPrj.ILOT_UPLOAD_SATZART_QUALI_M;
+
+     WHEN gloDefPesPrj.INSPECCHTYPE_QUANT_S THEN
+       vSatzart := kmpERPDefPrj.ILOT_UPLOAD_SATZART_QUANT_S;
+
+     WHEN gloDefPesPrj.INSPECCHTYPE_QUALI_S  THEN
+       vSatzart := kmpERPDefPrj.ILOT_UPLOAD_SATZART_QUALI_S;
+
+     ELSE
+      gloLogPrj.err('INSPECTIONCHTYPE unknown' ||
+                       pi_InspectionCHType, LOCATION);
+   END CASE;
+
+
+   RETURN vSatzart;
+
+END getSatzart4IData; -- ===================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getMatTypForMatMaster
+--
+-- DESCRIPTION: MATYP  of PSImetals is  not known in SAP but coded
+--              indirectly - echs Project may have its own coding, but
+--              most common is to decode it from material  group
+--              given by SAP:
+--
+--              Rules to project shpould be described here:
+-- EXCEPTION:
+--
+-- HISTORY:     wf 2006-05-10 created
+--              wf 2006-05-22 add ERPMaterialType
+--              wf 2008-05-05 add ERPMaterialgroup
+-- =========================================================================
+FUNCTION getMatTypForMatMaster(
+  pi_ERPMaterialNr    IN MAT.ERPMATERIALNR%TYPE
+ ,pi_ERPMaterialType  IN VARCHAR2
+ ,pi_ERPMaterialgroup IN VARCHAR2
+)
+RETURN  MAT.TYP%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getMatTypForMatMaster';
+  vMatTyp       MAT.TYP%TYPE := NULL;
+  vMatIndicator VARCHAR2(2);
+BEGIN
+--  -- now materail type (MATYP) is determined
+--  IF pi_ERPMaterialType = kmpSAPVwt.ERPMATTYP_CONFIG_MAT  THEN
+--  ELSE
+--  END IF;
+
+   CASE (pi_ERPMaterialGroup)
+    WHEN 'x0' THEN
+      -- decodes for heat
+      vMatTyp          := entMatPES.TYP_SCHMELZE;
+    WHEN 'x1' THEN
+       -- signifies sheet (possibly when metal foil or sheet
+      vMatTyp          := entMatPES.TYP_TAFELSTAPEL;
+    WHEN 'x2' THEN
+      -- signatures hot rolled coils
+      vMatTyp          := entMatPES.TYP_WARMBAND;
+    WHEN 'x3' THEN
+      -- denotes cold rolled coils
+      vMatTyp          := entMatPES.TYP_KALTBAND;
+    WHEN 'x4' THEN
+      -- signifies slaps
+      vMatTyp          := entMatPES.TYP_BRAMME;
+    WHEN 'x5' THEN
+      -- signatures hot rolled coils
+      vMatTyp          := entMatPES.TYP_WARMBAND;
+    WHEN 'x6' THEN
+      -- identifies plates
+      vMatTyp          := entMatPES.TYP_BLECH;
+    WHEN 'x3' THEN
+      -- defines pipes or tubes
+      vMatTyp          := entMatPES.TYP_ROHR;
+    ELSE
+
+      gloLogPrj.err('unknown material group ' || pi_ERPMaterialGroup, LOCATION);
+  END CASE;
+
+  gloLogPrj.detail('ERPMaterialNr >' || pi_ERPMaterialNr   ||
+                   '> MatGroup <'    || pi_ERPMaterialGroup||
+                   '> MatTYPE >'     || vMatTyp , LOCATION);
+
+ RETURN ( vMatTyp );
+
+END getMatTypForMatMaster; -- ==============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getMatArtForMatMaster
+--
+-- DESCRIPTION: MATART  of PSImetals is  not known in SAP but coded
+--              indirectly - echs Project may have its own coding, but
+--              most common is to decode it from material  group
+--              given by SAP:
+-- PARAMETER:
+-- @param       pi_ERPMaterialNr    IN MAT.ERPMATERIALNR%TYPE material master
+-- @param       pi_ERPMaterialType  IN VARCHAR2               ERP material type
+-- @param       pi_ERPMaterialgroup IN VARCHAR2               ERP material group
+--
+-- @return      MAT.MATART%TYPE kind of material
+--
+-- EXCEPTION:
+--
+-- HISTORY:     bg 2011-04-18 created
+--
+-- =========================================================================
+FUNCTION getMatArtForMatMaster(
+  pi_ERPMaterialNr    IN MAT.ERPMATERIALNR%TYPE
+ ,pi_ERPMaterialType  IN VARCHAR2
+ ,pi_ERPMaterialgroup IN VARCHAR2
+)
+RETURN  MAT.MATART%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getMatArtForMatMaster';
+  vMatArt       MAT.MATART%TYPE := pi_ERPMaterialType;
+
+BEGIN
+  gloLogPrj.traceIn('ERPMaterialNr <'     || pi_ERPMaterialNr     ||  '>'
+               ||  ' ERPMaterialType <'   || pi_ERPMaterialType   ||  '>'
+               ||  ' ERPMaterialgroup <'  || pi_ERPMaterialGroup  ||  '>'
+                  , LOCATION);
+
+  -- << TEMPLATE adapt project specifically >>
+
+  gloLogPrj.traceOut('MATART <' || vMatArt || '>' , LOCATION);
+  RETURN ( vMatArt );
+END getMatArtForMatMaster; -- ==============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getMaterialSTVersion
+--
+-- DESCRIPTION: gets the lastest MaterialVersion for a given ERP material master
+--
+-- PARAMETER:
+-- @param       pi_MATStId IN MAT_ST.MAT_ST_ID%TYPE material master
+-- @param       pi_checkIsReleased IN  BOOLEAN      only active records
+-- @param       pi_createDefault   IN  BOOLEAN      create version 0, if not exist
+--
+-- @return      MAT_ST.MAT_ST_VERSION%TYPE material master version
+--
+-- HISTORY:     bgi 2010-07-12 created
+--
+-- =========================================================================
+FUNCTION getMaterialSTVersion(
+  pi_MATStId          IN  MAT_ST.MAT_ST_ID%TYPE
+ ,pi_checkIsReleased  IN  BOOLEAN DEFAULT TRUE
+ ,pi_createDefault    IN  BOOLEAN DEFAULT TRUE
+)
+RETURN  MAT_ST.MAT_ST_VERSION%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getMaterialSTVersion';
+  vMatStVersion  MAT_ST.MAT_ST_VERSION%TYPE := 0;
+  vMatST    MAT_ST%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('MatStId/pi_checkIsReleased/createDefault <'
+                    || pi_MATStId || '/'
+                    || gloTxt.boolToString(pi_checkIsReleased) || '/'
+                    || gloTxt.boolToString(pi_createDefault)   || '>'
+                    , LOCATION);
+
+  IF pi_MATStId IS NULL THEN
+    gloLogPrj.err('MatStId not valid!', LOCATION);
+    RETURN (vMatStVersion);
+  END IF;
+
+  -- get max version
+  SELECT NVL(MAX(MAT_ST_VERSION),0) into vMatStVersion
+    FROM MAT_ST
+    WHERE MAT_ST_ID = pi_MATStId
+    AND SYS_KZ != gloDef.SYS_KZ_GELOESCHT;
+
+  -- create version 0
+  IF vMatStVersion = 0 AND pi_createDefault THEN
+    tabMAT_ST.init(vMatST);
+    vMatST.MAT_ST_ID := pi_MATStId;
+    vMatST.MAT_ST_VERSION := 0;
+    vMatST.SUB_NR := 0;
+    vMatSt.SYS_KZ := gloDef.SYS_KZ_AKTIV;
+    vMatSt.VERSION := gloDef.DEFAULT_VERSION;
+    vMatSt.SCOPE := gloDef.DEFAULT_SCOPE;
+    tabMAT_ST.ins(vMatST,TRUE);
+  END IF;
+
+  -- get max active version
+  SELECT NVL(MAX(MAT_ST_VERSION),0) into vMatStVersion
+    FROM MAT_ST
+    WHERE MAT_ST_ID = pi_MATStId
+    AND SYS_KZ = gloDef.SYS_KZ_AKTIV;
+  IF vMatStVersion > 0 THEN
+    gloLogPrj.traceOut('MatStVersion <' || vMatStVersion || '>', LOCATION);
+    RETURN (vMatStVersion);
+  END IF;
+
+  gloLogPrj.traceOut('MatStVersion <' || vMatStVersion || '>', LOCATION);
+  RETURN (vMatStVersion);
+
+END getMaterialSTVersion; -- ==============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getFieldByStLoc
+--
+-- DESCRIPTION: gets FELDBEZ by ERPLAGERORT
+--
+-- PARAMETER:
+-- @param       pi_ERPLAGERORT   IN  MAT.ERPLAGERORT%TYPE ERP storage location
+--
+-- @return      FELD.FELDBEZ%TYPE FELDBEZ in PSImetals
+--
+-- HISTORY:     bg 2010-09-23 created
+--
+-- =========================================================================
+FUNCTION getFieldByStLoc(
+  pi_ERPLAGERORT   IN  MAT.ERPLAGERORT%TYPE
+)
+RETURN  FELD.FELDBEZ%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getFieldByStLoc';
+  vFeldBez          FELD.FELDBEZ%TYPE := NULL;
+  vCOUNT            NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('pi_ERPLAGERORT <' || pi_ERPLAGERORT || '>',LOCATION);
+
+  -- << TEMPLATE adapt project specifically >>
+
+  gloLogPrj.traceOut('FELDBEZ <' || vFeldBez || '>',LOCATION);
+  RETURN (vFeldBez);
+END getFieldByStLoc; -- ====================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getERPGmCode
+--
+-- DESCRIPTION: gets the ERP goods movement code
+--
+-- PARAMETER:
+-- @param       pi_GmCode IN  VLGMCODE.GMCODE%TYPE PSImetals GM code
+--
+-- @return      VLGMCODE.ERPGMCODE%TYPE ERP GM code
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bgi 2011-05-03 created
+--
+--==========================================================================
+FUNCTION getERPGmCode(
+  pi_GmCode IN  VLGMCODE.GMCODE%TYPE
+)
+RETURN VLGMCODE.ERPGMCODE%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getERPGmCode';
+
+BEGIN
+  gloLogPrj.traceIn('GmCode <' || pi_GmCode || '>', LOCATION);
+  FOR viGmCode IN
+    (SELECT ERPGMCODE
+      FROM VLGMCODE
+      WHERE GMCODE = pi_GmCode)
+  LOOP
+    gloLogPrj.traceOut('ERPGMCODE <' || viGmCode.ERPGMCODE || '>', LOCATION);
+    RETURN(viGmCode.ERPGMCODE);
+  END LOOP;
+
+  gloLogPrj.traceOut('No code detect', LOCATION);
+  RETURN NULL;
+END getERPGmCode; --======================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getERPMoveType
+--
+-- DESCRIPTION: gets the ERP goods movement type
+--
+-- PARAMETER:
+-- @param       pi_MoveType IN  VLMOVETYPE.MOVETYPE%TYPE PSImetals move type
+--
+-- @return      VLMOVETYPE.ERPMOVETYPE%TYPE ERP move type
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bgi 2011-05-03 created
+--
+--==========================================================================
+FUNCTION getERPMoveType(
+  pi_MoveType IN  VLMOVETYPE.MOVETYPE%TYPE
+)
+RETURN VLMOVETYPE.ERPMOVETYPE%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getERPMoveType';
+
+BEGIN
+  gloLogPrj.traceIn('MoveType <' ||pi_MoveType || '>', LOCATION);
+  FOR viMoveType IN
+    (SELECT ERPMOVETYPE
+      FROM VLMOVETYPE
+      WHERE MOVETYPE = pi_MoveType)
+  LOOP
+    gloLogPrj.traceOut('MOVETYPE <' || viMoveType.ERPMOVETYPE || '>', LOCATION);
+    RETURN(viMoveType.ERPMOVETYPE);
+  END LOOP;
+
+  gloLogPrj.traceOut('No move type detect', LOCATION);
+  RETURN NULL;
+END getERPMoveType; --======================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getERPStockType
+--
+-- DESCRIPTION: gets the ERP stock type
+--
+-- PARAMETER:
+-- @param       pi_BestandsArt IN  VLBESTANDSART.BESTANDSART%TYPE PSImetals stock type
+--
+-- @return      VLBESTANDSART.ERPSTOCKTYPE%TYPE ERP stock type
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bgi 2011-05-03 created
+--
+--==========================================================================
+FUNCTION getERPStockType(
+  pi_StockType IN  VLSTOCKTYPE.STOCKTYPE%TYPE
+)
+RETURN VLSTOCKTYPE.ERPSTOCKTYPE%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getERPStockType';
+
+BEGIN
+  gloLogPrj.traceIn('stock type <' ||pi_StockType || '>', LOCATION);
+  FOR viStockType IN
+    (SELECT ERPSTOCKTYPE
+      FROM VLSTOCKTYPE
+      WHERE STOCKTYPE = pi_StockType)
+  LOOP
+    gloLogPrj.traceOut('ERP stock type <' || viStockType.ERPSTOCKTYPE || '>', LOCATION);
+    RETURN(viStockType.ERPSTOCKTYPE);
+  END LOOP;
+
+  gloLogPrj.traceOut('No stock type detect', LOCATION);
+  RETURN NULL;
+END getERPStockType; --=====================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getERPMoveIndicator
+--
+-- DESCRIPTION: gets the ERP move indicator
+--
+-- PARAMETER:
+-- @param       pi_MoveType IN  VLMOVETYPE.MOVETYPE%TYPE PSImetals move type
+--
+-- @return      VARCHAR2 ERP move indicator
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bgi 2011-05-03 created
+--
+--==========================================================================
+FUNCTION getERPMoveIndicator(
+  pi_MoveType IN  ERP_GMDATA.MOVETYPE%TYPE
+)
+RETURN VARCHAR2
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getERPMoveIndicator';
+
+BEGIN
+  gloLogPrj.traceIn('MoveType <' ||pi_MoveType || '>', LOCATION);
+
+  -- << TEMPLATE adapt project specifically >>
+
+  IF pi_MoveType IN (
+     entERP_GmData.MOVETYPE_GOODSRECEIPT
+    ,entERP_GmData.MOVETYPE_GOODSRECEIPTWIP
+    ,entERP_GmData.MOVETYPE_GOODSRECEIPTBYPR
+  ) THEN
+    gloLogPrj.traceOut('Move indicator <' || kmpERPDefPrj.GMMVTIND_CREATE || '>', LOCATION);
+    RETURN(kmpERPDefPrj.GMMVTIND_CREATE);
+  END IF;
+
+  gloLogPrj.traceOut('No move inicator detect', LOCATION);
+  RETURN NULL;
+END getERPMoveIndicator; --=================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    getERPMaterialMaster4Scrap
+--
+-- DESCRIPTION: Function calculates material master for scrap
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN OUT  gloDefPrj.typMatPrjRec     material record
+-- @param       pio_EK IN OUT  gloDefPrj.typEreigniskontextPrj   event context
+-- @patam       po_MatMaster OUT  MAT.ERPMATERIALNR%TYPE         original material master
+--
+-- @return      MAT.ERPMATERIALNR%TYPE scrap material master
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-05  created
+--
+--==========================================================================
+FUNCTION getERPMaterialMaster4Scrap(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_ME         IN  MATEREIGNIS%ROWTYPE
+ ,po_MatMaster  OUT MAT.ERPMATERIALNR%TYPE
+)
+RETURN MAT.ERPMATERIALNR%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getERPMaterialMaster4Scrap';
+  vMatMaster    MAT.ERPMATERIALNR%TYPE;
+  vMATHIST      MATHIST%ROWTYPE;
+  vScrapMaster  MAT.ERPMATERIALNR%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('MatMaster/subtype <'|| pi_MatPrjRec.vMAT.ERPMATERIALNR || '/'
+                || pi_ME.SUBTYP || '>', LOCATION);
+
+
+  -- calculate old material master
+  vMatMaster := pi_MatPrjRec.vMAT.ERPMATERIALNR;
+  IF vMatMaster IS NULL THEN
+    SELECT * INTO vMATHIST
+      FROM MATHIST
+      WHERE ME_ID = pi_MatPrjRec.vMat.ME_ID
+      AND MATHISTID IN
+        (SELECT MAX(MATHISTID)
+          FROM MATHIST
+          WHERE ME_ID = pi_MatPrjRec.vMat.ME_ID
+          AND NOT ERPMATERIALNR IS NULL);
+    vMatMaster := vMATHIST.ERPMATERIALNR;
+  END IF;
+  po_MatMaster := vMatMaster;
+
+  -- << TEMPLATE set vScrapMaster project specifically >>
+
+  gloLogPrj.traceOut('Scrap master <' || vScrapMaster || '>', LOCATION);
+  RETURN vScrapMaster;
+END getERPMaterialMaster4Scrap; -- =============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   bookChar2GM
+--
+-- DESCRIPTION: send batch chars to a goods movement
+--
+-- PARAMETER:
+-- @param       pi_ECGM IN  ERP_CONTROL%ROWTYPE           control goods movement
+-- @param       pi_EK IN  gloDefPrj.typEreigniskontextPrj event context
+-- @param       pi_Buffer IN  BOOLEAN DEFAULT FALSE       buffer message
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE             control batch chars
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-28 created
+--
+--==========================================================================
+PROCEDURE bookChar2GM(
+  pi_ECGM   IN  ERP_CONTROL%ROWTYPE
+ ,pi_EK     IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_Buffer IN  BOOLEAN DEFAULT FALSE
+ ,po_EC     OUT ERP_CONTROL%ROWTYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookChar2GM';
+  vCount    NUMBER := 0;
+  vEC       ERP_CONTROL%ROWTYPE;
+  vtGM      tabERP_GMDATA.typTabRow;
+  vResult   BOOLEAN;
+  vNotFound BOOLEAN;
+  vIdx      NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ECGM.ControlId || '>', LOCATION);
+
+  -- only one call per material
+  vtGM.DELETE;
+  FOR viGMDATA IN
+    (SELECT * FROM ERP_GMDATA
+      WHERE CONTROLID = pi_ECGM.CONTROLID)
+  LOOP
+    vNotFound := TRUE;
+    FOR vi IN 1..vtGM.COUNT
+    LOOP
+      IF viGMDATA.ME_ID = vtGM(vi).ME_ID THEN
+        vNotFound := FALSE;
+        EXIT;
+      END IF;
+    END LOOP;
+    IF vNotFound THEN
+      vIdx := vtGM.COUNT + 1;
+      vtGM(vIdx) := viGMDATA;
+    END IF;
+  END LOOP;
+
+  -- call batch chars
+  FOR vi IN 1..vtGM.COUNT
+  LOOP
+    vCount := vCount + 1;
+    entERP_Control.init(
+       pio_ERP_CONTROL  =>  vEC
+      ,pi_EK            =>  pi_EK
+      ,pi_ContId        =>  pi_ECGM.CONTAINERID
+      ,pi_newRecord     =>  TRUE
+    );
+    vEC.FA_NR       :=  pi_ECGM.FA_NR;
+    vEC.ERPFA_NR    :=  pi_ECGM.ERPFA_NR;
+    vEC.ME_ID       :=  vtGM(vi).ME_ID;
+    vEC.GMCODE      :=  pi_ECGM.GMCODE;
+    vEC.MOVETYPE    :=  vtGM(vi).MOVETYPE;
+    tabERP_CONTROL.ins(vEC,TRUE);
+    IF NOT pi_Buffer THEN
+      kmpERPUtilsPrj.send2ERP(
+         pi_ProcName  =>  'sendForBatchChar'
+        ,pi_EC        =>  vEC
+        ,po_Result    =>  vResult
+      );
+    END IF;
+    po_EC := vEC;
+  END LOOP;
+
+  gloLogPrj.traceOut('Batch chars count <'|| vCount || '>', LOCATION);
+
+END bookChar2GM; --=========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isMatReConnected4update
+--
+-- DESCRIPTION: handle reconnected material
+--              before changing material master or weight
+--              return true, if done
+--
+-- PARAMETER:
+-- @oaram       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec     material record
+-- @param       pi_EK  IN  gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN  gloDef.typEventId         event id
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE   container
+--
+-- @returns     BOOLEAN true if goods issue has to sent; else FALSE
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     bg 2011-05-05 created
+--
+-- =========================================================================
+FUNCTION isMatReConnected4update(
+  pio_MatPrjRec IN OUT  gloDefPrj.typMatPrjRec
+ ,pio_EK        IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN      gloDef.typEventId
+ ,pi_ContId     IN      ERP_CONTROL.CONTAINERID%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME || 'isMatReConnected4update';
+  vGM       ERP_GMDATA%ROWTYPE;
+  vEC       ERP_CONTROL%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vFAG      FAG%ROWTYPE;
+  vCreated  BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('ME_ID <'|| pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pio_EK.FA_NR
+    ,pi_AG_ID   =>  pio_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation, reconnection not relevant', LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  IF gloParameterERP.getErpWIPHandling(
+    pi_Default => glo.FLAG_YES
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('WIP handling, reconnection not rlevant', LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  IF gloParameterERP.getErpPrefereAnnulment(
+    pi_Default => glo.FLAG_YES
+  ) = glo.FLAG_YES
+  THEN
+    -- case 1, try to reverse last GR
+    kmpERPMatPrj.bookGRReverse2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  pi_ContId
+      ,po_EC          =>  vEC
+      ,po_Created     =>  vCreated
+    );
+    IF vCreated THEN
+      gloLogPrj.traceOut('Last CONTROLID <' || vEC.CONTROLID || '>', LOCATION);
+      RETURN TRUE;
+    END IF;
+  END IF;
+
+  -- case 2, goods issue to order
+  kmpERPMatPrj.bookGI2ME(
+     pio_MatPrjRec  =>  pio_MatPrjRec
+    ,pio_EK         =>  pio_EK
+    ,pi_EventId     =>  pi_EventId
+    ,pi_ContId      =>  pi_ContId
+    ,po_EC          =>  vEC
+    ,po_Created     =>  vCreated
+  );
+  gloLogPrj.traceOut('Last CONTROLID <' || vEC.CONTROLID || '>', LOCATION);
+  RETURN TRUE;
+
+END isMatReConnected4update; -- ============================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isGM2Confirm
+--
+-- DESCRIPTION: checks PJ is relevant for goods movements
+--              to adapt project specific
+--
+-- PARAMETER:
+-- @param       pi_FA_NR  IN FAG.FA_NR%TYPE  PO id
+-- @param       pi_AG_ID  IN FAG.AG_ID%TYPE  PO step id
+--
+-- @return      RETURN BOOLEAN if goods movments have to confirm TRUE; else FALSE
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-28 created
+--
+--==========================================================================
+FUNCTION isGM2Confirm(
+   pi_FA_NR  IN FAG.FA_NR%TYPE
+  ,pi_AG_ID  IN FAG.AG_ID%TYPE
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGM2Confirm';
+  vFAU      FAU%ROWTYPE;
+  vFAG      FAG%ROWTYPE;
+  vLastOP   FAG.ERPVORGANGSNR%TYPE;
+  vResult   BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR/AG_ID <'|| pi_FA_NR || '/' || pi_AG_ID || '>'
+                  , LOCATION);
+
+  -- template: confirm all steps with ERPFA_NR and ERPVORGANGSNR
+  IF NOT tabFAG.exist(pi_FA_NR,pi_AG_ID) THEN
+    gloLogPrj.traceOut('PO step not exist', LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- general settings
+  IF   gloParameterERP.getErpWIPHandling(pi_Default => glo.FLAG_YES) = glo.FLAG_YES
+    OR gloParameterERP.getErpBatchSupport(pi_Default => glo.FLAG_NO) = glo.FLAG_YES
+  THEN
+    gloLogPrj.TraceOut('No GM conformation via PJ',LOCATION);
+    RETURN vResult;
+  END IF;
+
+  tabFAU.sel(pi_FA_NR,vFAU);
+  tabFAG.sel(pi_FA_NR,pi_AG_ID,vFAG);
+
+  -- template send GR to last ERP operation
+  -- Note  if  QC Operation is added as final operation by POL
+  --       the last OP will be QC step having
+  --       - ERPVorgangsNR = entPOLDEFPrj.ERPVORGANGSNR_FINAL
+  --       - ERPRueckmeldeNR = entPolDefPrj.ERPRUECKMELDENR_FINAL
+  --       BUT NO ERPFA_NR ! So it normally will be excluded automatically.
+
+  IF    vFAG.ERPFA_NR IS NOT NULL
+    AND vFAG.ERPVORGANGSNR IS NOT NULL
+  AND kmpERPPP.isERPPOkind(vFAU.AUFTRAGSART)
+  THEN
+    SELECT MAX(ERPVORGANGSNR) INTO vLastOP
+      FROM FAG
+      WHERE ERPFA_NR = vFAG.ERPFA_NR
+       AND ERPVORGANGSNR IS NOT NULL
+       AND  ERPVORGANGSNR <> entPOLDEFPrj.ERPVORGANGSNR_FINAL; -- for safety
+
+    IF vLastOP = vFAG.ERPVORGANGSNR
+    THEN
+      gloLogPrj.trace('last OP <'||vLastOP||'> equal current OP <' ||
+                      vFAG.ERPVORGANGSNR  ||'>',LOCATION);
+      vResult := TRUE;
+    ELSE
+      gloLogPrj.trace('last OP <'||vLastOP||'> not equal current OP <' ||
+                      vFAG.ERPVORGANGSNR  ||'>',LOCATION);
+    END IF;
+  END IF;
+
+  gloLogPrj.traceOut('GM2Confirm <'|| gloTxt.boolToString(vResult) || '>', LOCATION);
+
+  RETURN vResult;
+
+END isGM2Confirm; --=======================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isGI2ME
+--
+-- DESCRIPTION: checks, it goods issue has to be send to mat event
+--
+-- PARAMETER:
+-- @oaram       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec     material record
+-- @param       pi_EK  IN  gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN  gloDef.typEventId         event id
+-- @param       pi_Action IN  VARCHAR2  DEFAULT NULL        action
+--
+-- @return      BOOLEAN if goods issue has to be sent TRUE; else FALSE
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-28 created
+--
+-- =========================================================================
+FUNCTION isGI2ME(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_EK         IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN  gloDef.typEventId
+ ,pi_Action     IN  VARCHAR2  DEFAULT NULL
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGI2ME';
+  vFAG      FAG%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vOP       FAG.ERPVORGANGSNR%TYPE;
+  vDirCon   BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('Action <'|| pi_Action || '>', LOCATION);
+
+  -- check stock owner
+  IF pi_MatPrjRec.vMAT.STOCKOWNER = entMatPES.STOCKOWNER_PES
+  THEN
+    gloLogPrj.traceOut('PES is stock owner of BEZEICHNUNG <'
+        || pi_MatPrjRec.vMAT.BEZEICHNUNG || '> no GI',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check batch support
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Goods issue only by batch <' || pi_Action || '>'
+                      ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check action
+  IF pi_Action IS NULL
+  OR gloParameterERP.getErpGoodsIssue(
+     pi_Bezug => pi_Action
+    ,pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Action not relevant <' || pi_Action || '>'
+                      ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pi_EK.FA_NR
+    ,pi_AG_ID   =>  pi_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation ERPPOID/ERPOPERATION <'
+                  || vFAG.ERPFA_NR || '/' || vFAG.ERPVORGANGSNR || '>'
+                  ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- GI to consumption only for first Operation
+  IF NOT vIsFirst
+  AND pi_Action = gloDefERPPrj.ACTION_MM_CONSUMPTION
+  THEN
+  gloLogPrj.traceOut('Consumtion not to first step - no GI <'
+        || pi_MatPrjRec.vMAT.BEZEICHNUNG || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('goods issue ok', LOCATION);
+  RETURN TRUE;
+
+END isGI2ME; --=============================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookGI2ME
+--
+-- DESCRIPTION: book goods issue to mat event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec    material record
+-- @param       pio_EK IN  OUT gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_complete IN  BOOLEAN DEFAULT TRUE            issue of whole material
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          GM created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-29 created
+--
+--==========================================================================
+PROCEDURE bookGI2ME(
+  pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK        IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN      gloDef.typEventId
+ ,pi_complete   IN      BOOLEAN DEFAULT TRUE
+ ,pi_ContId     IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC         OUT     ERP_CONTROL%ROWTYPE
+ ,po_created    OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookGI2ME';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreateOne  BOOLEAN := FALSE;
+  vCreated    BOOLEAN;
+  vResult     BOOLEAN;
+  vtPoRatio   kmpERPUtilsPrj.typTabPoRatio;
+  vQuantity   ERP_GMDATA.QUANTITY%TYPE;
+  vME         MATEREIGNIS%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId/weight <'|| pi_EventId.EREIGNISID || '>'
+                  || '/' || pio_MatPrjRec.vMAT.ME_ID || '/'
+                  || pio_MatPrjRec.vMAT.GEW || '>', LOCATION);
+
+  -- get order list
+  vtPoRatio := kmpERPUtilsPrj.getPoRatioList(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+  );
+
+  IF pi_complete THEN
+    -- weight from material
+    vQuantity := pio_MatPrjRec.vMAT.GEW;
+  ELSE
+    -- weight from material event
+    tabMATEREIGNIS.sel(pi_EventId.EREIGNISID,vME);
+    vQuantity := vME.GEW;
+  END IF;
+
+  FOR vi IN 1..vtPoRatio.COUNT
+  LOOP
+    IF   gloParameterERP.getErpBuffering(pi_Default => glo.FLAG_NO) = glo.FLAG_YES
+      OR gloParameterERP.getErpWIPHandling(pi_Default => glo.FLAG_NO) = glo.FLAG_NO
+    THEN
+      gloLogPrj.trace('Buffering',LOCATION);
+      kmpERPGmData.addToGoodsIssue(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_Quantity  =>  vtPoRatio(vi).RATIO * vQuantity
+        ,pi_ERPPOID   =>  vtPoRatio(vi).ERPPOID
+        ,pi_EK        =>  pio_EK
+        ,pi_ContId    =>  pi_ContId
+        ,po_EC        =>  vEC
+        ,po_created   =>  vCreated
+      );
+    ELSE
+      gloLogPrj.trace('Direct booking',LOCATION);
+      kmpERPGmData.createGoodsIssue(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_Quantity  =>  vtPoRatio(vi).RATIO * vQuantity
+        ,pi_ERPPOID   =>  vtPoRatio(vi).ERPPOID
+        ,pi_EK        =>  pio_EK
+        ,pi_ContId    =>  pi_ContId
+        ,po_EC        =>  vEC
+        ,po_created   =>  vCreated
+      );
+      IF vCreated THEN
+        kmpERPUtilsPrj.send2ERP(
+           pi_ProcName  =>  'sendForGMConfirm'
+          ,pi_EC        =>  vEC
+          ,po_Result    =>  vResult
+        );
+        IF NOT pi_complete THEN
+          kmpERPMatPrj.bookChar2GM(
+             pi_ECGM    =>  vEC
+            ,pi_EK      =>  pio_EK
+            ,po_EC      =>  vEC
+          );
+        END IF;
+      END IF;
+    END IF;
+    IF vCreated THEN
+      vCreateOne := TRUE;
+    END IF;
+  END LOOP;
+
+  -- update stock owner, it complete
+  IF pi_complete THEN
+    entMatPes.setStockOwner(pio_Mat       => pio_MatPrjRec.vMat
+                           ,pi_StockOwner => entMatPES.STOCKOWNER_PES);
+  END IF;
+
+  po_EC := vEC;
+  po_Created  := vCreateOne;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookGI2ME; --===========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isGIWIP2ME
+--
+-- DESCRIPTION: check, it goods issue of WIB batch has to be send to mat event
+--
+-- PARAMETER
+-- @param       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec   material record
+-- @param       pi_EK IN  gloDefPrj.typEreigniskontextPrj event context
+-- @param       pi_EventId IN  gloDef.typEventId       event id
+-- @param       pi_Action IN  VARCHAR2                    action
+--
+-- @return      BOOLEAN if goods issue WIP has to be sent TRUE, else FALSE
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-28 created
+--
+--==========================================================================
+FUNCTION isGIWIP2ME(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_EK         IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN  gloDef.typEventId
+ ,pi_Action     IN  VARCHAR2
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGIWIP2ME';
+  vFAG      FAG%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vOP       FAG.ERPVORGANGSNR%TYPE;
+  vDirCon   BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('Action <'|| pi_Action || '>', LOCATION);
+
+  -- check WIP batch support
+  IF gloParameterERP.getErpWIPBatch(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('No WIP batch handling <' || pi_Action
+                    || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check stock owner
+  IF pi_MatPrjRec.vMAT.STOCKOWNER != entMatPES.STOCKOWNER_PES
+  THEN
+    gloLogPrj.traceOut('PES is not stock owner of BEZEICHNUNG <'
+        || pi_MatPrjRec.vMAT.BEZEICHNUNG || ' no GI WIP >',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check batch support
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Goods issue only by batch <' || pi_Action || '>'
+                      ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check action
+  IF pi_Action IS NULL
+  OR gloParameterERP.getErpGoodsIssue(
+     pi_Bezug => pi_Action
+    ,pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Action not relevant <' || pi_Action
+                      || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pi_EK.FA_NR
+    ,pi_AG_ID   =>  pi_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation ERPPOID/ERPOPERATION <'
+                    || vFAG.ERPFA_NR || '/' || vFAG.ERPVORGANGSNR
+                    || '>' ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('goods issue WIP ok', LOCATION);
+  RETURN TRUE;
+
+END isGIWIP2ME; --==========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookGIWIP2ME
+--
+-- DESCRIPTION: book goods issue WIP to mat event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec    material record
+-- @param       pio_EK IN  OUT gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          GM created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-29 created
+--
+--==========================================================================
+PROCEDURE bookGIWIP2ME(
+  pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK        IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN      gloDef.typEventId
+ ,pi_ContId     IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC         OUT     ERP_CONTROL%ROWTYPE
+ ,po_created    OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookGIWIP2ME';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreateOne  BOOLEAN := FALSE;
+  vCreated    BOOLEAN;
+  vResult     BOOLEAN;
+  vtPoRatio      kmpERPUtilsPrj.typTabPoRatio;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId/weight <'|| pi_EventId.EREIGNISID || '>'
+                  || '/' || pio_MatPrjRec.vMAT.ME_ID || '/'
+                  || pio_MatPrjRec.vMAT.GEW || '>', LOCATION);
+
+  -- get order list
+  vtPoRatio := kmpERPUtilsPrj.getPoRatioList(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+  );
+
+  FOR vi IN 1..vtPoRatio.COUNT
+  LOOP
+    NULL; -- to do
+  END LOOP;
+
+  po_EC := vEC;
+  po_Created  := vCreateOne;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookGIWIP2ME; --========================================================
+--
+-- ========================================================================
+--
+-- FUNCTION:    isGIReverse2ME
+--
+-- DESCRIPTION: checks, it goods issue reverse has to be send to mat event
+--
+-- PARAMETER:
+-- @param       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec   material record
+-- @param       pi_EK IN  gloDefPrj.typEreigniskontextPrj event context
+-- @param       pi_EventId IN  gloDef.typEventId       event id
+-- @param       pi_Action IN  VARCHAR2                    action
+--
+-- @return      BOOLEAN if goods issue reverse has to be sent TRUE, else FALSE
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-12 created
+--
+--=========================================================================
+FUNCTION isGIReverse2ME(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_EK         IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN  gloDef.typEventId
+ ,pi_Action     IN  VARCHAR2  DEFAULT NULL
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGIReverse2ME';
+  vFAG      FAG%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vOP       FAG.ERPVORGANGSNR%TYPE;
+  vDirCon   BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('Action <'|| pi_Action || '>', LOCATION);
+
+  -- check stock owner
+  IF pi_MatPrjRec.vMAT.STOCKOWNER != entMatPES.STOCKOWNER_PES
+  THEN
+    gloLogPrj.traceOut('PES is not stock owner of BEZEICHNUNG <'
+        || pi_MatPrjRec.vMAT.BEZEICHNUNG || '> no GI Reverse',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check batch support
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Goods issue only by batch <' || pi_Action || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check action
+  IF pi_Action IS NULL
+  OR gloParameterERP.getErpGoodsIssue(
+     pi_Bezug => pi_Action
+    ,pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Action not relevant <' || pi_Action || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pi_EK.FA_NR
+    ,pi_AG_ID   =>  pi_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation ERPPOID/ERPOPERATION <' || vFAG.ERPFA_NR
+                    || '/' || vFAG.ERPVORGANGSNR || '>' ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check first Operation, otherwise by product
+  IF vIsFirst THEN
+    gloLogPrj.traceOut('No PO switch - no GI <' || pi_MatPrjRec.vMAT.BEZEICHNUNG || '>'
+      ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('goods issue ok', LOCATION);
+  RETURN TRUE;
+
+END isGIReverse2ME; --======================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isGR2ME
+--
+-- DESCRIPTION: check, it goods receipt has to be send to mat event
+--
+-- PARAMETER:
+-- @oaram       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec     material record
+-- @param       pi_EK  IN  gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN  gloDef.typEventId         event id
+-- @param       pi_Action IN  VARCHAR2  DEFAULT NULL        action
+--
+-- @return      BOOLEAN if goods recipt has to be sent TRUE; else FALSE
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-12 created
+--
+--==========================================================================
+FUNCTION isGR2ME(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_EK         IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN  gloDef.typEventId
+ ,pi_Action     IN  VARCHAR2  DEFAULT NULL
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGR2ME';
+  vFAG      FAG%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vOP       FAG.ERPVORGANGSNR%TYPE;
+  vDirCon   BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('Action <'|| pi_Action || '>', LOCATION);
+
+  -- check stock owner
+  IF pi_MatPrjRec.vMAT.STOCKOWNER != entMatPES.STOCKOWNER_PES
+  THEN
+    gloLogPrj.traceOut('PES is not stock owner of BEZEICHNUNG <'
+        || pi_MatPrjRec.vMAT.BEZEICHNUNG || '> no GR',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check action
+  IF pi_Action IS NULL
+  OR gloParameterERP.getErpGoodsReceipt(
+     pi_Bezug => pi_Action
+    ,pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Action not relevant <' || pi_Action || '>'
+                       ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check wip handling
+  IF gloParameterERP.getErpWIPHandling(
+    pi_Default => glo.FLAG_YES
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Goods receipt only by PJ <' || pi_Action
+                    || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check batch support
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Goods receipt only by batch <' || pi_Action
+                    || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pi_EK.FA_NR
+    ,pi_AG_ID   =>  pi_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation ERPPOID/ERPOPERATION <'
+                    || vFAG.ERPFA_NR || '/' || vFAG.ERPVORGANGSNR
+                    || '>' ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check last Operation, otherwise by product
+  IF NOT vIsLast THEN
+    gloLogPrj.traceOut('NO last operation - no GR <'
+                    || pi_MatPrjRec.vMAT.BEZEICHNUNG || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('goods receipt by product ok', LOCATION);
+  RETURN TRUE;
+
+END isGR2ME; --============================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    bookGR2ME
+--
+-- DESCRIPTION:  book goods receipt to mat event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec    material record
+-- @param       pio_EK IN  OUT gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          GM created
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-04-29 created
+--
+--==========================================================================
+PROCEDURE bookGR2ME(
+  pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK        IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN      gloDef.typEventId
+ ,pi_ContId     IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC         OUT     ERP_CONTROL%ROWTYPE
+ ,po_created    OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookGR2ME';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreateOne  BOOLEAN := FALSE;
+  vCreated    BOOLEAN;
+  vResult     BOOLEAN;
+  vtPoRatio      kmpERPUtilsPrj.typTabPoRatio;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId/weight <'|| pi_EventId.EREIGNISID || '>'
+                  || '/' || pio_MatPrjRec.vMAT.ME_ID || '/'
+                  || pio_MatPrjRec.vMAT.GEW || '>', LOCATION);
+
+  -- get order list
+  vtPoRatio := kmpERPUtilsPrj.getPoRatioList(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+  );
+
+  FOR vi IN 1..vtPoRatio.COUNT
+  LOOP
+
+    IF gloParameterERP.getErpBuffering(
+      pi_Default => glo.FLAG_NO
+    ) = glo.FLAG_YES
+    THEN
+      gloLogPrj.trace('Buffering',LOCATION);
+      kmpERPGmData.addToGoodsReceipt(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_Quantity  =>  vtPoRatio(vi).RATIO * pio_MatPrjRec.vMAT.GEW
+        ,pi_ERPPOID   =>  vtPoRatio(vi).ERPPOID
+        ,pi_EK        =>  pio_EK
+        ,pi_ContId    =>  pi_ContId
+        ,po_EC        =>  vEC
+        ,po_created   =>  vCreated
+      );
+    ELSE
+      gloLogPrj.trace('Direct booking',LOCATION);
+      kmpERPGmData.createGoodsReceipt(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_Quantity  =>  vtPoRatio(vi).RATIO * pio_MatPrjRec.vMAT.GEW
+        ,pi_ERPPOID   =>  vtPoRatio(vi).ERPPOID
+        ,pi_EK        =>  pio_EK
+        ,pi_ContId    =>  pi_ContId
+        ,po_EC        =>  vEC
+        ,po_created   =>  vCreated
+      );
+      IF vCreated THEN
+        kmpERPUtilsPrj.send2ERP(
+           pi_ProcName  =>  'sendForGMConfirm'
+          ,pi_EC        =>  vEC
+          ,po_Result    =>  vResult
+        );
+        kmpERPMatPrj.bookChar2GM(
+           pi_ECGM    =>  vEC
+          ,pi_EK      =>  pio_EK
+          ,po_EC      =>  vEC
+        );
+      END IF;
+    END IF;
+    IF vCreated THEN
+      vCreateOne := TRUE;
+    END IF;
+  END LOOP;
+
+  -- update stock owner
+  entMatPes.setStockOwner(pio_Mat       => pio_MatPrjRec.vMat
+                         ,pi_StockOwner => entMatPES.STOCKOWNER_ERP);
+  po_EC := vEC;
+  po_Created  := vCreateOne;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookGR2ME; --===========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isGR2WIPME
+--
+-- DESCRIPTION: checks, it goods receipt WIP has to be send to mat event
+--
+-- PARAMETER:
+-- @oaram       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec     material record
+-- @param       pi_EK  IN  gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN  gloDef.typEventId         event id
+-- @param       pi_Action IN  VARCHAR2  DEFAULT NULL        action
+--
+-- @return      BOOLEAN if goods receipt WIP has to be sent TRUE; else FALSE
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-12 created
+--
+--==========================================================================
+FUNCTION isGR2WIPME(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_EK         IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN  gloDef.typEventId
+ ,pi_Action     IN  VARCHAR2  DEFAULT NULL
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGR2WIPME';
+  vFAG      FAG%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vOP       FAG.ERPVORGANGSNR%TYPE;
+  vDirCon   BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('Action <'|| pi_Action || '>', LOCATION);
+
+   -- check action
+  IF pi_Action IS NULL
+  OR gloParameterERP.getErpGoodsReceipt(
+     pi_Bezug => pi_Action
+    ,pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Action not relevant <' || pi_Action
+                    || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check wip handling
+  IF gloParameterERP.getErpWIPHandling(
+    pi_Default => glo.FLAG_YES
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Goods receipt only by PJ <' || pi_Action
+                    || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check wip batch support
+  IF gloParameterERP.getErpWIPBatch(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('No WIP batch handling <' || pi_Action
+                    || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check batch support
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Goods receipt only by batch <' || pi_Action
+                    || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pi_EK.FA_NR
+    ,pi_AG_ID   =>  pi_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation ERPPOID/ERPOPERATION <'
+                    || vFAG.ERPFA_NR || '/' || vFAG.ERPVORGANGSNR
+                    || '>' ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check last Operation, otherwise by product
+  IF vIsLast THEN
+    gloLogPrj.traceOut('Last operation - no GR WIP <'
+                    || pi_MatPrjRec.vMAT.BEZEICHNUNG || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('goods receipt WIP ok', LOCATION);
+  RETURN TRUE;
+
+END isGR2WIPME; --==========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookGRWIP2ME
+--
+-- DESCRIPTION: book goods receipt WIP to mat event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec    material record
+-- @param       pio_EK IN  OUT gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          GM created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-29 created
+--
+--==========================================================================
+PROCEDURE bookGRWIP2ME(
+  pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK        IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN      gloDef.typEventId
+ ,pi_ContId     IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC         OUT     ERP_CONTROL%ROWTYPE
+ ,po_created    OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookGRWIP2ME';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreateOne  BOOLEAN := FALSE;
+  vCreated    BOOLEAN;
+  vResult     BOOLEAN;
+  vtPoRatio      kmpERPUtilsPrj.typTabPoRatio;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId/weight <'|| pi_EventId.EREIGNISID || '>'
+                  || '/' || pio_MatPrjRec.vMAT.ME_ID || '/'
+                  || pio_MatPrjRec.vMAT.GEW || '>', LOCATION);
+
+  -- get order list
+  vtPoRatio := kmpERPUtilsPrj.getPoRatioList(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+  );
+
+  FOR vi IN 1..vtPoRatio.COUNT
+  LOOP
+    NULL; -- to do
+  END LOOP;
+
+  po_EC := vEC;
+  po_Created  := vCreateOne;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookGRWIP2ME; --========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isGRByPr2ME
+--
+-- DESCRIPTION: check, it goods receipt by product has to be send to mat event
+--
+-- PARAMETER:
+-- @oaram       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec     material record
+-- @param       pi_EK  IN  gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN  gloDef.typEventId         event id
+-- @param       pi_Action IN  VARCHAR2  DEFAULT NULL        action
+--
+-- @return      BOOLEAN if goods recipt by product has to be sent TRUE; else FALSE
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-12 created
+--
+--==========================================================================
+FUNCTION isGRByPr2ME(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_EK         IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN  gloDef.typEventId
+ ,pi_Action     IN  VARCHAR2  DEFAULT NULL
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGRByPr2ME';
+  vFAG      FAG%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vOP       FAG.ERPVORGANGSNR%TYPE;
+  vDirCon   BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('Action <'|| pi_Action || '>', LOCATION);
+
+  -- check stock owner
+  IF pi_MatPrjRec.vMAT.STOCKOWNER != entMatPES.STOCKOWNER_PES
+  THEN
+    gloLogPrj.traceOut('PES is not stock owner of BEZEICHNUNG <'
+        || pi_MatPrjRec.vMAT.BEZEICHNUNG || '> no GR by product',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check action
+  IF pi_Action IS NULL
+  OR gloParameterERP.getErpGoodsReceipt(
+     pi_Bezug => pi_Action
+    ,pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Action not relevant <' || pi_Action || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check wip handling
+  IF gloParameterERP.getErpWIPHandling(
+    pi_Default => glo.FLAG_YES
+  ) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('Goods receipt only by PJ <' || pi_Action || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check batch support
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Goods receipt only by batch <' || pi_Action || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pi_EK.FA_NR
+    ,pi_AG_ID   =>  pi_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation ERPPOID/ERPOPERATION <' || vFAG.ERPFA_NR
+                    || '/' || vFAG.ERPVORGANGSNR || '>' ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check first Operation, otherwise no by product
+  IF vIsFirst OR vIsLast THEN
+    gloLogPrj.traceOut('First or Last operation - no GR by product <'
+                    || pi_MatPrjRec.vMAT.BEZEICHNUNG || '>',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('goods receipt by product ok', LOCATION);
+  RETURN TRUE;
+
+END isGRByPr2ME; --=========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    isGRScrap2ME
+--
+-- DESCRIPTION: check, it goods receipt to be send to mat event
+--
+-- EXCEPTIONS:  none
+--
+-- PARAMETER:
+-- @oaram       pi_MatPrjRec IN  gloDefPrj.typMatPrjRec     material record
+-- @param       pi_EK  IN  gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN  gloDef.typEventId         event id
+--
+-- @return      BOOLEAN if goods recipt by product has to be sent TRUE; else FALSE
+--
+-- HISTORY:     bg 2011-05-05 created
+--
+--==========================================================================
+FUNCTION isGRScrap2ME(
+  pi_MatPrjRec  IN  gloDefPrj.typMatPrjRec
+ ,pi_EK         IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN  gloDef.typEventId
+) RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'isGRScrap2ME';
+  vFAU      FAU%ROWTYPE;
+  vFAG      FAG%ROWTYPE;
+  vDirCon   BOOLEAN;
+  vIsFirst  BOOLEAN;
+  vIsLast   BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('Sub type <'|| pi_EK.SUBTYP || '>', LOCATION);
+
+  -- check scrap support
+  IF gloParameterERP.getErpScrapHandling(pi_Default => glo.FLAG_NO) = glo.FLAG_NO
+  THEN
+    gloLogPrj.traceOut('No scrap handling',LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  -- check ERP operation
+  IF NOT kmpERPPPPrj.isERPoperation(
+     pi_FA_NR   =>  pi_EK.FA_NR
+    ,pi_AG_ID   =>  pi_EK.AG_ID
+    ,po_FAU     =>  vFAU
+    ,po_FAG     =>  vFAG
+    ,po_isFirst =>  vIsFirst
+    ,po_isLast  =>  vIsLast
+  )
+  THEN
+    gloLogPrj.traceOut('No ERP operation ERPPOID/ERPOPERATION <'
+                    || vFAG.ERPFA_NR || '/' || vFAG.ERPVORGANGSNR || '>'
+                    ,LOCATION);
+    RETURN FALSE;
+  END IF;
+
+  gloLogPrj.traceOut('goods receipt scrap ok', LOCATION);
+  RETURN TRUE;
+
+END isGRScrap2ME; --========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookGRScrap2ME
+--
+-- DESCRIPTION: book goods receipt scrap to mat event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec    material record
+-- @param       pio_EK IN  OUT gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          GM created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-29 created
+--
+--==========================================================================
+PROCEDURE bookGRScrap2ME(
+  pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK        IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN      gloDef.typEventId
+ ,pi_ContId     IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC         OUT     ERP_CONTROL%ROWTYPE
+ ,po_created    OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookGRScrap2ME';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreateOne  BOOLEAN := FALSE;
+  vCreated    BOOLEAN;
+  vResult     BOOLEAN;
+  vtPoRatio      kmpERPUtilsPrj.typTabPoRatio;
+  vME         MATEREIGNIS%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId <'|| pi_EventId.EREIGNISID || '>'
+                || '/' || pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check and get input
+  IF NOT tabMATEREIGNIS.exist(pi_EventId.EREIGNISID) THEN
+    gloLogPrj.traceOut('EREIGNISID not exist ', LOCATION);
+    RETURN;
+  END IF;
+  tabMATEREIGNIS.sel(pi_EventId.EREIGNISID,vME);
+
+  IF pio_MatPrjRec.vMAT.ME_ID IS NULL THEN
+    IF NOT tabMAT.exist(vME.ME_ID) THEN
+      gloLogPrj.traceOut('ME_ID not exist ', LOCATION);
+      RETURN;
+    END IF;
+    tabMAT.sel(vME.ME_ID,pio_MatPrjRec.vMAT);
+  END IF;
+
+  -- get order list
+  pio_MatPrjRec.vMAT.FA_NR := NVL(pio_MatPrjRec.vMAT.FA_NR,pio_EK.FA_NR);
+  pio_MatPrjRec.vMAT.AG_ID := NVL(pio_MatPrjRec.vMAT.AG_ID,pio_EK.AG_ID);
+  vtPoRatio := kmpERPUtilsPrj.getPoRatioList(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+  );
+
+  FOR vi IN 1..vtPoRatio.COUNT
+  LOOP
+    IF gloParameterERP.getErpBuffering(
+      pi_Default => glo.FLAG_NO
+    ) = glo.FLAG_YES
+    OR gloParameterERP.getErpWIPHandling(
+      pi_Default => glo.FLAG_NO
+    ) = glo.FLAG_NO
+    THEN
+      gloLogPrj.trace('Buffering',LOCATION);
+      kmpERPGmData.addToGoodsReceiptScrap(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_Quantity  =>  vtPoRatio(vi).RATIO * vME.GEW
+        ,pi_ERPPOID   =>  vtPoRatio(vi).ERPPOID
+        ,pi_EK        =>  pio_EK
+        ,pi_ContId    =>  pi_ContId
+        ,po_EC        =>  vEC
+        ,po_created   =>  vCreated
+      );
+    ELSE
+      gloLogPrj.trace('Direct booking',LOCATION);
+      kmpERPGmData.createGoodsReceiptScrap(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_Quantity  =>  vtPoRatio(vi).RATIO * vME.GEW
+        ,pi_ERPPOID   =>  vtPoRatio(vi).ERPPOID
+        ,pi_EK        =>  pio_EK
+        ,pi_ContId    =>  pi_ContId
+        ,po_EC        =>  vEC
+        ,po_created   =>  vCreated
+      );
+      IF vCreated THEN
+        kmpERPUtilsPrj.send2ERP(
+           pi_ProcName  =>  'sendForGMConfirm'
+          ,pi_EC        =>  vEC
+          ,po_Result    =>  vResult
+        );
+      END IF;
+    END IF;
+    IF vCreated THEN
+      vCreateOne := TRUE;
+    END IF;
+  END LOOP;
+
+  po_EC       := vEC;
+  po_created  := vCreateOne;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookGRScrap2ME; --======================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    bookGRReverse2ME
+--
+-- DESCRIPTION:  book goods receipt return to mat event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec    material record
+-- @param       pio_EK IN  OUT gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          GM created
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-04-29 created
+--
+--==========================================================================
+PROCEDURE bookGRReverse2ME(
+  pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK        IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN      gloDef.typEventId
+ ,pi_ContId     IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC         OUT     ERP_CONTROL%ROWTYPE
+ ,po_created    OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookGRReverse2ME';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vGM         ERP_GMDATA%ROWTYPE;
+  vCreateOne  BOOLEAN := FALSE;
+  vCreated    BOOLEAN;
+  vtPoRatio      kmpERPUtilsPrj.typTabPoRatio;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId/weight <'|| pi_EventId.EREIGNISID || '>'
+                  || '/' || pio_MatPrjRec.vMAT.ME_ID || '/'
+                  || pio_MatPrjRec.vMAT.GEW || '>', LOCATION);
+
+  -- get order list
+  vtPoRatio := kmpERPUtilsPrj.getPoRatioList(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+  );
+
+  FOR vi IN 1..vtPoRatio.COUNT
+  LOOP
+    -- case 1, try to reverse last GR
+    IF entERP_GMDATA.existMovement(
+       pi_MOVETYPE        =>  entERP_GMDATA.MOVETYPE_GOODSRECEIPT
+      ,pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMat.ERPMATERIALNR
+      ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMat.ERPCHARGENR
+      ,pi_ERPPOID         =>  vtPoRatio(vi).ERPPOID
+    )
+    THEN
+      -- reverse last GR
+      entERP_GMDATA.selMovement(
+         pi_MOVETYPE        =>  entERP_GMDATA.MOVETYPE_GOODSRECEIPT
+        ,pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMat.ERPMATERIALNR
+        ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMat.ERPCHARGENR
+        ,pi_ERPPOID         =>  vtPoRatio(vi).ERPPOID
+        ,po_GMDATA            =>  vGM
+      );
+      kmpERPGmData.reverseGoodsMovement(
+         pi_GM      =>  vGM
+        ,pi_ContId  =>  pi_ContId
+        ,po_EC      =>  vEC
+        ,po_created =>  vCreated
+      );
+      IF vCreated THEN
+        vCreateOne := TRUE;
+      END IF;
+    END IF;
+    -- case 2, try to reverse last GR by product
+    IF entERP_GMDATA.existMovement(
+       pi_MOVETYPE        =>  entERP_GMDATA.MOVETYPE_GOODSRECEIPTBYPR
+      ,pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMat.ERPMATERIALNR
+      ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMat.ERPCHARGENR
+      ,pi_ERPPOID         =>  vtPoRatio(vi).ERPPOID
+    )
+    THEN
+      -- reverse last GR
+      entERP_GMDATA.selMovement(
+         pi_MOVETYPE        =>  entERP_GMDATA.MOVETYPE_GOODSRECEIPTBYPR
+        ,pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMat.ERPMATERIALNR
+        ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMat.ERPCHARGENR
+        ,pi_ERPPOID         =>  vtPoRatio(vi).ERPPOID
+        ,po_GMDATA          =>  vGM
+      );
+      kmpERPGmData.reverseGoodsMovement(
+         pi_GM      =>  vGM
+        ,pi_contId  =>  pi_ContId
+        ,po_EC      =>  vEC
+        ,po_created =>  vCreated
+      );
+      IF vCreated THEN
+        vCreateOne := TRUE;
+      END IF;
+    END IF;
+  END LOOP;
+
+  IF vCreateOne THEN
+    -- update stock owner
+    entMatPes.setStockOwner(pio_Mat       => pio_MatPrjRec.vMat
+                           ,pi_StockOwner => entMatPES.STOCKOWNER_ERP);
+  END IF;
+
+  po_EC := vEC;
+  po_Created := vCreateOne;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookGRReverse2ME; --====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookBatch2Batch2ME
+--
+-- DESCRIPTION: book goods movement batch to batch for material event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec     material record
+-- @param       pio_EK IN OUT gloDefPrj.typEreigniskontextPrj   event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ERPMatMasterIdOld IN MAT.ERPMATERIALNR%TYPE  old material master
+-- @param       pi_ERPBatchIdOld IN MAT.ERPCHARGENR%TYPE        old ERP batch
+-- @param       pi_Quantity IN ERP_GMDATA.QUANTITY%TYPE         partial quantity
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          goods movement created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-11 created
+--
+--==========================================================================
+PROCEDURE bookBatch2Batch2ME(
+   pio_MatPrjRec        IN  OUT gloDefPrj.typMatPrjRec
+  ,pio_EK               IN  OUT gloDefPrj.typEreigniskontextPrj
+  ,pi_EventId           IN      gloDef.typEventId
+  ,pi_ERPMatMasterIdOld IN      MAT.ERPMATERIALNR%TYPE DEFAULT NULL
+  ,pi_ERPBatchIdOld     IN      MAT.ERPCHARGENR%TYPE   DEFAULT NULL
+  ,pi_Quantity          IN      ERP_GMDATA.QUANTITY%TYPE DEFAULT NULL
+  ,pi_ContId            IN      ERP_CONTROL.CONTAINERID%TYPE
+  ,po_EC                OUT     ERP_CONTROL%ROWTYPE
+  ,po_created           OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookBatch2Batch2ME';
+  vEC                 ERP_CONTROL%ROWTYPE;
+  vCreated            BOOLEAN := FALSE;
+  vCreateOne          BOOLEAN := FALSE;
+  vResult             BOOLEAN;
+  vERPMatMasterIdOld  MAT.ERPMATERIALNR%TYPE  := NULL;
+  vERPBatchIdOld      MAT.ERPCHARGENR%TYPE    := NULL;
+  vMATHIST            MATHIST%ROWTYPE;
+  vQuantity           ERP_GMDATA.QUANTITY%TYPE := NVL(pi_Quantity,pio_MatPrjRec.vMAT.GEW);
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId <'|| pi_EventId.EREIGNISID || '>'
+                || '/' || pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check and get history
+  IF pi_ERPMatMasterIdOld IS NULL
+  AND pi_ERPBatchIdOld IS NULL
+  THEN
+    SELECT NVL(MAX(MATHISTID),-1) INTO vMATHIST.MATHISTID
+    FROM MATHIST
+    WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+    AND EREIGNISIDLAST NOT IN
+      (SELECT EREIGNISID
+        FROM MATEREIGNIS
+        WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+        AND SUBSYSTEM = pio_EK.SUBSYSTEM
+        AND SUBSYSTEMID = pio_EK.SUBSYSTEMID);
+    IF vMATHIST.MATHISTID > 0 THEN
+      tabMATHIST.sel(vMATHIST.MATHISTID,vMATHIST);
+      vERPMatMasterIdOld  :=  vMATHIST.ERPMATERIALNR;
+      vERPBatchIdOld      :=  vMATHIST.ERPCHARGENR;
+    END IF;
+  ELSE
+    vERPMatMasterIdOld  :=  pi_ERPMatMasterIdOld;
+    vERPBatchIdOld      :=  pi_ERPBatchIdOld;
+  END IF;
+
+  -- compare change
+  IF vERPMatMasterIdOld = pio_MatPrjRec.vMAT.ERPMATERIALNR
+  AND vERPBatchIdOld    = pio_MatPrjRec.vMAT.ERPCHARGENR
+  THEN
+    gloLogPrj.traceOut('Batch not changed MatMaster/Batch <'
+                    || vERPMatMasterIdOld || '/' || vERPBatchIdOld
+                    || '>', LOCATION);
+    RETURN;
+  END IF;
+
+  kmpERPGmData.createBatch2Batch(
+     pi_MatPrjRec         =>  pio_MatPrjRec
+    ,pi_ERPMatMasterIdOld =>  vERPMatMasterIdOld
+    ,pi_ERPBatchIdOld     =>  vERPBatchIdOld
+    ,pi_Quantity          =>  vQuantity
+    ,pi_EK                =>  pio_EK
+    ,pi_ContId            =>  pi_ContId
+    ,po_EC                =>  vEC
+    ,po_created           =>  vCreated
+  );
+  IF vCreated THEN
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForGMConfirm'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+    kmpERPMatPrj.bookChar2GM(
+       pi_ECGM  =>  vEC
+      ,pi_EK    =>  pio_EK
+      ,po_EC    =>  vEC
+    );
+  END IF;
+
+  po_EC       := vEC;
+  po_created  := vCreated;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookBatch2Batch2ME; --==================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookMat2Mat2ME
+--
+-- DESCRIPTION: books goods movement material to material for material event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec     material to scrap
+-- @param       pio_EK IN OUT gloDefPrj.typEreigniskontextPrj   event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ERPMatMasterIdOld IN MAT.ERPMATERIALNR%TYPE  old material master
+-- @param       pi_Quantity IN ERP_GMDATA.QUANTITY%TYPE         partial quantity
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          goods movement created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:    bg 2011-05-11 created
+--
+--==========================================================================
+PROCEDURE bookMat2Mat2ME(
+   pio_MatPrjRec        IN  OUT gloDefPrj.typMatPrjRec
+  ,pio_EK               IN  OUT gloDefPrj.typEreigniskontextPrj
+  ,pi_EventId           IN      gloDef.typEventId
+  ,pi_ERPMatMasterIdOld IN      MAT.ERPMATERIALNR%TYPE DEFAULT NULL
+  ,pi_Quantity          IN      ERP_GMDATA.QUANTITY%TYPE DEFAULT NULL
+  ,pi_ContId            IN      ERP_CONTROL.CONTAINERID%TYPE
+  ,po_EC                OUT     ERP_CONTROL%ROWTYPE
+  ,po_created           OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookMat2Mat2ME';
+  vEC                 ERP_CONTROL%ROWTYPE;
+  vCreateOne          BOOLEAN := FALSE;
+  vCreated            BOOLEAN := FALSE;
+  vResult             BOOLEAN;
+  vERPMatMasterIdOld  MAT.ERPMATERIALNR%TYPE  := NULL;
+  vMATHIST            MATHIST%ROWTYPE;
+  vQuantity           ERP_GMDATA.QUANTITY%TYPE := NVL(pi_Quantity,pio_MatPrjRec.vMAT.GEW);
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId <'|| pi_EventId.EREIGNISID || '>'
+                || '/' || pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check and get history
+  IF pi_ERPMatMasterIdOld IS NULL
+  THEN
+    SELECT NVL(MAX(MATHISTID),-1) INTO vMATHIST.MATHISTID
+    FROM MATHIST
+    WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+    AND EREIGNISIDLAST NOT IN
+      (SELECT EREIGNISID
+        FROM MATEREIGNIS
+        WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+        AND SUBSYSTEM = pio_EK.SUBSYSTEM
+        AND SUBSYSTEMID = pio_EK.SUBSYSTEMID);
+    IF vMATHIST.MATHISTID > 0 THEN
+      tabMATHIST.sel(vMATHIST.MATHISTID,vMATHIST);
+      vERPMatMasterIdOld  :=  vMATHIST.ERPMATERIALNR;
+    END IF;
+  ELSE
+    vERPMatMasterIdOld  :=  pi_ERPMatMasterIdOld;
+  END IF;
+
+  -- compare change
+  IF vERPMatMasterIdOld = pio_MatPrjRec.vMAT.ERPMATERIALNR THEN
+    gloLogPrj.traceOut('Material master not changed <'|| vERPMatMasterIdOld
+                    || '>', LOCATION);
+    RETURN;
+  END IF;
+
+  kmpERPGmData.createMat2Mat(
+     pi_MatPrjRec         =>  pio_MatPrjRec
+    ,pi_ERPMatMasterIdOld =>  vERPMatMasterIdOld
+    ,pi_Quantity          =>  vQuantity
+    ,pi_EK                =>  pio_EK
+    ,pi_ContId            =>  pi_ContId
+    ,po_EC                =>  vEC
+    ,po_created           =>  vCreated
+  );
+  IF vCreated THEN
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForGMConfirm'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+    kmpERPMatPrj.bookChar2GM(
+       pi_ECGM  =>  vEC
+      ,pi_EK    =>  pio_EK
+      ,po_EC    =>  vEC
+    );
+  END IF;
+
+  po_EC       := vEC;
+  po_created  := vCreated;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookMat2Mat2ME; --====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    bookStLoc2StLoc2ME
+--
+-- DESCRIPTION:  books goods movement ERP stock location to ERP stock location
+--               for a material event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec     material to scrap
+-- @param       pio_EK IN OUT gloDefPrj.typEreigniskontextPrj   event context
+-- @param       pi_EventId IN gloDef.typEventId              event id
+-- @param       pi_ERPPlantOld IN MAT.ERPWERK%TYPE              old ERP plant
+-- @param       pi_ERPStockLocationOld IN MAT.ERPLAGERORT%TYPE  old ERP stock location
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          goods movement created
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-05-11 created
+--
+--==========================================================================
+PROCEDURE bookStLoc2StLoc2ME(
+  pio_MatPrjRec           IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK                  IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId              IN      gloDef.typEventId
+ ,pi_ERPPlantOld          IN      MAT.ERPWERK%TYPE      DEFAULT NULL
+ ,pi_ERPStockLocationOld  IN      MAT.ERPLAGERORT%TYPE  DEFAULT NULL
+ ,pi_ContId               IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC                   OUT     ERP_CONTROL%ROWTYPE
+ ,po_created              OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookStLoc2StLoc2ME';
+  vEC                   ERP_CONTROL%ROWTYPE;
+  vCreated              BOOLEAN := FALSE;
+  vResult               BOOLEAN;
+  vERPPlantOld          MAT.ERPWERK%TYPE      := NULL;
+  vERPStockLocationOld  MAT.ERPLAGERORT%TYPE  := NULL;
+  vMATHIST              MATHIST%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId <'|| pi_EventId.EREIGNISID || '>'
+                || '/' || pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check and get history
+  IF  pi_ERPStockLocationOld IS NULL
+  AND pi_ERPPlantOld IS NULL
+  THEN
+    SELECT NVL(MAX(MATHISTID),-1) INTO vMATHIST.MATHISTID
+    FROM MATHIST
+    WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+    AND EREIGNISIDLAST NOT IN
+      (SELECT EREIGNISID
+        FROM MATEREIGNIS
+        WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+        AND SUBSYSTEM = pio_EK.SUBSYSTEM
+        AND SUBSYSTEMID = pio_EK.SUBSYSTEMID);
+    IF vMATHIST.MATHISTID > 0 THEN
+      tabMATHIST.sel(vMATHIST.MATHISTID,vMATHIST);
+      vERPStockLocationOld  :=  vMATHIST.ERPLAGERORT;
+      vERPPlantOld          :=  vMATHIST.ERPWERK;
+    END IF;
+  ELSE
+    vERPStockLocationOld  :=  pi_ERPStockLocationOld;
+    vERPPlantOld          :=  pi_ERPPlantOld;
+  END IF;
+
+  -- compare changes
+  IF vERPPlantOld           = pio_MatPrjRec.vMAT.ERPWERK
+  AND vERPStockLocationOld  = pio_MatPrjRec.vMAT.ERPLAGERORT
+  THEN
+    gloLogPrj.traceOut('Batch not moved plant/storLoc <'|| vERPPlantOld
+                    || '/' || vERPStockLocationOld || '>', LOCATION);
+    RETURN;
+  END IF;
+
+  kmpERPGmData.createStLoc2StLoc(
+     pi_MatPrjRec           =>  pio_MatPrjRec
+    ,pi_ERPPlantOld         =>  vERPPlantOld
+    ,pi_ERPStockLocationOld =>  vERPStockLocationOld
+    ,pi_EK                  =>  pio_EK
+    ,pi_ContId              =>  pi_ContId
+    ,po_EC                  =>  vEC
+    ,po_created             =>  vCreated
+  );
+  IF vCreated THEN
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForGMConfirm'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+    kmpERPMatPrj.bookChar2GM(
+       pi_ECGM  =>  vEC
+      ,pi_EK    =>  pio_EK
+      ,po_EC    =>  vEC
+    );
+  END IF;
+
+  po_EC       := vEC;
+  po_created  := vCreated;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookStLoc2StLoc2ME; --==================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookStockDiff2ME
+--
+-- DESCRIPTION: books goods movement ERP stock difference for a material event
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN  OUT gloDefPrj.typMatPrjRec    material record
+-- @param       pio_EK IN  OUT gloDefPrj.typEreigniskontextPrj  event context
+-- @param       pi_EventId IN  gloDef.typEventId             event id
+-- @param       pi_QuantityDiff IN MAT.GEW%TYPE                 weight difference
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE       container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                   last control record
+-- @param       po_Created OUT BOOLEAN                          goods movement created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-11 created
+--
+--==========================================================================
+PROCEDURE bookStockDiff2ME(
+  pio_MatPrjRec   IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK          IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId      IN      gloDef.typEventId
+ ,pi_QuantityDiff IN      MAT.GEW%TYPE  DEFAULT NULL
+ ,pi_ContId               IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC           OUT     ERP_CONTROL%ROWTYPE
+ ,po_created      OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookStockDiff2ME';
+  vEC           ERP_CONTROL%ROWTYPE;
+  vCreated      BOOLEAN := FALSE;
+  vCreateOne    BOOLEAN := FALSE;
+  vResult       BOOLEAN;
+  vQuantityDiff MAT.GEW%TYPE := 0;
+  vMATHIST      MATHIST%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId <'|| pi_EventId.EREIGNISID || '/'
+                  || pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check and get history
+  IF pi_QuantityDiff IS NULL
+  THEN
+    SELECT NVL(MAX(MATHISTID),-1) INTO vMATHIST.MATHISTID
+    FROM MATHIST
+    WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+    AND EREIGNISIDLAST NOT IN
+      (SELECT EREIGNISID
+        FROM MATEREIGNIS
+        WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+        AND SUBSYSTEM = pio_EK.SUBSYSTEM
+        AND SUBSYSTEMID = pio_EK.SUBSYSTEMID);
+    IF vMATHIST.MATHISTID > 0 THEN
+      tabMATHIST.sel(vMATHIST.MATHISTID,vMATHIST);
+      vQuantityDiff  := pio_MatPrjRec.vMAT.GEW - vMATHIST.GEW;
+    END IF;
+  ELSE
+    vQuantityDiff :=  pi_QuantityDiff;
+  END IF;
+
+  -- check difference
+  IF vQuantityDiff = 0
+  THEN
+    gloLogPrj.traceOut('Weigth not changed <'|| pio_MatPrjRec.vMAT.GEW || '>'
+      , LOCATION);
+    RETURN;
+  END IF;
+
+  kmpERPGmData.createStockDiff(
+     pi_MatPrjRec         =>  pio_MatPrjRec
+    ,pi_Quantity          =>  vQuantityDiff
+    ,pi_EK                =>  pio_EK
+    ,pi_ContId            =>  pi_ContId
+    ,po_EC                =>  vEC
+    ,po_created           =>  vCreated
+  );
+  IF vCreated THEN
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForGMConfirm'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+    kmpERPMatPrj.bookChar2GM(
+       pi_ECGM  =>  vEC
+      ,pi_EK    =>  pio_EK
+      ,po_EC    =>  vEC
+    );
+  END IF;
+
+  po_EC       := vEC;
+  po_created  := vCreated;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookStockDiff2ME; --====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookBlockBatch2ME
+--
+-- DESCRIPTION: books goods movement document for blocking and unblocking
+--
+-- PARAMETER:
+-- @aparam      pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec   material record
+-- @aparam      pio_EK IN OUT gloDefPrj.typEreigniskontextPrj event context
+-- @aparam      pi_EventId IN gloDef.typEventId            event id
+-- @aparam      pi_StockTypeOld IN MAT.BESTANDSART%TYPE       old stock type
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE     container ID
+-- @aparam      po_EC OUT ERP_CONTROL%ROWTYPE                 last control record
+-- @aparam      po_Created OUT BOOLEAN                        goods movement created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-11 created
+--
+--==========================================================================
+PROCEDURE bookBlockBatch2ME(
+  pio_MatPrjRec   IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK          IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId      IN      gloDef.typEventId
+ ,pi_StockTypeOld IN      MAT.BESTANDSART%TYPE  DEFAULT NULL
+ ,pi_ContId       IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC           OUT     ERP_CONTROL%ROWTYPE
+ ,po_created      OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookBlockBatch2ME';
+  vEC           ERP_CONTROL%ROWTYPE;
+  vCreated      BOOLEAN := FALSE;
+  vResult       BOOLEAN;
+  vStockTypeOld MAT.BESTANDSART%TYPE := NULL;
+  vMATHIST      MATHIST%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId <'|| pi_EventId.EREIGNISID || '/'
+                  || pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check and get history
+  IF vStockTypeOld IS NULL
+  THEN
+    SELECT NVL(MAX(MATHISTID),-1) INTO vMATHIST.MATHISTID
+    FROM MATHIST
+    WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+    AND EREIGNISIDLAST NOT IN
+      (SELECT EREIGNISID
+        FROM MATEREIGNIS
+        WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+        AND SUBSYSTEM = pio_EK.SUBSYSTEM
+        AND SUBSYSTEMID = pio_EK.SUBSYSTEMID);
+    IF vMATHIST.MATHISTID > 0 THEN
+      tabMATHIST.sel(vMATHIST.MATHISTID,vMATHIST);
+      vStockTypeOld  :=  vMATHIST.BESTANDSART;
+    END IF;
+  ELSE
+    vStockTypeOld  :=  pi_StockTypeOld;
+  END IF;
+
+  -- compare changes
+  IF vStockTypeOld = pio_MatPrjRec.vMAT.BESTANDSART
+  THEN
+    gloLogPrj.traceOut('Stock type not changed <'|| vStockTypeOld || '>'
+      , LOCATION);
+    RETURN;
+  END IF;
+
+  kmpERPGmData.createBlockBatch(
+     pi_MatPrjRec         =>  pio_MatPrjRec
+    ,pi_StockTypeOld      =>  vStockTypeOld
+    ,pi_EK                =>  pio_EK
+    ,pi_ContId            =>  pi_ContId
+    ,po_EC                =>  vEC
+    ,po_created           =>  vCreated
+  );
+  IF vCreated THEN
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForGMConfirm'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+    kmpERPMatPrj.bookChar2GM(
+       pi_ECGM  =>  vEC
+      ,pi_EK    =>  pio_EK
+      ,po_EC    =>  vEC
+    );
+  END IF;
+
+  po_EC       := vEC;
+  po_created  := vCreated;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookBlockBatch2ME; --===================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   bookRestrStock2ME
+--
+-- DESCRIPTION: books goods movement document to change to restricted or
+--              unrestricted stock
+--
+-- PARAMETER:
+-- @param       pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec   material record
+-- @param       pio_EK IN OUT gloDefPrj.typEreigniskontextPrj event context
+-- @param       pi_EventId IN gloDef.typEventId            event id
+-- @param       pi_OrderIdOld IN MAT.AU_NRIST%TYPE            old sales order
+-- @param       pi_OrderItemIdOld IN MAT.UPOS_NRIST%TYPE      old sales order item
+-- @param       pi_ContId IN ERP_CONTROL.CONTAINERID%TYPE     container ID
+-- @param       po_EC OUT ERP_CONTROL%ROWTYPE                 last control record
+-- @param       po_Created OUT BOOLEAN                        goods movement created
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-11 created
+--
+--==========================================================================
+PROCEDURE bookRestrStock2ME(
+  pio_MatPrjRec     IN  OUT gloDefPrj.typMatPrjRec
+ ,pio_EK            IN  OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId        IN      gloDef.typEventId
+ ,pi_OrderIdOld     IN      MAT.AU_NRIST%TYPE DEFAULT NULL
+ ,pi_OrderItemIdOld IN      MAT.UPOS_NRIST%TYPE DEFAULT NULL
+ ,pi_ContId         IN      ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC             OUT     ERP_CONTROL%ROWTYPE
+ ,po_created        OUT     BOOLEAN
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookRestrStock2ME';
+  vEC             ERP_CONTROL%ROWTYPE;
+  vCreated        BOOLEAN := FALSE;
+  vResult         BOOLEAN;
+  vOrderIdOld     MAT.AU_NRIST%TYPE   := NULL;
+  vOrderItemIdOld MAT.UPOS_NRIST%TYPE := NULL;
+  vMATHIST        MATHIST%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EventId/MatId <'|| pi_EventId.EREIGNISID || '/'
+                  || pio_MatPrjRec.vMAT.ME_ID || '>', LOCATION);
+
+  -- check and get history
+  IF pi_OrderIdOld IS NULL
+  AND pi_OrderItemIdOld IS NULL
+  THEN
+    SELECT NVL(MAX(MATHISTID),-1) INTO vMATHIST.MATHISTID
+    FROM MATHIST
+    WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+    AND EREIGNISIDLAST NOT IN
+      (SELECT EREIGNISID
+        FROM MATEREIGNIS
+        WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+        AND SUBSYSTEM = pio_EK.SUBSYSTEM
+        AND SUBSYSTEMID = pio_EK.SUBSYSTEMID);
+    IF vMATHIST.MATHISTID > 0 THEN
+      tabMATHIST.sel(vMATHIST.MATHISTID,vMATHIST);
+      vOrderIdOld     :=  vMATHIST.AU_NRIST;
+      vOrderItemIdOld :=  vMATHIST.UPOS_NRIST;
+    END IF;
+  ELSE
+    vOrderIdOld     :=  pi_OrderIdOld;
+    vOrderItemIdOld :=  pi_OrderItemIdOld;
+  END IF;
+
+  -- compare changes
+  IF vOrderIdOld = pio_MatPrjRec.vMAT.AU_NRIST
+  AND vOrderItemIdOld = pio_MatPrjRec.vMAT.UPOS_NRIST
+  THEN
+    gloLogPrj.traceOut('Stock restriction not changed OrderIdOld/OrderItemIdOld <'
+                    || vOrderIdOld || '/' || vOrderItemIdOld || '>' , LOCATION);
+    RETURN;
+  END IF;
+
+  kmpERPGmData.createRestrStock(
+     pi_MatPrjRec         =>  pio_MatPrjRec
+    ,pi_OrderIdOld        =>  vOrderIdOld
+    ,pi_OrderItemIdOld    =>  vOrderItemIdOld
+    ,pi_EK                =>  pio_EK
+    ,pi_ContId            =>  pi_ContId
+    ,po_EC                =>  vEC
+    ,po_created           =>  vCreated
+  );
+  IF vCreated THEN
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForGMConfirm'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+    kmpERPMatPrj.bookChar2GM(
+       pi_ECGM  =>  vEC
+      ,pi_EK    =>  pio_EK
+      ,po_EC    =>  vEC
+    );
+  END IF;
+
+  po_EC       := vEC;
+  po_created  := vCreated;
+  gloLogPrj.traceOut('Last ControlID <'|| vEC.CONTROLID || '>', LOCATION);
+
+END bookRestrStock2ME; --===================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    getERPUnit
+--
+-- DESCRIPTION: gets the ERP unit for a Goods Movement
+--
+-- EXCEPTIONS:  none
+--
+-- PARAMETER:
+-- @oaram       pi_ControlId  IN  ERP_GMDATA.CONTROLID%TYPE control ID
+-- @param       pi_GM_Id      IN  ERP_GMDATA.GMITEMID%TYPE  GM ID
+--
+-- @return      ERP Data Unit
+--
+-- HISTORY:     bg 2011-08-02 created
+--
+--==========================================================================
+FUNCTION getERPUnit(
+  pi_ControlId  IN  ERP_GMDATA.CONTROLID%TYPE
+ ,pi_GM_Id      IN  ERP_GMDATA.GMITEMID%TYPE
+)
+RETURN DD_VLUNIT.DATAUNIT%TYPE
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'getERPUnit';
+  vUNIT       DD_VLUNIT.DATAUNIT%TYPE;
+  vERP_GMDATA ERP_GMDATA%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId/GM_Id <'|| pi_ControlId || '/'
+                  || pi_GM_Id || '>', LOCATION);
+
+  IF NOT tabERP_GMDATA.exist(pi_ControlId,pi_GM_Id) THEN
+    -- set default
+    gloLogPrj.traceOut('ERP unit default <'|| kmpERPDefPRJ.SAP_UNIT_KG || '>'
+                      , LOCATION);
+    RETURN kmpERPDefPRJ.SAP_UNIT_KG;
+  END IF;
+  tabERP_GMDATA.sel(pi_ControlId,pi_GM_Id,vERP_GMDATA);
+
+  -- try to get it from component
+  FOR vi IN
+    (SELECT WEIGHTCONFUNIT
+      FROM  ERP_COMP
+      WHERE ERPFA_NR  = vERP_GMDATA.ERPPOID
+      AND   MAT_ST_ID = vERP_GMDATA.ERPMATMASTERID)
+  LOOP
+    IF NOT vi.WEIGHTCONFUNIT IS NULL THEN
+      gloLogPrj.traceOut('ERP unit from component <'|| vi.WEIGHTCONFUNIT || '>'
+                        , LOCATION);
+      RETURN vi.WEIGHTCONFUNIT;
+    END IF;
+  END LOOP;
+
+  -- set default
+  gloLogPrj.traceOut('ERP unit default <'|| kmpERPDefPRJ.SAP_UNIT_KG || '>', LOCATION);
+  RETURN kmpERPDefPRJ.SAP_UNIT_KG;
+
+END getERPUnit; --==========================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getME_ID2ERPCharge
+--
+-- DESCRIPTION: returns ME_ID found to ERPChargeNr, ERPWERK, ERPMATERIALNR.
+--              tripen input parameter guranties the unique identification
+--              returns NULL if  no data found
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     usr 2012-11-28 created
+--
+-- @param pi_ERPChargeNr   ERP batch number
+-- @param pi_ERPWerk       ERP plant
+-- @param pi_ERPMaterialNr ERP material master
+-- @return  Mat.ME_ID      NULL on no data found
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION getME_ID2ERPCharge (
+  pi_ERPChargeNr     IN   MAT.ERPCHARGENR%TYPE
+ ,pi_ERPWerk         IN   MAT.ERPWERK%TYPE
+ ,pi_ERPMaterialNr   IN   MAT.ERPMATERIALNR%TYPE
+)
+ RETURN Mat.ME_ID%TYPE
+
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'getME_ID2ERPCharge';
+  vME_ID   MAT.Me_ID%Type;
+  vMat     MAT%ROWTYPE;
+BEGIN
+
+
+ IF  isMatKnownToPES(pi_ERPChargeNr     => pi_ERPChargeNr
+                    ,pi_ERPWerk         => pi_ERPWerk
+                    ,pi_ERPMaterialNr   => pi_ERPMaterialNr
+                    ,po_MAT             => vMat)
+ THEN
+   gloLogPrj.trace(entMatPesprj.toString(vMat) , LOCATION);
+   RETURN vMat.Me_ID;
+ ELSE
+  RETURN NULL;
+ END IF;
+
+
+END getME_ID2ERPCharge; --=================================================
+
+-- =========================================================================
+END kmpERPMatPrj;
+
+/
+

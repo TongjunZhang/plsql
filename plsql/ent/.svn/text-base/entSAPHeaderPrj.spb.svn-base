@@ -1,0 +1,677 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+entSAPHeaderPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     entSAPHeaderPrj
+--
+-- DESCRIPTION: User exits for handling related to ERPHeader table
+--
+--   To be used with  ERPControl core packages without a need to
+--   take care of the the project specific naming of the ERP
+--   header table
+--
+-- HISTORY:     wf 2010-02-01 created
+--              moer 2010-06-23 rename entSAPHeaderPrj -> entERPHeaderPrj
+--                              add existSAPHeader2ControlId (moved from kmpERPCheck)
+--              moer 2010-06-28 add insSAPHeader, updSAPHeaderOnSend (moved from kmpSAP)
+--              moer 2010-07-02 rename entERPHeaderPrj -> entSAPHeaderPrj
+--              bgi  2011-0808  getSendControl and updateSendControl for synchronous calls
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'entSAPHeaderPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+
+-- =========================================================================
+--
+-- FUNCTION:    getHeaderTlgId
+--
+-- DESCRIPTION: returns a TlgId used with SAP header.
+--              default is taken as 'P'||ERP_HEADER_TLGID_SQ
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     wf 2010-01-22 created
+--
+-- @param pi_EC    ERP_CONTROL rowtype for project decisions to TlgId
+-- @return         VARCHAR2 containing TlgID
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION getHeaderTlgId (
+  pi_EC   IN  ERP_CONTROL%ROWTYPE
+)
+RETURN VARCHAR2
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getHeaderTlgId';
+  vTlgId  VARCHAR2(100) := NULL;
+
+BEGIN
+--  gloLogPrj.traceIn(' ', LOCATION);
+     SELECT ERP_HEADER_TLGID_SQ.NEXTVAL INTO vTlgId FROM DUAL;
+     -- provide  a prefix  P for PES or PSI  with TlgID because
+     -- after starting up a fresh system  both parties migth start
+     -- messages  by 1 and  for any checks on header TlgISd this  should be
+     -- distinguishable for the senden and the receiving system
+     vTlgId  := 'P'||vTlgID;
+
+--  gloLogPrj.traceOut(' v <'|| glo.to_Varchar(v)|| '>', LOCATION);
+  RETURN (vTlgId);
+END getHeaderTlgId; -- =====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    ins
+--
+-- DESCRIPTION:  insert into SAPT_SAPHEADER table
+
+--
+-- HISTORY:      nk 2008-05-30  created
+--               wf 2010-01-22  moved from kmpSAP, pi_SapHeaer added
+--
+-- @param pi_ControlId  ERP_CONTROL table identification
+-- @param pi_SAPHeader  SAP HEADER type, Default is null
+--                      if NULL  init values are taken from ERP_CONTROL row
+--
+-- @throws gloErr4GLO.raiseRowNotExist
+--
+-- =========================================================================
+PROCEDURE ins(
+  pi_ControlId IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_SAPHeader IN typSAPHeader  DEFAULT NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'ins';
+  vEC     ERP_CONTROL%ROWTYPE;
+  vHeader typSAPHeader;
+BEGIN
+  gloLogPrj.traceIn('pi_ControlId <'||pi_ControlId||'>', LOCATION);
+
+  -- select for control entry
+  tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- set input values or initialize using control entry
+  vHeader.CONTROLID  := NVL(pi_SAPHeader.ControlId, vEC.ControlId);
+  vHeader.TLGNAME    := NVL(pi_SAPHeader.TlgName,   vEC.MESSAGETYPE);
+  vHeader.SENDER     := NVL(pi_SAPHeader.Sender,    kmpERPDefPrj.TLG_PARTNER_PES);
+  vHeader.RECEIVER   := NVL(pi_SAPHeader.Receiver,  kmpERPDefPrj.TLG_PARTNER_SAP);
+  vHeader.TLGID      := NVL(pi_SAPHeader.TlgId,     getHeaderTlgId(vEC));
+  vHeader.TLGNAME    := NVL(pi_SAPHeader.TlgName,   entDDSAP_ACTION.getTlgKind(vEC.Action));
+  vHeader.DATESEND   := NVL(pi_SAPHeader.DATESEND,  kmpERPUtilsPrj.convDate2DateString(sysdate));
+  vHeader.TIMESEND   := NVL(pi_SAPHeader.TIMESEND,  kmpERPUtilsPrj.convDate2TimeString(sysdate));
+  vHeader.STATUS     := pi_SAPHeader.STATUS;   -- or project specific
+  vHeader.FREEUSE1   := NVL(pi_SAPHeader.FreeUse1, vEC.ERSTELLER); -- or project specific
+  vHeader.FREEUSE2   := NVL(pi_SAPHeader.FreeUse2, vEC.SUBSYSTEM); -- or project specific
+  vHeader.FREEUSE3   := NVL(pi_SAPHeader.FreeUse3, vEC.SUBSYSTEMID); -- or project specific
+  vHeader.FREEUSE4   := pi_SAPHeader.FreeUse4; -- or project specific
+  vHeader.FREEUSE5   := pi_SAPHeader.FreeUse5; -- or project specific
+  vHeader.XCONTROLID := NVL(pi_SAPHeader.XControlId, vEC.ControlId);
+
+  --vHeader.SIBBID   := -- filled by trigger;
+  --vHeader.TLGMSGID := -- filled after stored to TCQ by generated gen package;
+  --vHeader.TLGLEN   := -- project must be filled afer store to TCQ if required;
+
+  -- insert
+  tabSAPT_SAPHEADER.ins(vHeader);
+
+END ins; -- ================================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    existHeader4ControlId
+--
+-- DESCRIPTION: returns TRUE if SAPHeader entry exists
+--
+-- HISTORY:     nk 2009-10-02 created
+--              wf 2010-01-22 moved from kmpSAP
+--
+-- @param pi_ControlId  ERP_CONTROL identifyer used with SAPT_SAPHEADER to be checked
+-- @return BOOLEAN      TRUE if header exists to ControlID otherwise FALSE
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION existHeader4ControlId(
+ pi_ControlId   IN  ERP_CONTROL.CONTROLID%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'existHeader4ControlId';
+  vExist  BOOLEAN := FALSE;
+  vCount INTEGER := 0;
+BEGIN
+  SELECT COUNT(*) INTO vCount
+    FROM SAPT_SAPHEADER
+   WHERE CONTROLID   = pi_ControlId;
+
+  IF vCount > 0
+  THEN
+    vExist := TRUE;
+  ELSE
+    vExist := FALSE;
+  END IF;
+
+  RETURN (vExist);
+END existHeader4ControlId; -- ==============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    existSAPHeader2ControlId
+--
+-- DESCRIPTION: returns TRUE if a SAPT_SAPHEADER exists to ControlId
+--
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     wf 2009-03-29 created
+--
+-- =========================================================================
+FUNCTION existSAPHeader2ControlId(
+  pi_ControlId   IN  ERP_CONTROL.CONTROLID%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'existSAPHeader2ControlId';
+  vExist  BOOLEAN := FALSE;
+  vCount  NUMBER  := 0;
+BEGIN
+--  gloLogPrj.traceIn(' ', LOCATION);
+
+  SELECT COUNT(*) INTO vCount FROM SAPT_SAPHEADER
+   WHERE CONTROLID = pi_CONTROLID
+     AND ROWNUM   <= 1;
+
+  IF vCount >0 THEN
+    vEXIST := TRUE;
+  ELSE
+    vEXIST := FALSE;
+  END IF;
+
+--  gloLogPrj.traceOut(' vExist <'|| glo.to_Varchar(vExist)|| '>', LOCATION);
+  RETURN (vExist);
+
+END existSAPHeader2ControlId; -- ===========================================
+
+-- =========================================================================
+--
+-- FUNCTION:    existHeaderRow
+--
+-- DESCRIPTION: returns TRUE if header row exists and
+--              fetch entry from header table to unique TlgId of telegram header
+--
+-- EXCEPTION:   gloERR4ERP.raiseERPMsgError
+--
+-- HISTORY:     wf 2008-07-10 created
+--
+-- =========================================================================
+FUNCTION existHeaderRow(
+  pi_TlgId      IN      SAPT_SAPHeader.TlgId%TYPE
+ ,pio_HeaderRow IN  OUT SAPT_SAPHeader%ROWTYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'existHeaderRow';
+  vExist  BOOLEAN := FALSE;
+  vCount INTEGER := 0;
+  vTlgInfo      gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+
+  gloLogPrj.traceIN('pi_TlgId=<' ||pi_TlgId ||
+    '>, vTlgInfo.Id=<'||vTlgInfo.Id||
+    '>, vTlgInfo.dtReceived=<'||to_char(vTlgInfo.dtReceived,'DD.MM.YYYY hh24:mi:ss')||
+    '>', LOCATION);
+
+  pio_HeaderRow := NULL;
+
+  -- check pi_TlgId is important for multi queue processing where
+  -- to all TCQ the TlgId must be unique by using number ranges
+  IF  pi_TlgId IS NULL THEN
+    gloLogPrj.traceOut('pi_TlgId is NULL', LOCATION);
+    gloERR4ERP.raiseERPMsgError(pi_Text => 'pi_TlgId is NULL ' );
+  END IF;
+
+  -- <<< SIBB-CUSTOMIZE >>>
+  -- check criteria for Resent (are all SAPT_SAPHeader values like TlgMsgId, TlgId, TlgEnqDate set in project ??)
+
+  -- check header information TlgId to telegram is unique
+  -- TlgId and TlgName are unique  even if there are multiple TCQs used
+  SELECT COUNT(*) INTO vCount
+    FROM SAPT_SAPHeader
+   WHERE TlgMsgId   = TO_CHAR(vTlgInfo.Id)
+     AND NVL(TlgId,pi_TlgId) = pi_TlgId   -- NVL: in cases, if SAPT_SAPHeader.TlgId is not set
+     AND TlgEnqDate = vTlgInfo.dtReceived
+     AND ROWNUM <= 2;
+
+  IF vCount = 0 THEN
+    vExist := FALSE;
+    gloLogPrj.trace('not exist SAPT_SAPHeader  <'||
+                     TO_CHAR(vTlgInfo.Id) ||'/'|| pi_TlgId || ' '||
+                     TO_CHAR(vTlgInfo.dtReceived,'YYYY-MM-DD HH24:MI:SS')||
+                     '>',LOCATION);
+
+  ELSIF vCount = 2 THEN
+    gloLogPrj.err('SAPT_SAPHeader.TlgId is not unique - resent - '||
+                  'last entry is taken', LOCATION);
+--    gloERR4ERP.raiseERPMsgError(pi_Text => 'SAPT_SAPHeader is not unique <'||
+--                                TO_CHAR(vTlgInfo.Id) ||'/'|| pi_TlgId ||
+--                                TO_CHAR(vTlgInfo.dtReceived,'YYYY-MM-DD HH24:MI:SS')||'>');
+
+    -- read header information
+    -- loop for safety reasons because of artificial <SIBBID> to table
+    FOR viHeader IN (SELECT * FROM SAPT_SAPHeader
+                      WHERE TlgMsgId   = TO_CHAR(vTlgInfo.Id)
+                        AND TlgId      = pi_TlgId
+                        AND TlgEnqDate = vTlgInfo.dtReceived
+                      ORDER BY SIBBID DESC)
+    LOOP
+      pio_HeaderRow  := viHeader;
+      vExist := TRUE;
+      EXIT;
+    END LOOP;
+
+  ELSE -- count =1
+    vExist := TRUE;
+
+    SELECT * INTO pio_HeaderRow
+      FROM SAPT_SAPHeader
+     WHERE TlgMsgId  = TO_CHAR(vTlgInfo.Id)
+       AND NVL(TlgId,pi_TlgId) = pi_TlgId   -- NVL: in cases, if SAPT_SAPHeader.TlgId is not set
+       AND TlgEnqDate = vTlgInfo.dtReceived;
+
+  END IF; -- vCountTlgId
+
+  gloLogPrj.traceOUT('SAPT_SAPHeader.Id <'  ||pio_HeaderRow.SIBBID ||
+                     '> vExist <'|| glo.to_Varchar(vExist)|| '>', LOCATION);
+  RETURN (vExist);
+END existHeaderRow;
+
+-- =========================================================================
+--
+-- FUNCTION:    isTlgHandled4Resent
+--
+-- DESCRIPTION: returns TRUE if telegram is identified as resent telegram
+--              and handled as resent in ERP_CONTROL. Values for checking are
+--              retrieved from global variable by gloTlg.getTlgInfo:
+--
+--              1.  resent by process again from TlgView
+--                  MsgId/EnqDate/TlgId of SAPT_HEADERROW eaquals incomming message
+--                  so  flag for resent is set because the telegram must not
+--                  be stored again into SAPT_tables.
+--                  ERP_CONTROL for controlId and this msg id is updated to
+--                  state received.
+--
+--              2.  resent by enqeuing again from TlgView
+--                  MsgId/EnqDate/TlgId of SAPT_HEADERROW does not eaqual to incomming message
+--                  the telegram is stored again into SAPT_tables with new
+--                  message Id but same control ID
+--                  ERP_CONTROL for the controlID is updated with new msg id
+--                  and state received
+--
+-- EXCEPTION:   gloERR4ERP.raiseERPMsgError
+--              raised: if pi_TlgId is NULL
+--                      if ERP_CONTROL to header row is missing
+--
+-- HISTORY:       wf 2008-07-10 created
+--                wf 2009-02-26 parameter reduced, exceptions added
+--                            checking adjusted to TlgMsgId, TlgId, TlgEnqDate
+--                wf 2012-04-11 with Mulitsystem  the procedure is used with
+--                              dynamic SQL the return value  BOOLEAN is not allowed
+--                              and must be changed to VARCHAR2
+-- =========================================================================
+FUNCTION isTlgHandled4Resent(
+  pi_TlgId      IN     SAPT_SAPHEADER.TLGID%TYPE
+ ,po_ControlID     OUT ERP_CONTROL.ControlId%TYPE
+)
+RETURN  VARCHAR2
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'isTlgHandled4Resent';
+  vIsResent         BOOLEAN := FALSE;
+  vHeaderRow        SAPT_SAPHeader%ROWTYPE;
+  vEC               ERP_CONTROL%ROWTYPE;
+BEGIN
+--  gloLogPrj.traceIn('pi_TlgId <'|| pi_TlgId || '>', LOCATION);
+
+  po_ControlId := NULL;
+
+  -- check if telegram already has been stored - sender will be set always
+  -- header row is fetched by information from gloTlgInfo
+  IF existHeaderRow (pi_TlgId      => pi_TlgId
+                    ,pio_HeaderRow => vHeaderRow)
+  THEN
+    IF tabERP_CONTROL.exist(vHeaderRow.ControlId)
+    THEN
+      po_ControlID := vHeaderRow.ControlId;
+      vIsResent    := TRUE;
+
+      -- update for resent
+      tabERP_CONTROL.sel(vHeaderRow.ControlId, vEC);
+      vEC.Remark := SUBSTR(('tlg resent '|| vEC.Remark),1, 1000);
+      vEC.State  := entERP_Control.STATE_RECEIVED;
+      vEC.ErrorInfo := NULL;
+      vEC.ERPInfo   := NULL;
+
+      tabERP_CONTROL.upd(vEC);
+
+    ELSE
+      gloERR4ERP.raiseERPMsgError(pi_Text => 'no ERP_CONTROL entry to controlId <'||
+                                              vHeaderRow.ControlId ||'>');
+    END IF;
+  ELSE
+    vIsResent := FALSE;
+  END IF;
+
+  gloLogPrj.traceOut(' vIsResent <'    || glo.to_Varchar(vIsResent)      ||
+                     '> po_ControlId <'|| po_ControlID || '>', LOCATION);
+  RETURN (glo.to_VARCHAR(vIsResent));
+
+END isTlgHandled4Resent; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    updSAPHeaderOnSend
+--
+-- DESCRIPTION:  update for SAPT_SAPHEADER table on telegram send
+--               default is true for setting tlgId from sequence
+--               ERP_HEADER_TLGID_SQ and DTSend from sysdate formated
+--               as defined in kmpERPDefPrj
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-07  created
+--
+--==========================================================================
+PROCEDURE updSAPHeaderOnSend(
+  pi_ControlId IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_setTlgId  IN BOOLEAN  := TRUE
+ ,pi_setDtSend IN BOOLEAN  := TRUE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'updSAPHeaderOnSend';
+  vHeader SAPT_SAPHEADER%ROWTYPE;
+  vUpdate BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('pi_ControlId <'||pi_ControlId||
+                    '> set TlgId <' || glo.To_VarChar(pi_setTlgId) ||
+                    '> set DtSend <'|| glo.To_VarChar(pi_setDtSend)||
+                    '>', LOCATION);
+
+  SELECT * INTO vHeader
+    FROM SAPT_SAPHEADER
+   WHERE CONTROLID = pi_ControlId;
+
+  IF pi_setTlgId THEN
+    SELECT ERP_HEADER_TLGID_SQ.nextVal INTO vHeader.TlgId FROM DUAL ;
+    vUpdate := TRUE;
+  END IF;
+
+  IF pi_setDTSEND THEN
+    vHeader.DATESEND :=  kmpERPUtilsPrj.convDate2DateString(sysdate);
+    vHeader.TIMESEND :=  kmpERPUtilsPrj.convDate2TimeString(sysdate);
+    vUpdate := TRUE;
+  END IF;
+
+  IF vUpdate THEN
+    tabSAPT_SAPHEADER.upd(vHeader);
+    gloLogPrj.traceOut('SIBBID >'  || vHeader.SIBBID ||
+                       '> TlgId <' || vHeader.TlgId  ||
+                       '> DTSend <'|| vHeader.DATESEND ||
+                       ' ' || vHeader.TIMESEND || '>', LOCATION);
+  ELSE
+     gloLogPrj.traceOut(' ', LOCATION);
+  END IF;
+
+EXCEPTION
+  WHEN NO_DATA_FOUND THEN
+    GloErr4GLO.raiseRowNotExist(pi_TABLE      => 'SAPT_SAPHEADER'
+                               ,pi_PRIMARYKEY => 'ControlId='||pi_ControlId);
+  WHEN TOO_MANY_ROWS THEN
+    GloErr4GLO.raiseTooManyRows(pi_TABLENAME  => 'SAPT_SAPHEADER'
+                               ,pi_PRIMARYKEY => 'ControlId='||pi_ControlId);
+END updSAPHeaderOnSend; -- =================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insSAPHeader
+--
+-- DESCRIPTION:  insert for SAPT-SAPHEADER table
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      nk 2008-05-30  created
+--
+--==========================================================================
+PROCEDURE insSAPHeader(
+  pi_ControlId IN ERP_CONTROL.CONTROLID%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insSAPHeader';
+  vEC     ERP_CONTROL%ROWTYPE;
+  vHeader SAPT_SAPHEADER%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('pi_ControlId <'||pi_ControlId||'>', LOCATION);
+
+  -- select
+  tabERP_CONTROL.sel(pi_ControlId, vEC);
+  -- EXCEPTION gloErr4GLO.raiseRowNotExist
+  -- initialize
+  vHeader.CONTROLID := vEC.ControlId;
+  vHeader.TLGNAME := vEC.MESSAGETYPE;
+  vHeader.SENDER := kmpERPDefPrj.TLG_PARTNER_PES;
+  vHeader.RECEIVER := kmpERPDefPrj.TLG_PARTNER_SAP;
+
+  -- <<< PRJ-CUSTOMIZED >>>
+  -- vHeader.IDOCTYP := vEC.MESSAGETYPE;
+  -- vHeader.MESTYP := 'ZPP_MLD';
+  -- vHeader.SNDPOR := 'TRFC';
+  -- vHeader.SNDPRT := 'LS';
+  -- vHeader.SNDPRN := 'FR06PES';
+  --
+  -- vHeader.RCVPRT := 'LS';
+  -- vHeader.RCVPRN := 'FR06PES';
+
+  -- IF gloParameterPRJ.getSystem() = 'PROD' THEN
+  --   vHeader.RCVPOR := 'SAPP40';
+  -- ELSE
+  --   vHeader.RCVPOR := 'SAPK40';
+  -- END IF;
+
+  -- insert
+  tabSAPT_SAPHEADER.ins(vHeader);
+  -- EXCEPTION gloErr4GLO.raiseRowExist
+END insSAPHeader; -- =======================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getSendControl
+--
+-- DESCRIPTION: returns the ERP Control record to XCONTROLID of the answer
+--              message.
+--              Used for synchronous service calls in the ARB/ANW process
+--
+-- HISTORY:     bg 2010-07-27 created
+--
+-- @param pi_EC IN ERP_CONTROL%ROWTYPE  control record of answer message
+-- @return      ERP_CONTROL             control record of send message
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION getSendControl (
+  pi_EC   IN  ERP_CONTROL%ROWTYPE
+)
+RETURN ERP_CONTROL%ROWTYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getSendControl';
+  vEC     ERP_CONTROL%ROWTYPE := NULL;
+  vHeader SAPT_SAPHEADER%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('pi_ControlId <'|| pi_EC.CONTROLID ||'>', LOCATION);
+
+  -- select header
+  IF NOT existHeader4ControlId(pi_EC.CONTROLID)
+  THEN
+    gloLogPrj.traceOut('No header found - ControlId <'|| pi_EC.CONTROLID ||'>'
+                      , LOCATION);
+    RETURN vEC;
+  END IF;
+
+  SELECT * INTO vHeader
+    FROM SAPT_SAPHEADER
+    WHERE CONTROLID = pi_EC.CONTROLID;
+
+  IF NOT tabERP_Control.exist(vHeader.XCONTROLID)
+  THEN
+    gloLogPrj.traceOut('No control found - ControlId <'|| vHeader.XCONTROLID ||'>'
+                      , LOCATION);
+    RETURN vEC;
+  END IF;
+
+  tabERP_Control.sel(vHeader.XCONTROLID,vEC);
+
+  gloLogPrj.traceOut('send ControlId <'|| vEC.CONTROLID ||'>', LOCATION);
+  RETURN vEC;
+
+END getSendControl; -- =====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:     L_error2Control
+--
+-- DESCRIPTION:   handover header error info to send control
+--
+-- HISTORY:       bg 2010-07-27 created
+--
+-- @param pio_EC    IN OUT ERP_CONTROL%ROWTYPE control record
+-- @param pi_Header IN     SAPT_HEADER%ROWTYPE SAP header
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE L_error2Control (
+  pio_EC    IN OUT  ERP_CONTROL%ROWTYPE
+ ,pi_Header IN      SAPT_SAPHEADER%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_error2Control';
+BEGIN
+  gloLogPrj.traceIn('pi_ControlId <'  || pio_EC.CONTROLID   ||'>'
+                  || 'errID <'        || pi_Header.ERRORID  ||'>'
+                  || 'errInfo <'      || pi_Header.ERRINFO  ||'>'
+                  , LOCATION);
+
+  -- project specific error handling
+
+  IF pi_Header.ERRORID LIKE 'A%'
+  OR pi_Header.ERRORID LIKE 'E%'
+  THEN
+    pio_EC.ERRORINFO  := pi_Header.ERRINFO;
+    pio_EC.ERPINFO    := NULL;
+    pio_EC.STATE      := entERP_Control.STATE_ERROR;
+  ELSE
+    pio_EC.ERRORINFO  := NULL;
+    pio_EC.ERPINFO    := pi_Header.ERRINFO;
+    pio_EC.STATE      := entERP_Control.STATE_OK;
+  END IF;
+
+  gloLogPrj.traceOut('errInfo <' || pio_EC.ERRORINFO || '>', LOCATION);
+
+END L_error2Control; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   updateSendControl
+--
+-- DESCRIPTION: handover header data from answer to send message control
+--              and reverse.
+--              Used for synchronous service calls in the ARB/ANW process
+
+--
+-- HISTORY:     bg 2010-07-27 created
+--
+-- @param pi_EC IN ERP_CONTROL%ROWTYPE control record of answer message
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE updateSendControl (
+  pio_EC   IN OUT ERP_CONTROL%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'updateSendControl';
+  vECAnw  ERP_CONTROL%ROWTYPE := NULL;
+  vEC     ERP_CONTROL%ROWTYPE := NULL;
+  vHeader SAPT_SAPHEADER%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('pi_ControlId <'|| pio_EC.CONTROLID ||'>', LOCATION);
+
+  vECAnw := pio_EC;
+
+  -- select header
+  IF NOT existHeader4ControlId(vECAnw.CONTROLID)
+  THEN
+    gloLogPrj.traceOut('No header found - ControlId <'|| vECAnw.CONTROLID ||'>'
+                      , LOCATION);
+    RETURN;
+  END IF;
+
+  SELECT * INTO vHeader
+    FROM SAPT_SAPHEADER
+    WHERE CONTROLID = vECAnw.CONTROLID;
+
+  IF NOT tabERP_Control.exist(vHeader.XCONTROLID)
+  THEN
+    gloLogPrj.traceOut('No control found - ControlId <'|| vHeader.XCONTROLID ||'>'
+                      , LOCATION);
+    RETURN;
+  END IF;
+
+  tabERP_Control.sel(vHeader.XCONTROLID,vEC);
+
+  -- update answer
+  vECAnw.CONTROLIDREF := vEC.CONTROLID;
+  vECAnw.MOVETYPE     := vEC.MOVETYPE;
+  vECAnw.GMCODE       := vEC.GMCODE;
+  vECAnw.ME_ID        := vEC.ME_ID;
+  vECAnw.FA_NR        := vEC.FA_NR;
+  vECAnw.ERPFA_NR     := vEC.ERPFA_NR;
+  vECAnw.SEARCHINFO   := vEC.SEARCHINFO;
+  vECAnw.FREEUSE1     := vEC.FREEUSE1;
+  vECAnw.FREEUSE2     := vEC.FREEUSE2;
+  vECAnw.FREEUSE3     := vEC.FREEUSE3;
+  L_error2Control (pio_EC     =>  vECAnw
+                  ,pi_Header  =>  vHeader);
+  tabERP_Control.upd(vECAnw);
+
+  -- update send
+  vEC.CONTROLIDREF    := vECAnw.CONTROLID;
+  vEC.MSGIDANSWER     := vECAnw.MSGID;
+  vEC.DTANSWER        := vECAnw.ERSTELLDATUM;  -- nearly
+  vEC.STATE           := entERP_Control.STATE_FINISHED;
+  L_error2Control (pio_EC     =>  vEC
+                  ,pi_Header  =>  vHeader);
+  tabERP_Control.upd(vEC);
+
+  pio_EC := vECAnw;
+
+  gloLogPrj.traceOut('send ControlId <'|| vEC.CONTROLID ||'>', LOCATION);
+
+END updateSendControl; -- ==================================================
+
+-- =========================================================================
+END entSAPHeaderPrj;
+/

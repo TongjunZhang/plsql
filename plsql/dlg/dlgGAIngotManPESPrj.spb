@@ -1,0 +1,312 @@
+CREATE OR REPLACE PACKAGE BODY dlgGAIngotManPESPrj AS
+-- ===========================================================================
+-- Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:      dlgGAIngotManPESPrj
+--
+-- DESCRIPTION:
+--
+-- BESCHREIBUNG: Diese Package ist zustig
+--
+-- Remark:       Package responsible for generic actions of Quality
+--
+-- USAGE EXAMPLE:
+--
+-- HISTORY:     mpoh 7.8.2013 CREATED
+--
+-- last update $Author: jfan $ $Date: 2013-12-09 18:15:42 +0800 (周一, 09 十二月 2013) $ $Revision: 1358 $
+--
+-- ===========================================================================
+--
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'dlgGAIngotManPESPrj.';
+
+MASK_LOCALNUMBER_SEQ      CONSTANT VARCHAR2(4) := '0000';
+-- Globale Konstanten
+-- ------------------
+--
+-- Globale Typen
+-- -------------
+--
+-- Globale Variablen
+-- -----------------
+--
+-- =========================================================================
+--
+-- FUNCTION:      L_getIngotLocalId
+--
+-- DESCRIPTION:   creates a new ingot local Id available for the dialog
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:       jc 2013-01-29 created
+--
+-- @param pi_Anlage          - calling line
+-- @param pi_IsEmRec         - local Id for emergency receipt (Yes/No)
+-- @param po_MatBezeichnung  - new generated local Id
+-- @param pi_MeId            - internal material Id
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+FUNCTION L_getIngotLocalId(
+  pi_GRADE            IN   MAT.GRADE%TYPE,
+  pi_ME_ID            IN   MAT.ME_ID%TYPE := NULL
+)RETURN VARCHAR
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'getLocalId';
+  vSeq      INTEGER;
+  vLocalId  MAT.BEZEICHNUNG%TYPE := NULL;
+BEGIN
+  gloLogPrj.traceIn('MeId <'||pi_ME_ID||'>', LOCATION);
+
+  SELECT LOCALNUMBER_EM_REC_SQ.NEXTVAL INTO vSeq FROM DUAL;
+  vLocalId := pi_GRADE || RTRIM(LTRIM(TO_CHAR(vSeq, MASK_LOCALNUMBER_SEQ)));
+
+  return vLocalId;
+
+  gloLogPrj.traceOut('LocalId <'||vLocalId||'>', LOCATION);
+END L_getIngotLocalId;
+-- =========================================================================
+--
+-- PROCEDURE:   checkReceipt
+--
+-- DESCRIPTION: Check receipt.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     sp 2012-09-11 created
+--
+-- @param pi_DlgContext      dialog context -> see comment to TypRDlgContext
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE checkIngotReceipt (
+  pi_DlgContext IN TypRDlgContext4Metals
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'checkIngotReceipt';
+BEGIN
+  gloLogPrj.TraceIn('', LOCATION);
+
+  gloLogPrj.TraceOut('', LOCATION);
+END checkIngotReceipt;
+-- =========================================================================
+--
+-- PROCEDURE:   handleReceipt
+--
+-- DESCRIPTION: Perform handler of ingot receipt action.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     sp 2012-09-11 created
+--
+-- @param pi_DlgContext      dialog context -> see comment to TypRDlgContext
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE handleIngotReceipt (
+  pi_DlgContext IN      TypRDlgContext4Metals,
+  pio_DlgResult IN OUT  TypTDlgResult4Metals
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'handleIngotReceipt';
+  vEK              gloDefPrj.typEreigniskontextPrj := kmpDDGTOMAPCtx.vgEventContext;
+  vLO              gloDefPES.typLagerort           := kmpDDGTOMAPCtx.vgYard;
+  vLocationRec     LOCATION_VD%ROWTYPE;
+  vMatPrjRec       gloDefPrj.TypMatprjRec;
+  vPK              VARCHAR2(20);
+  vMgEnableFlag    BOOLEAN;
+BEGIN
+  gloLogPrj.TraceIn('', LOCATION);
+
+  --selected new location
+  IF (kmpDDGTOMAPCtx.TgLocation.COUNT > 0) THEN
+    -- fill location data for id
+    FOR vIdx IN 1 .. kmpDDGTOMAPCtx.tgLocation.count()
+    LOOP
+      SELECT * INTO kmpDDGTOMAPCtx.tgLocation(vIdx) FROM LOCATION_VD WHERE ID = kmpDDGTOMAPCtx.tgLocation(vIdx).ID;
+    END LOOP;
+
+    vLocationRec := kmpDDGTOMAPCtx.tgLocation(kmpDDGTOMAPCtx.tgLocation.FIRST);
+    -- transfer to lagerort
+    vLO.FeldBez  := vLocationRec.FeldBez;
+    vLO.ReiheBez := vLocationRec.ReiheBez;
+    vLO.PlatzBez := vLocationRec.PlatzBez;
+    vLO.LageNr   := vLocationRec.LageNr;
+  END IF;
+
+  -- data concerning the receipted material, entered by user in screen
+  vMatPrjRec.vMat := kmpDDGTOMAPCtx.tgMatNew(kmpDDGTOMAPCtx.tgMatNew.FIRST);
+
+  -- check if necessary values are given
+  IF NVL(vMatPrjRec.vMat.Gew,0) = 0
+  THEN
+    gloErr4PES.raiseWeightAndLengthMissing();
+  END IF;
+
+  -- Disable Material genealogy
+  vMgEnableFlag                 := kmpPES.FLAGINFORMMATGENEALOGY;
+  kmpPES.FLAGINFORMMATGENEALOGY := FALSE;
+
+  -- book the emergency receipt
+  kmpPES.MatNotvereinnahmung(pio_MatPrjRec => vMatPrjRec,
+                             pi_Lock       => glo.FLAG_YES,
+                             pio_EK        => vEK,
+                             pi_Lagerort   => vLO);
+
+  IF vMatPrjRec.vMat.MGNodeID IS NOT NULL THEN
+    kmpMG.tagNode(vMatPrjRec.vMat.MGNodeID, entMatPESprj.MgMESTag_EMERGENCY_RECEIPT);
+  END IF;
+
+  -- Enable after processing
+  kmpPES.FLAGINFORMMATGENEALOGY := vMgEnableFlag;
+
+  gloLogPrj.TraceOut('', LOCATION);
+END handleIngotReceipt;
+
+-- =========================================================================
+--
+-- PROCEDURE:   checkDrossIngotReceipt
+--
+-- DESCRIPTION: Check receipt.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     sp 2012-09-11 created
+--
+-- @param pi_DlgContext      dialog context -> see comment to TypRDlgContext
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE checkDrossIngotReceipt (
+  pi_DlgContext IN TypRDlgContext4Metals
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'checkDrossIngotReceipt';
+BEGIN
+  gloLogPrj.TraceIn('', LOCATION);
+
+  gloLogPrj.TraceOut('', LOCATION);
+END checkDrossIngotReceipt;
+
+-- =========================================================================
+--
+-- PROCEDURE:   handleDrossIngotReceipt
+--
+-- DESCRIPTION: Perform handler of dross ingot receipt action.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     sp 2012-09-11 created
+--
+-- @param pi_DlgContext      dialog context -> see comment to TypRDlgContext
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE handleDrossIngotReceipt (
+  pi_DlgContext IN      TypRDlgContext4Metals,
+  pio_DlgResult IN OUT  TypTDlgResult4Metals
+)
+IS
+  LOCATION     CONSTANT gloLog.typLocation := PACKNAME||'handleDrossIngotReceipt';
+vEK              gloDefPrj.typEreigniskontextPrj := kmpDDGTOMAPCtx.vgEventContext;
+  vLO              gloDefPES.typLagerort           := kmpDDGTOMAPCtx.vgYard;
+  vLocationRec     LOCATION_VD%ROWTYPE;
+  vMatPrjRec       gloDefPrj.TypMatprjRec;
+  vPK              VARCHAR2(20);
+  vANZ_STUECKE     MAT.ANZ_STUECKE%TYPE;
+  vMgEnableFlag    BOOLEAN;
+BEGIN
+  gloLogPrj.TraceIn('', LOCATION);
+
+  --selected new location
+  IF (kmpDDGTOMAPCtx.TgLocation.COUNT > 0) THEN
+    -- fill location data for id
+    FOR vIdx IN 1 .. kmpDDGTOMAPCtx.tgLocation.count()
+    LOOP
+      SELECT * INTO kmpDDGTOMAPCtx.tgLocation(vIdx) FROM LOCATION_VD WHERE ID = kmpDDGTOMAPCtx.tgLocation(vIdx).ID;
+    END LOOP;
+
+    vLocationRec := kmpDDGTOMAPCtx.tgLocation(kmpDDGTOMAPCtx.tgLocation.FIRST);
+    -- transfer to lagerort
+    vLO.FeldBez  := vLocationRec.FeldBez;
+    vLO.ReiheBez := vLocationRec.ReiheBez;
+    vLO.PlatzBez := vLocationRec.PlatzBez;
+    vLO.LageNr   := vLocationRec.LageNr;
+  END IF;
+
+  -- data concerning the receipted material, entered by user in screen
+  vMatPrjRec.vMat := kmpDDGTOMAPCtx.tgMatNew(kmpDDGTOMAPCtx.tgMatNew.FIRST);
+
+  -- check if necessary values are given
+  IF NVL(vMatPrjRec.vMat.Gew,0) = 0
+  THEN
+    gloErr4PES.raiseWeightAndLengthMissing();
+  END IF;
+
+  -- get amount of dross ingot receipt
+  vANZ_STUECKE := vMatPrjRec.vMat.ANZ_STUECKE;
+
+  -- Disable Material genealogy
+  vMgEnableFlag                 := kmpPES.FLAGINFORMMATGENEALOGY;
+  kmpPES.FLAGINFORMMATGENEALOGY := FALSE;
+
+  -- loop receipt ingot
+  FOR vIdx IN 1..vANZ_STUECKE
+  LOOP
+    -- set ANZ_STUECKE=1
+    vMatPrjRec.vMat.ANZ_STUECKE := 1;
+    -- generate dross ingot local id
+    vMatPrjRec.vMat.BEZEICHNUNG := L_getIngotLocalID(vMatPrjRec.vMat.GRADE);
+    -- clean up some data
+    vMatPrjRec.vMat.ME_ID       := NULL;
+    vMatPrjRec.vMat.ERPCHARGENR       := NULL;
+    -- book the emergency receipt
+    kmpPES.MatNotvereinnahmung(pio_MatPrjRec => vMatPrjRec,
+                               pi_Lock       => glo.FLAG_YES,
+                               pio_EK        => vEK,
+                               pi_Lagerort   => vLO);
+
+    IF vMatPrjRec.vMat.MGNodeID IS NOT NULL THEN
+      kmpMG.tagNode(vMatPrjRec.vMat.MGNodeID, entMatPESprj.MgMESTag_EMERGENCY_RECEIPT);
+    END IF;
+  END LOOP;
+
+  -- Enable after processing
+  kmpPES.FLAGINFORMMATGENEALOGY := vMgEnableFlag;
+
+  gloLogPrj.TraceOut('', LOCATION);
+END handleDrossIngotReceipt;
+
+-- ===========================================================================
+END dlgGAIngotManPESPrj;
+/
+
+

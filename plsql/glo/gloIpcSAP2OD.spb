@@ -1,0 +1,80 @@
+CREATE OR REPLACE PACKAGE BODY
+gloIpcSAP2OD AS
+-- ===========================================================================
+--
+-- Copyright (C) 2012 PSI Metals
+--
+-- PACKAGE:     gloIpcSAP2OD
+--
+-- DESCRIPTION: Project specific constants and services for the inter process
+--              communication between MES and L2 (coating line)
+--
+--              @NOWRAP
+--
+-- ===========================================================================
+
+-- local constants
+PACKNAME CONSTANT VARCHAR2(32) := 'gloIpcSAP2OD.';
+
+-- ===========================================================================
+--
+-- PROCEDURE:    sendMesg_GEN_TLG_SAP2OD
+--
+-- DESCRIPTION:  Sends a message to a process TCL_GEN
+--
+-- HISTORY:      KJ 2012-07-03 created
+--
+-- ===========================================================================
+PROCEDURE sendMesg_GEN_TLG_SAP2OD (
+  pi_MesgBuf  IN  typMesgBuf_GEN_TLG_SAP2OD,
+  pi_Prio     IN  INTEGER DEFAULT IPC_DEFAULT_PRIO
+)
+IS
+  LOCATION   CONSTANT gloLog.typContext := PACKNAME||'sendMesg_GEN_TLG_SAP2OD';
+  vMesgBuf   gloIpc.typMesgBuf;
+BEGIN
+  gloIpc.resetBuffer (vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.Command,      vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Transaction,  vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FunctionCode, vMesgBuf);
+
+  gloIpc.sendMesg(PROC_GEN_TLG_SAP2OD,
+                  IPC_MESGCODE_GEN_TLG,
+                  vMesgBuf,
+                  pi_Prio);
+
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_GEN_TLG_SAP2OD
+--
+-- DESCRIPTION:  Converts the message buffer (Prozess TCL_GEN)
+--
+-- Extracts the elements of the message buffer and stores them in the
+-- appropriate structure.
+--
+-- HISTORY:      KJ 2012-07-03 created
+--
+-- ===========================================================================
+PROCEDURE konvMesgBuf_GEN_TLG_SAP2OD (
+  pi_MesgBuf  IN   gloIpc.typMesgBuf,
+  po_MesgBuf  OUT  typMesgBuf_GEN_TLG_SAP2OD
+)
+IS
+  LOCATION   CONSTANT gloLog.typContext := PACKNAME||'konvMesgBuf_GEN_TLG_SAP2OD';
+  vMesgBuf   gloIpc.typMesgbuf;
+BEGIN
+
+  vMesgBuf := pi_MesgBuf;
+
+  gloIpc.unpackMesg (po_MesgBuf.Command,      vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Transaction,  vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FunctionCode, vMesgBuf);
+
+END;
+
+-- ===========================================================================
+END gloIpcSAP2OD;
+

@@ -1,0 +1,1084 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-25 18:23:23 +0800 #$ $Revision: 1192 $
+kmpSAPGenMMPrj  AS
+-- =========================================================================
+--              Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:     kmpSAPGenMMPrj
+--
+-- DESCRIPTION: package to handle business functionality
+--              to telegrams from SAP
+--
+-- HISTORY:     VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- =========================================================================
+-- @NOWRAP
+
+-- Local constants
+-- ---------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpSAPGenMMPrj.';
+
+
+-- Procedures overview
+-- -------------------
+--  PROCEDURE insForBCharsGetDetailReq
+--  PROCEDURE addToBCharsGetDetailReq
+--  PROCEDURE insForBatchCharsSnd
+--  PROCEDURE addToBatchCharsSnd
+--  PROCEDURE insForConsumpSnd
+--  PROCEDURE addToConsumpSnd
+--  PROCEDURE insForGoodsMvmtCreateSnd
+--  PROCEDURE addToGoodsMvmtCreateSnd
+--  PROCEDURE insForPurchOrderCreateSnd
+--  PROCEDURE addToPurchOrderCreateSnd
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_BCharsGetDetailReq
+--
+-- DESCRIPTION:  for message BCharsGetDetailReq insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_BCharsGetDetailReq(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_BCHARSGETDETAILREQ    IN OUT tabSAPT_BCHARSGETDETAILREQ.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_BCharsGetDetailReq';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_BCharsGetDetailReq.COUNT <'||
+  --                pio_tSAPT_BCharsGetDetailReq.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_BCharsGetDetailReq.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_BCharsGetDetailReq(1) := NULL;
+    pio_tSAPT_BCharsGetDetailReq(1).CONTROLID := pi_ControlId;
+    tabSAPT_BCharsGetDetailReq.ins(pio_tSAPT_BCharsGetDetailReq(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_BCharsGetDetailReq.COUNT
+    LOOP
+      pio_tSAPT_BCharsGetDetailReq(vi).CONTROLID := pi_ControlID;
+      tabSAPT_BCharsGetDetailReq.ins(pio_tSAPT_BCharsGetDetailReq(vi));
+    END LOOP ; -- SAPT_BCharsGetDetailReq
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_BCharsGetDetailReq; -- =======================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_BatchCharsSnd
+--
+-- DESCRIPTION:  for message BatchCharsSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_BatchCharsSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_BATCHCHARSSND         IN OUT tabSAPT_BATCHCHARSSND.typTabRow
+  ,pio_tSAPT_Z_BATCH_CHAR          IN OUT tabSAPT_Z_BATCH_CHAR.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_BatchCharsSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_BatchCharsSnd.COUNT <'||
+  --                pio_tSAPT_BatchCharsSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_BatchCharsSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_BatchCharsSnd(1) := NULL;
+    pio_tSAPT_BatchCharsSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_BatchCharsSnd.ins(pio_tSAPT_BatchCharsSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_BatchCharsSnd.COUNT
+    LOOP
+      pio_tSAPT_BatchCharsSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_BatchCharsSnd.ins(pio_tSAPT_BatchCharsSnd(vi));
+    END LOOP ; -- SAPT_BatchCharsSnd
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_BATCH_CHAR.COUNT <'||
+  --                pio_tSAPT_Z_BATCH_CHAR.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_BATCH_CHAR.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_BATCH_CHAR(1) := NULL;
+    pio_tSAPT_Z_BATCH_CHAR(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_BATCH_CHAR.ins(pio_tSAPT_Z_BATCH_CHAR(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_BATCH_CHAR.COUNT
+    LOOP
+      pio_tSAPT_Z_BATCH_CHAR(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_BATCH_CHAR.ins(pio_tSAPT_Z_BATCH_CHAR(vi));
+    END LOOP ; -- SAPT_Z_BATCH_CHAR
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_BatchCharsSnd; -- ============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_ConsumpSnd
+--
+-- DESCRIPTION:  for message ConsumpSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_ConsumpSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_CONSUMPSND            IN OUT tabSAPT_CONSUMPSND.typTabRow
+  ,pio_tSAPT_Z_CONSUMP_CHAR        IN OUT tabSAPT_Z_CONSUMP_CHAR.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_ConsumpSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_ConsumpSnd.COUNT <'||
+  --                pio_tSAPT_ConsumpSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_ConsumpSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_ConsumpSnd(1) := NULL;
+    pio_tSAPT_ConsumpSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_ConsumpSnd.ins(pio_tSAPT_ConsumpSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_ConsumpSnd.COUNT
+    LOOP
+      pio_tSAPT_ConsumpSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_ConsumpSnd.ins(pio_tSAPT_ConsumpSnd(vi));
+    END LOOP ; -- SAPT_ConsumpSnd
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_CONSUMP_CHAR.COUNT <'||
+  --                pio_tSAPT_Z_CONSUMP_CHAR.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_CONSUMP_CHAR.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_CONSUMP_CHAR(1) := NULL;
+    pio_tSAPT_Z_CONSUMP_CHAR(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_CONSUMP_CHAR.ins(pio_tSAPT_Z_CONSUMP_CHAR(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_CONSUMP_CHAR.COUNT
+    LOOP
+      pio_tSAPT_Z_CONSUMP_CHAR(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_CONSUMP_CHAR.ins(pio_tSAPT_Z_CONSUMP_CHAR(vi));
+    END LOOP ; -- SAPT_Z_CONSUMP_CHAR
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_ConsumpSnd; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_GoodsMvmtCreateSnd
+--
+-- DESCRIPTION:  for message GoodsMvmtCreateSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_GoodsMvmtCreateSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_GM_CODE               IN OUT tabSAPT_GM_CODE.typTabRow
+  ,pio_tSAPT_GM_HEAD_01            IN OUT tabSAPT_GM_HEAD_01.typTabRow
+  ,pio_tSAPT_GM_ITEM_CREATE        IN OUT tabSAPT_GM_ITEM_CREATE.typTabRow
+  ,pio_tSAPT_GOODSMVMTCREATESND    IN OUT tabSAPT_GOODSMVMTCREATESND.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_GoodsMvmtCreateSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_GM_CODE.COUNT <'||
+  --                pio_tSAPT_GM_CODE.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_GM_CODE.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_GM_CODE(1) := NULL;
+    pio_tSAPT_GM_CODE(1).CONTROLID := pi_ControlId;
+    tabSAPT_GM_CODE.ins(pio_tSAPT_GM_CODE(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_GM_CODE.COUNT
+    LOOP
+      pio_tSAPT_GM_CODE(vi).CONTROLID := pi_ControlID;
+      tabSAPT_GM_CODE.ins(pio_tSAPT_GM_CODE(vi));
+    END LOOP ; -- SAPT_GM_CODE
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_GM_HEAD_01.COUNT <'||
+  --                pio_tSAPT_GM_HEAD_01.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_GM_HEAD_01.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_GM_HEAD_01(1) := NULL;
+    pio_tSAPT_GM_HEAD_01(1).CONTROLID := pi_ControlId;
+    tabSAPT_GM_HEAD_01.ins(pio_tSAPT_GM_HEAD_01(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_GM_HEAD_01.COUNT
+    LOOP
+      pio_tSAPT_GM_HEAD_01(vi).CONTROLID := pi_ControlID;
+      tabSAPT_GM_HEAD_01.ins(pio_tSAPT_GM_HEAD_01(vi));
+    END LOOP ; -- SAPT_GM_HEAD_01
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_GM_ITEM_CREATE.COUNT <'||
+  --                pio_tSAPT_GM_ITEM_CREATE.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_GM_ITEM_CREATE.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_GM_ITEM_CREATE(1) := NULL;
+    pio_tSAPT_GM_ITEM_CREATE(1).CONTROLID := pi_ControlId;
+    tabSAPT_GM_ITEM_CREATE.ins(pio_tSAPT_GM_ITEM_CREATE(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_GM_ITEM_CREATE.COUNT
+    LOOP
+      pio_tSAPT_GM_ITEM_CREATE(vi).CONTROLID := pi_ControlID;
+      tabSAPT_GM_ITEM_CREATE.ins(pio_tSAPT_GM_ITEM_CREATE(vi));
+    END LOOP ; -- SAPT_GM_ITEM_CREATE
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_GoodsMvmtCreateSnd.COUNT <'||
+  --                pio_tSAPT_GoodsMvmtCreateSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_GoodsMvmtCreateSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_GoodsMvmtCreateSnd(1) := NULL;
+    pio_tSAPT_GoodsMvmtCreateSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_GoodsMvmtCreateSnd.ins(pio_tSAPT_GoodsMvmtCreateSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_GoodsMvmtCreateSnd.COUNT
+    LOOP
+      pio_tSAPT_GoodsMvmtCreateSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_GoodsMvmtCreateSnd.ins(pio_tSAPT_GoodsMvmtCreateSnd(vi));
+    END LOOP ; -- SAPT_GoodsMvmtCreateSnd
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_GoodsMvmtCreateSnd; -- =======================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_PurchOrderCreateSnd
+--
+-- DESCRIPTION:  for message PurchOrderCreateSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_PurchOrderCreateSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_PURCHORDERCREATESND   IN OUT tabSAPT_PURCHORDERCREATESND.typTabRow
+  ,pio_tSAPT_Z_PRCOMPONENT         IN OUT tabSAPT_Z_PRCOMPONENT.typTabRow
+  ,pio_tSAPT_Z_PRHEADER            IN OUT tabSAPT_Z_PRHEADER.typTabRow
+  ,pio_tSAPT_Z_PRITEM              IN OUT tabSAPT_Z_PRITEM.typTabRow
+  ,pio_tSAPT_Z_PRITEM_CHAR         IN OUT tabSAPT_Z_PRITEM_CHAR.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_PurchOrderCreateSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_PurchOrderCreateSnd.COUNT <'||
+  --                pio_tSAPT_PurchOrderCreateSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_PurchOrderCreateSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_PurchOrderCreateSnd(1) := NULL;
+    pio_tSAPT_PurchOrderCreateSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_PurchOrderCreateSnd.ins(pio_tSAPT_PurchOrderCreateSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_PurchOrderCreateSnd.COUNT
+    LOOP
+      pio_tSAPT_PurchOrderCreateSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_PurchOrderCreateSnd.ins(pio_tSAPT_PurchOrderCreateSnd(vi));
+    END LOOP ; -- SAPT_PurchOrderCreateSnd
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_PRCOMPONENT.COUNT <'||
+  --                pio_tSAPT_Z_PRCOMPONENT.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_PRCOMPONENT.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_PRCOMPONENT(1) := NULL;
+    pio_tSAPT_Z_PRCOMPONENT(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_PRCOMPONENT.ins(pio_tSAPT_Z_PRCOMPONENT(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_PRCOMPONENT.COUNT
+    LOOP
+      pio_tSAPT_Z_PRCOMPONENT(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_PRCOMPONENT.ins(pio_tSAPT_Z_PRCOMPONENT(vi));
+    END LOOP ; -- SAPT_Z_PRCOMPONENT
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_PRHEADER.COUNT <'||
+  --                pio_tSAPT_Z_PRHEADER.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_PRHEADER.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_PRHEADER(1) := NULL;
+    pio_tSAPT_Z_PRHEADER(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_PRHEADER.ins(pio_tSAPT_Z_PRHEADER(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_PRHEADER.COUNT
+    LOOP
+      pio_tSAPT_Z_PRHEADER(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_PRHEADER.ins(pio_tSAPT_Z_PRHEADER(vi));
+    END LOOP ; -- SAPT_Z_PRHEADER
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_PRITEM.COUNT <'||
+  --                pio_tSAPT_Z_PRITEM.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_PRITEM.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_PRITEM(1) := NULL;
+    pio_tSAPT_Z_PRITEM(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_PRITEM.ins(pio_tSAPT_Z_PRITEM(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_PRITEM.COUNT
+    LOOP
+      pio_tSAPT_Z_PRITEM(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_PRITEM.ins(pio_tSAPT_Z_PRITEM(vi));
+    END LOOP ; -- SAPT_Z_PRITEM
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_PRITEM_CHAR.COUNT <'||
+  --                pio_tSAPT_Z_PRITEM_CHAR.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_PRITEM_CHAR.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_PRITEM_CHAR(1) := NULL;
+    pio_tSAPT_Z_PRITEM_CHAR(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_PRITEM_CHAR.ins(pio_tSAPT_Z_PRITEM_CHAR(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_PRITEM_CHAR.COUNT
+    LOOP
+      pio_tSAPT_Z_PRITEM_CHAR(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_PRITEM_CHAR.ins(pio_tSAPT_Z_PRITEM_CHAR(vi));
+    END LOOP ; -- SAPT_Z_PRITEM_CHAR
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_PurchOrderCreateSnd; -- ======================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForBCharsGetDetailReq
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram BCharsGetDetailReq
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForBCharsGetDetailReq(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForBCharsGetDetailReq';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_BCharsGetDetailReq               tabSAPT_BCharsGetDetailReq.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+    -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+    IF tabPRODUCTIONJOURNAL.exist(vEC.PJID)
+    THEN
+      tabPRODUCTIONJOURNAL.sel(vEC.PJID, vPJ);
+    ELSE
+      vPJ.MATHISTIDOUTPUTNACHHER := NULL;
+    END IF;
+
+    IF NVL(vPJ.MATHISTIDOUTPUTNACHHER, -1) > 0
+    THEN -- select by history
+      tabMATHIST.sel(vPJ.MATHISTIDOUTPUTNACHHER, vMATHIST);
+      vtMAT(1).ME_ID := vMATHIST.ME_ID;
+      vtMAT(1).ERPWERK := vMATHIST.ERPWERK;
+      vtMAT(1).ERPCHARGENR := vMATHIST.ERPCHARGENR;
+      vtMAT(1).ERPMATERIALNR := vMATHIST.ERPMATERIALNR;
+
+
+    ELSE
+      IF tabMAT.exist(vEC.ME_ID)
+      THEN
+        tabMAT.sel(vEC.ME_ID, vtMAT(1));
+
+      END IF;
+    END IF;
+    gloLogPrj.trace('#MAT <' || vtMAT.COUNT || '> ', LOCATION);
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchBCharsGetDetailReq(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_BCHARSGETDETAILREQ  => vtSAPT_BCHARSGETDETAILREQ
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_BCharsGetDetailReq(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_BCHARSGETDETAILREQ  => vtSAPT_BCHARSGETDETAILREQ
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForBCharsGetDetailReq; -- ===========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToBCharsGetDetailReq
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram BCharsGetDetailReq
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToBCharsGetDetailReq(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToBCharsGetDetailReq';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_BCharsGetDetailReq       SAPT_BCharsGetDetailReq%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToBCharsGetDetailReq; -- ============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForBatchCharsSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram BatchCharsSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForBatchCharsSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForBatchCharsSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_BatchCharsSnd                    tabSAPT_BatchCharsSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+  vtSAPT_Z_BATCH_CHAR                     tabSAPT_Z_BATCH_CHAR.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+  vtMAT                                   tabMAT.typTabRow;
+  vtMATMERKMAL                            tabMATMERKMAL.typTabRow;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+    -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+    IF tabPRODUCTIONJOURNAL.exist(vEC.PJID)
+    THEN
+      tabPRODUCTIONJOURNAL.sel(vEC.PJID, vPJ);
+    ELSE
+      vPJ.MATHISTIDOUTPUTNACHHER := NULL;
+    END IF;
+
+    IF NVL(vPJ.MATHISTIDOUTPUTNACHHER, -1) > 0
+    THEN -- select by history
+      tabMATHIST.sel(vPJ.MATHISTIDOUTPUTNACHHER, vMATHIST);
+      vtMAT(1).ME_ID := vMATHIST.ME_ID;
+      vtMAT(1).ERPWERK := vMATHIST.ERPWERK;
+      vtMAT(1).ERPCHARGENR := vMATHIST.ERPCHARGENR;
+      vtMAT(1).ERPMATERIALNR := vMATHIST.ERPMATERIALNR;
+
+      vMHMpos := 0;
+      FOR viMHM IN (
+        SELECT *
+          FROM MATHISTMERKMAL
+         WHERE MATHISTID = vPJ.MATHISTIDOUTPUTNACHHER
+         ORDER BY MERKMALSNAME
+      )
+      LOOP
+        vMHMpos := vMHMpos + 1;
+        vtMATMERKMAL(vMHMpos).MERKMALSNAME := viMHM.MERKMALSNAME;
+        vtMATMERKMAL(vMHMpos).MERKMALSWERT := viMHM.MERKMALSWERT;
+      END LOOP;
+    ELSE
+      IF tabMAT.exist(vEC.ME_ID)
+      THEN
+        tabMAT.sel(vEC.ME_ID, vtMAT(1));
+
+        SELECT * BULK COLLECT INTO vtMATMERKMAL
+          FROM MATMERKMAL
+         WHERE ME_ID = vEC.ME_ID
+         ORDER BY MERKMALSNAME;
+      END IF;
+    END IF;
+    gloLogPrj.trace('#MAT <' || vtMAT.COUNT || '> ' ||
+                    '#MATMERKMAL <' || vtMATMERKMAL.COUNT || '>', LOCATION);
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchBatchCharsSnd(
+                 pi_Action                     => pi_Action
+                ,pi_tMAT                       => vtMAT
+                ,pi_tMATMERKMAL                => vtMATMERKMAL
+                ,pio_tSAPT_BATCHCHARSSND       => vtSAPT_BATCHCHARSSND
+                ,pio_tSAPT_Z_BATCH_CHAR        => vtSAPT_Z_BATCH_CHAR
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_BatchCharsSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_BATCHCHARSSND       => vtSAPT_BATCHCHARSSND
+                ,pio_tSAPT_Z_BATCH_CHAR        => vtSAPT_Z_BATCH_CHAR
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForBatchCharsSnd; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToBatchCharsSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram BatchCharsSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToBatchCharsSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToBatchCharsSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_BatchCharsSnd            SAPT_BatchCharsSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+  -- vSAPT_Z_BATCH_CHAR             SAPT_Z_BATCH_CHAR%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToBatchCharsSnd; -- =================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForConsumpSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram ConsumpSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForConsumpSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForConsumpSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_ConsumpSnd                       tabSAPT_ConsumpSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+  vtSAPT_Z_CONSUMP_CHAR                   tabSAPT_Z_CONSUMP_CHAR.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchConsumpSnd(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_CONSUMPSND          => vtSAPT_CONSUMPSND
+                ,pio_tSAPT_Z_CONSUMP_CHAR      => vtSAPT_Z_CONSUMP_CHAR
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_ConsumpSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_CONSUMPSND          => vtSAPT_CONSUMPSND
+                ,pio_tSAPT_Z_CONSUMP_CHAR      => vtSAPT_Z_CONSUMP_CHAR
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForConsumpSnd; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToConsumpSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram ConsumpSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToConsumpSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToConsumpSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_ConsumpSnd               SAPT_ConsumpSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+  -- vSAPT_Z_CONSUMP_CHAR           SAPT_Z_CONSUMP_CHAR%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToConsumpSnd; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForGoodsMvmtCreateSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram GoodsMvmtCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForGoodsMvmtCreateSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForGoodsMvmtCreateSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_GM_CODE                          tabSAPT_GM_CODE.typTabRow;
+  vtSAPT_GM_HEAD_01                       tabSAPT_GM_HEAD_01.typTabRow;
+  vtSAPT_GM_ITEM_CREATE                   tabSAPT_GM_ITEM_CREATE.typTabRow;
+  vtSAPT_GoodsMvmtCreateSnd               tabSAPT_GoodsMvmtCreateSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchGoodsMvmtCreateSnd(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_GM_CODE             => vtSAPT_GM_CODE
+                ,pio_tSAPT_GM_HEAD_01          => vtSAPT_GM_HEAD_01
+                ,pio_tSAPT_GM_ITEM_CREATE      => vtSAPT_GM_ITEM_CREATE
+                ,pio_tSAPT_GOODSMVMTCREATESND  => vtSAPT_GOODSMVMTCREATESND
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_GoodsMvmtCreateSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_GM_CODE             => vtSAPT_GM_CODE
+                ,pio_tSAPT_GM_HEAD_01          => vtSAPT_GM_HEAD_01
+                ,pio_tSAPT_GM_ITEM_CREATE      => vtSAPT_GM_ITEM_CREATE
+                ,pio_tSAPT_GOODSMVMTCREATESND  => vtSAPT_GOODSMVMTCREATESND
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForGoodsMvmtCreateSnd; -- ===========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToGoodsMvmtCreateSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram GoodsMvmtCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToGoodsMvmtCreateSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToGoodsMvmtCreateSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_GM_CODE                  SAPT_GM_CODE%ROWTYPE;
+  -- vSAPT_GM_HEAD_01               SAPT_GM_HEAD_01%ROWTYPE;
+  -- vSAPT_GM_ITEM_CREATE           SAPT_GM_ITEM_CREATE%ROWTYPE;
+  -- vSAPT_GoodsMvmtCreateSnd       SAPT_GoodsMvmtCreateSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToGoodsMvmtCreateSnd; -- ============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForPurchOrderCreateSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram PurchOrderCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForPurchOrderCreateSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForPurchOrderCreateSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_PurchOrderCreateSnd              tabSAPT_PurchOrderCreateSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+  vtSAPT_Z_PRCOMPONENT                    tabSAPT_Z_PRCOMPONENT.typTabRow;
+  vtSAPT_Z_PRHEADER                       tabSAPT_Z_PRHEADER.typTabRow;
+  vtSAPT_Z_PRITEM                         tabSAPT_Z_PRITEM.typTabRow;
+  vtSAPT_Z_PRITEM_CHAR                    tabSAPT_Z_PRITEM_CHAR.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchPurchOrderCreateSnd(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_PURCHORDERCREATESND => vtSAPT_PURCHORDERCREATESND
+                ,pio_tSAPT_Z_PRCOMPONENT       => vtSAPT_Z_PRCOMPONENT
+                ,pio_tSAPT_Z_PRHEADER          => vtSAPT_Z_PRHEADER
+                ,pio_tSAPT_Z_PRITEM            => vtSAPT_Z_PRITEM
+                ,pio_tSAPT_Z_PRITEM_CHAR       => vtSAPT_Z_PRITEM_CHAR
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_PurchOrderCreateSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_PURCHORDERCREATESND => vtSAPT_PURCHORDERCREATESND
+                ,pio_tSAPT_Z_PRCOMPONENT       => vtSAPT_Z_PRCOMPONENT
+                ,pio_tSAPT_Z_PRHEADER          => vtSAPT_Z_PRHEADER
+                ,pio_tSAPT_Z_PRITEM            => vtSAPT_Z_PRITEM
+                ,pio_tSAPT_Z_PRITEM_CHAR       => vtSAPT_Z_PRITEM_CHAR
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForPurchOrderCreateSnd; -- ==========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToPurchOrderCreateSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram PurchOrderCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-22 16:00 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToPurchOrderCreateSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToPurchOrderCreateSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_PurchOrderCreateSnd      SAPT_PurchOrderCreateSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+  -- vSAPT_Z_PRCOMPONENT            SAPT_Z_PRCOMPONENT%ROWTYPE;
+  -- vSAPT_Z_PRHEADER               SAPT_Z_PRHEADER%ROWTYPE;
+  -- vSAPT_Z_PRITEM                 SAPT_Z_PRITEM%ROWTYPE;
+  -- vSAPT_Z_PRITEM_CHAR            SAPT_Z_PRITEM_CHAR%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToPurchOrderCreateSnd; -- ===========================================
+
+-- =========================================================================
+END kmpSAPGenMMPrj;
+/

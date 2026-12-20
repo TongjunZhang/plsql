@@ -1,0 +1,632 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-27 21:34:25 +0800 #$ $Revision: 1235 $
+kmpSAPCharPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     kmpSAPCharPrj
+--
+-- DESCRIPTION: Characteristic handling with SAP integration
+--
+-- HISTORY:      bg 2011-04-11  created
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'kmpSAPCharPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+--
+-- =========================================================================
+--
+-- FUNCTION:    L_existDDSAPObjAction
+--
+-- DESCRIPTION: returns true if at least one entry to ObjName and Action
+--              exist in DDSAP_ATTR
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     wf 2009-01-08 created
+--
+-- =========================================================================
+FUNCTION L_existDDSAPObjAction(
+  pi_ObjName   IN     DDSAP_ATTR.OBJNAME%TYPE
+ ,pi_Action    IN     DDSAP_ATTR.ACTION%TYPE
+)
+RETURN  BOOLEAN
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_existDDSAPObjAction';
+  vExist  BOOLEAN := TRUE;
+  vCount  INTEGER := 0;
+
+BEGIN
+--  gloLogPrj.traceIn('ObjName/Action <'|| pi_ObjName ||
+--                     '/'|| pi_Action ||'>', LOCATION);
+
+  SELECT COUNT(*) INTO vCount
+    FROM DDSAP_ATTR
+   WHERE OBJNAME = pi_ObjName
+     AND ACTION  = pi_Action
+     AND ROWNUM <= 1;
+
+  IF vCount < 1 THEN
+    vExist := FALSE;
+    gloLogPrj.traceOut(' vExist <'         || glo.to_Varchar(vExist) ||
+                       '> ObjName/Action <'|| pi_ObjName ||
+                       '/'|| pi_Action     ||'>', LOCATION);
+  END IF;
+
+  RETURN (vExist);
+END L_existDDSAPObjAction; -- ==============================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    insForBatchChar
+--
+-- DESCRIPTION:  insert batch fields into chars
+--
+-- EXCEPTIONS:   NONE
+--
+-- HISTORY:      bg 2010-08-05 created
+--
+-- =========================================================================
+PROCEDURE insForBatchChar(
+  pi_tMAT     IN      tabMAT.typTabRow
+ ,pio_tPPAR   IN OUT  tabPPAR.typTabRow
+ ,pi_ObjName  IN      DDSAP_ATTR.OBJNAME%TYPE -- := gloDefERPPrj.OBJ_BATCHCHAR
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForBatchChar';
+  vDDRecList        gloDefDDSAPPrj.typRecordList;
+  vObjName          DDSAP_ATTR.OBJNAME%TYPE ;
+  vIdx              NUMBER;
+  vTgtStr           VARCHAR2(4000);
+  vNum              NUMBER(14,3);
+BEGIN
+--  gloLogPrj.traceIn('Default object: <' || NVL(pi_ObjName, gloDefERPPrj.OBJ_BATCHCHAR) || '>', LOCATION);
+
+--  vObjName := NVL(pi_ObjName, gloDefERPPrj.OBJ_BATCHCHAR);
+--
+--  FOR vi IN 1..pi_tMAT.COUNT
+--  LOOP
+--    vDDRecList.vMAT := pi_tMAT(vi);
+--    vIdx :=  pio_tPPAR.COUNT;
+--
+--    -- for all string, boolean and date attributes defined to action set an entry to char list
+--    FOR viSAPAttr IN  (SELECT * FROM DDSAP_ATTR
+--                        WHERE ObjName                   =   vObjName
+--                        AND   NVL(DDATTROBJNAME,'PPAR') =   'MAT'
+--                        AND   FLAGISACTIVE              =   glo.FLAG_YES
+--                        AND   SAPATTRTYPE               <>  kmpDDSAPTools.ATTRTYPE_NUMBER)
+--    LOOP
+--        vTgtStr := NULL;
+--
+--        kmpDDSAPTools.setColumnVal2String (pi_DDSAPAttr     => viSAPAttr
+--                                          ,pi_DDRecList     => vDDRecList
+--                                          ,pio_TargetString => vTgtStr);
+--
+--        IF vTgtStr IS NOT NULL
+--        THEN
+--          vIdx    := vIdx +1;
+--          pio_tPPAR(vIdx).PARAMETER   := viSAPAttr.ATTRNAME;
+--          pio_tPPAR(vIdx).ME_IDINPUT  := vDDRecList.vMAT.ME_ID;
+--          pio_tPPAR(vIdx).SVALUEACT   := substr(vTgtStr,1,30);
+--          --IF gloTXT.IsNumber(vTgtStr) THEN
+--          --  pio_tPPAR(vIdx).VALUEACT   := gloTXT.StringToNumber(vTgtStr);
+--          --END IF;
+--          gloLogPrj.trace( 'Char created <'            || pio_tPPAR(vIdx).PARAMETER || '>'
+--                        || ' complete string value <'  || vTgtStr                   || '>'
+--                        --|| ' number value <'           || pio_tPPAR(vIdx).VALUEACT  || '>'
+--                        || ' string value <'           || pio_tPPAR(vIdx).SVALUEACT || '>'
+--                        , LOCATION);
+--        END IF;
+--    END LOOP;
+--
+--     -- for all number attributes defined to action set an entry to char list
+--    vIdx :=  pio_tPPAR.COUNT;
+--    FOR viSAPAttr IN  (SELECT * FROM DDSAP_ATTR
+--                        WHERE ObjName                   =   vObjName
+--                        AND   NVL(DDATTROBJNAME,'PPAR') =   'MAT'
+--                        AND   FLAGISACTIVE              =   glo.FLAG_YES
+--                        AND   SAPATTRTYPE               =   kmpDDSAPTools.ATTRTYPE_NUMBER)
+--    LOOP
+--        vTgtStr := NULL;
+--
+--        kmpDDSAPTools.setColumnVal2String (pi_DDSAPAttr     => viSAPAttr
+--                                          ,pi_DDRecList     => vDDRecList
+--                                          ,pio_TargetString => vTgtStr);
+--
+--        IF vTgtStr IS NOT NULL
+--        THEN
+--          vIdx := vIdx + 1;
+--          pio_tPPAR(vIdx).PARAMETER   := viSAPAttr.ATTRNAME;
+--          pio_tPPAR(vIdx).ME_IDINPUT  := vDDRecList.vMAT.ME_ID;
+--          IF gloTXT.IsNumber(vTgtStr) THEN
+--            pio_tPPAR(vIdx).VALUEACT   := gloTXT.StringToNumber(vTgtStr);
+--          ELSE
+--            pio_tPPAR(vIdx).SVALUEACT  := substr(vTgtStr,1,30);
+--          END IF;
+--          gloLogPrj.trace( 'Char created <'            || pio_tPPAR(vIdx).PARAMETER || '>'
+--                        || ' complete string value <'  || vTgtStr                   || '>'
+--                        || ' number value <'           || pio_tPPAR(vIdx).VALUEACT  || '>'
+--                        || ' string value <'           || pio_tPPAR(vIdx).SVALUEACT || '>'
+--                        , LOCATION);
+--        END IF;
+--    END LOOP;
+--
+--  END LOOP;
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END insForBatchChar; -- ====================================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:    processBatchCharDown
+--
+-- DESCRIPTION:  sets SAP batch characteristics to MAT structure
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      clu 2013-11-21  created
+--
+--==========================================================================
+PROCEDURE processBatchCharDown(
+  pi_tSAPT_Z_BATCH_CHAR       IN     tabSAPT_Z_BATCH_CHAR.typTabRow
+ ,pio_MAT                     IN OUT MAT%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'processBatchCharDown';
+  vDDRecList gloDefDDSAPPrj.typRecordList;
+
+BEGIN
+  gloLogPrj.traceIn(gloDefERPPrj.OBJ_BATCHCHAR   ||' for SAP BATCH(1) <'||
+                    pi_tSAPT_Z_BATCH_CHAR(1).BATCH|| '>', LOCATION);
+
+  -- check if Mat exists
+--  IF kmpERPMatPrj.isMatKnownToPES(pi_ERPChargeNr   => pi_tSAPT_BATCHCHARDOWN(1).CHARG
+--                                 ,pi_ERPWerk       => pi_tSAPT_BATCHCHARDOWN(1).WERKS
+--                                 ,pi_ERPMAterialNr => pi_tSAPT_BATCHCHARDOWN(1).MATNR
+--                                 ,po_MAT           => pio_tMAT(1))
+--  THEN
+    -- always just one MAT
+    vDDRecList.vMAT := pio_MAT;
+
+    FOR vi IN 1 .. pi_tSAPT_Z_BATCH_CHAR.COUNT
+    LOOP
+      -- use BC  eaqual to first charg only
+      IF pi_tSAPT_Z_BATCH_CHAR(vi).BATCH = pio_MAT.ERPCHARGENR
+      THEN
+        -- clear
+        gloLogPrj.trace('Char/Value<'||pi_tSAPT_Z_BATCH_CHAR(vi).ATNAM||'><'
+                        ||pi_tSAPT_Z_BATCH_CHAR(vi).ATWRT, LOCATION);
+
+        kmpDDSAPTools.setSAPAttr2Column(
+                        pi_SAPName    => pi_tSAPT_Z_BATCH_CHAR(vi).ATNAM
+                       ,pi_ObjName    => gloDefERPPrj.OBJ_BATCHCHAR
+                       ,pi_ValueStr   => pi_tSAPT_Z_BATCH_CHAR(vi).ATWRT
+                       ,pio_DDRecList => vDDRecList
+                       ,pi_ValueFrom  => pi_tSAPT_Z_BATCH_CHAR(vi).ATFLV
+                       ,pi_ValueTo    => pi_tSAPT_Z_BATCH_CHAR(vi).ATFLB
+                       ,pi_ValueNum   => pi_tSAPT_Z_BATCH_CHAR(vi).ATNUM
+                      );
+
+      END IF; -- same batch
+    END LOOP;
+
+     -- put pack to MAT list
+    pio_MAT := vDDRecList.vMAT;
+
+--  ELSE
+--    gloERR4ERP.raiseERPMsgError(pi_Text => 'unknown MAT <'       ||
+--                                pi_tSAPT_BATCHCHARDOWN(1).CHARG ||'/'||
+--                                pi_tSAPT_BATCHCHARDOWN(1).WERKS ||'/'||
+--                                pi_tSAPT_BATCHCHARDOWN(1).MATNR ||'>');
+--
+--  END IF;
+
+  gloLogPrj.traceOut('batch char to ME_ID <'|| pio_MAT.ME_ID || '>', LOCATION);
+
+END processBatchCharDown; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    processMAT2SAPT_Z_BATCH_CHAR
+--
+-- DESCRIPTION:  convert MAT and MATMERKMAL into SAPT_Z_BATCH_CHAR
+--
+-- EXCEPTIONS:   NONE
+--
+-- HISTORY:      clu 2013-11-22 created
+--
+-- =========================================================================
+PROCEDURE processMAT2SAPT_Z_BATCH_CHAR(
+  pi_MAT                        IN     MAT%ROWTYPE
+ ,pi_tMATMERKMAL                IN     tabMATMERKMAL.typTabRow
+ ,pio_tSAPT_Z_BATCH_CHAR        IN OUT tabSAPT_Z_BATCH_CHAR.typTabRow
+ ,pi_ObjName                    IN     DDSAP_ATTR.OBJNAME%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'processMAT2SAPT_Z_BATCH_CHAR';
+
+  vObjName    DDSAP_ATTR.OBJNAME%TYPE;
+  vDDRecList  gloDefDDSAPPrj.typRecordList;
+  vIdx        BINARY_INTEGER;
+  vTgtStr     VARCHAR2(200)  := NULL;
+  vCount      NUMBER := 0;
+BEGIN
+  gloLogPrj.traceIn('Default object: <' || pi_ObjName || '> ' ||
+                    'ME_ID <' || pi_MAT.ME_ID || '> ' ||
+                    '#SAPT_Z_BATCH_CHAR <' ||
+                    pio_tSAPT_Z_BATCH_CHAR.COUNT || '>', LOCATION);
+
+  -- put MAT to pack
+  vDDRecList.vMAT := pi_MAT;
+  vObjName := NVL(pi_ObjName, gloDefERPPrj.OBJ_BATCHCHAR);
+  vIdx := pio_tSAPT_Z_BATCH_CHAR.COUNT; -- add to existing entries
+
+  -- for all attributes defined to action set an entry to char list
+  FOR viSAPAttr IN (
+    SELECT *
+      FROM DDSAP_ATTR
+     WHERE ObjName       = vObjName
+       AND DDATTROBJNAME = 'MAT'
+       AND FLAGISACTIVE  = glo.FLAG_YES
+       AND SAPNAME IN (
+             SELECT SAPNAME FROM SAP_CLASS023_VD
+              WHERE ERPMATERIALNR = pi_MAT.ERPMATERIALNR
+           )
+     ORDER BY SAPNAME
+  )
+  LOOP
+    viSAPAttr.RULESTORAGE := NULL;
+    vTgtStr := NULL;
+    kmpDDSAPTools.setColumnVal2String (pi_DDSAPAttr     => viSAPAttr
+                                      ,pi_DDRecList     => vDDRecList
+                                      ,pio_TargetString => vTgtStr);
+    IF NOT vTgtStr IS NULL
+    THEN
+      vIdx := vIdx + 1;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).BATCH    := SUBSTR(pi_MAT.ERPCHARGENR, 1, 10);
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).MATERIAL := pi_MAT.ERPMATERIALNR;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).PLANT    := pi_MAT.ERPWERK;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATNAM    := viSAPAttr.SAPNAME;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATWTB    := SUBSTR(viSAPAttr.DESCRIPTION, 1, 30);
+      IF viSAPAttr.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_NUMBER
+      THEN
+        pio_tSAPT_Z_BATCH_CHAR(vIdx).ATWRT  := NULL;
+        pio_tSAPT_Z_BATCH_CHAR(vIdx).ATNUM  := TO_NUMBER(vTgtStr);
+      ELSE
+        pio_tSAPT_Z_BATCH_CHAR(vIdx).ATWRT  := vTgtStr;
+        pio_tSAPT_Z_BATCH_CHAR(vIdx).ATNUM  := NULL;
+      END IF;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATFLV    := NULL; -- ???
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATFLB    := NULL; -- ???
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).UNIT     := viSAPAttr.DATAUNIT;
+
+      --gloLogPrj.trace('ATNAM=' || pio_tSAPT_Z_BATCH_CHAR(vIdx).ATNAM ||
+      --                ' ATWRT=' || pio_tSAPT_Z_BATCH_CHAR(vIdx).ATWRT ||
+      --                ' ATNUM=' || pio_tSAPT_Z_BATCH_CHAR(vIdx).ATNUM ||
+      --                ' UNIT=' || pio_tSAPT_Z_BATCH_CHAR(vIdx).UNIT ||
+      --                ' TGT=' || vTgtStr, LOCATION);
+    END IF;
+  END LOOP;
+
+  FOR viMM IN 1 .. pi_tMATMERKMAL.COUNT
+  LOOP
+    SELECT COUNT(*) INTO vCount
+      FROM SAP_CLASS023_VD
+     WHERE ERPMATERIALNR = pi_MAT.ERPMATERIALNR
+       AND DDATTROBJNAME = 'MATMERKMAL'
+       AND SAPNAME = pi_tMATMERKMAL(viMM).MERKMALSNAME
+           ;
+    IF vCount > 0 AND NOT pi_tMATMERKMAL(viMM).MERKMALSWERT IS NULL
+    THEN
+      vIdx := vIdx + 1;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).BATCH    := SUBSTR(pi_MAT.ERPCHARGENR, 1, 10);
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).MATERIAL := pi_MAT.ERPMATERIALNR;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).PLANT    := pi_MAT.ERPWERK;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATNAM    := pi_tMATMERKMAL(viMM).MERKMALSNAME;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATWTB    := SUBSTR(pi_tMATMERKMAL(viMM).MERKMALSNAME, 1, 30);
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATWRT    := pi_tMATMERKMAL(viMM).MERKMALSWERT;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATNUM    := NULL;
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATFLV    := NULL; -- ???
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).ATFLB    := NULL; -- ???
+      pio_tSAPT_Z_BATCH_CHAR(vIdx).UNIT     := NULL; -- ???
+    END IF;
+  END LOOP;
+  --
+  SELECT COUNT(*) INTO vCount
+    FROM SAP_CLASS023_VD
+   WHERE ERPMATERIALNR = pi_MAT.ERPMATERIALNR;
+
+  gloLogPrj.traceOut('#SAPT_Z_BATCH_CHAR <' ||
+                     pio_tSAPT_Z_BATCH_CHAR.COUNT || '> ' ||
+                     '(max count <' || vCount || '>)', LOCATION);
+
+END processMAT2SAPT_Z_BATCH_CHAR; -- =======================================
+-- =========================================================================
+--
+-- PROCEDURE:    setForPoHdChar
+--
+-- DESCRIPTION:  convert PO characteristics into SAPT_Z_ORDER_HEADER_CHAR
+--
+-- EXCEPTIONS:   NONE
+--
+-- HISTORY:      nk 2012-11-28 created
+--
+-- =========================================================================
+PROCEDURE setForPoHdChar(
+  pi_FAU                        IN     FAU%ROWTYPE
+ ,pio_tSAPT_Z_ORDER_HEADER_CHAR IN OUT tabSAPT_Z_ORDER_HEADER_CHAR.typTabRow
+ ,pi_ObjName                    IN     DDSAP_ATTR.OBJNAME%TYPE := gloDefERPPrj.OBJ_SAPPOHDCHAR
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'setForPoHdChar';
+
+  vObjName    DDSAP_ATTR.OBJNAME%TYPE;
+  vDDRecList  gloDefDDSAPPrj.typRecordList;
+  vIdx        BINARY_INTEGER;
+  vTgtStr     VARCHAR2(200)  := NULL;
+BEGIN
+  gloLogPrj.traceIn('Default object: <' || pi_ObjName || '> ' ||
+                    'FA_NR <' || pi_FAU.FA_NR || '> ' ||
+                    '#SAPT_Z_ORDER_HEADER_CHAR <' ||
+                    pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT || '>', LOCATION);
+
+  -- put FAU to pack
+  vDDRecList.vFAU := pi_FAU;
+  vObjName := NVL(pi_ObjName, gloDefERPPrj.OBJ_SAPPOHDCHAR);
+  vIdx := pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT; -- add to existing entries
+
+  -- for all attributes defined to action set an entry to char list
+  FOR viSAPAttr IN (
+    SELECT *
+      FROM DDSAP_ATTR
+     WHERE ObjName       = vObjName
+       AND DDATTROBJNAME = 'FAU'
+       AND FLAGISACTIVE  = glo.FLAG_YES
+     ORDER BY SAPNAME)
+  LOOP
+    viSAPAttr.RULESTORAGE := NULL;
+    vTgtStr := NULL;
+    kmpDDSAPTools.setColumnVal2String (pi_DDSAPAttr     => viSAPAttr
+                                      ,pi_DDRecList     => vDDRecList
+                                      ,pio_TargetString => vTgtStr);
+    IF NOT vTgtStr IS NULL
+    THEN
+      vIdx := vIdx + 1;
+      pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).AUFNR := pi_FAU.ERPFA_NR;
+      pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNAM := viSAPAttr.SAPNAME;
+      pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWTB := SUBSTR(viSAPAttr.DESCRIPTION, 1, 30);
+      IF viSAPAttr.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_NUMBER
+      THEN
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWRT := NULL;
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNUM := TO_NUMBER(vTgtStr);
+      ELSE
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWRT := vTgtStr;
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNUM := NULL;
+      END IF;
+      pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATFLV := NULL; -- ???
+      pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATFLB := NULL; -- ???
+      pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).UNIT := viSAPAttr.DATAUNIT;
+
+      --gloLogPrj.trace('ATNAM=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNAM ||
+      --                ' ATWRT=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWRT ||
+      --                ' ATNUM=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNUM ||
+      --                ' UNIT=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).UNIT ||
+      --                ' TGT=' || vTgtStr, LOCATION);
+    END IF;
+  END LOOP;
+
+  FOR viPPAR IN (
+    SELECT *
+      FROM PPAR
+     WHERE FA_NR = pi_FAU.FA_NR
+       AND AG_ID IS NULL)
+  LOOP
+    -- put PPAR to pack
+    vDDRecList.vPPAR := viPPAR;
+    FOR viSAPAttr IN (
+      SELECT *
+        FROM DDSAP_ATTR
+       WHERE ObjName       = vObjName
+         AND DDATTROBJNAME = 'PPAR'
+         AND FLAGISACTIVE  = glo.FLAG_YES
+         AND SAPNAME = viPPAR.PARAMETER
+       ORDER BY SAPNAME)
+    LOOP
+      viSAPAttr.RULESTORAGE := NULL;
+      vTgtStr := NULL;
+      kmpDDSAPTools.setColumnVal2String (pi_DDSAPAttr     => viSAPAttr
+                                        ,pi_DDRecList     => vDDRecList
+                                        ,pio_TargetString => vTgtStr);
+      IF NOT vTgtStr IS NULL
+      THEN
+        vIdx := vIdx + 1;
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).AUFNR := pi_FAU.ERPFA_NR;
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNAM := viSAPAttr.SAPNAME;
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWTB := SUBSTR(viSAPAttr.DESCRIPTION, 1, 30);
+        IF viSAPAttr.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_NUMBER
+        THEN
+          pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWRT := NULL;
+          pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNUM := TO_NUMBER(vTgtStr);
+        ELSE
+          pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWRT := vTgtStr;
+          pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNUM := NULL;
+        END IF;
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATFLV := NULL; -- ???
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATFLB := NULL; -- ???
+        pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).UNIT := NULL;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  gloLogPrj.traceOut('#SAPT_Z_ORDER_HEADER_CHAR <' ||
+                     pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT || '>', LOCATION);
+
+END setForPoHdChar; -- =====================================================
+-- =========================================================================
+--
+-- PROCEDURE:    setForPoHdChar
+--
+-- DESCRIPTION:  convert PO characteristics into SAPT_Z_ORDER_HEADER_CHAR
+--
+-- EXCEPTIONS:   NONE
+--
+-- HISTORY:      nk 2013-02-01 created
+--
+-- =========================================================================
+PROCEDURE setForPoHdChar(
+  pi_FAG                        IN     FAG%ROWTYPE
+ ,pio_tSAPT_Z_ORDER_HEADER_CHAR IN OUT tabSAPT_Z_ORDER_HEADER_CHAR.typTabRow
+ ,pi_ObjName                    IN     DDSAP_ATTR.OBJNAME%TYPE := gloDefERPPrj.OBJ_SAPPOHDCHAR
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'setForPoHdChar';
+
+  vFAU  FAU%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('Default object: <' || pi_ObjName || '> ' ||
+                    'FAG <' || pi_FAG.FA_NR || '/' || pi_FAG.AG_ID || '> ' ||
+                    '#SAPT_Z_ORDER_HEADER_CHAR <' ||
+                    pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT || '>', LOCATION);
+
+  tabFAU.sel(pi_FAG.FA_NR, vFAU);
+  vFAU.ERPFA_NR := pi_FAG.ERPFA_NR;
+  setForPoHdChar(vFAU, pio_tSAPT_Z_ORDER_HEADER_CHAR, pi_ObjName);
+
+  gloLogPrj.traceOut('#SAPT_Z_ORDER_HEADER_CHAR <' ||
+                     pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT || '>', LOCATION);
+
+END setForPoHdChar; -- =====================================================
+-- =========================================================================
+--
+-- PROCEDURE:    setForPoHdChar
+--
+-- DESCRIPTION:  convert PO characteristics into SAPT_Z_ORDER_HEADER_CHAR
+--
+-- EXCEPTIONS:   NONE
+--
+-- HISTORY:      clu 2013-11-27 created
+--
+-- =========================================================================
+PROCEDURE setForPoOPChar(
+  pi_FAG                        IN     FAG%ROWTYPE
+ ,pio_tSAPT_Z_OPERATION_CHAR    IN OUT tabSAPT_Z_OPERATION_CHAR.typTabRow
+ ,pi_ObjName                    IN     DDSAP_ATTR.OBJNAME%TYPE := gloDefERPPrj.OBJ_SAPPOHDCHAR
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'setForPoHdChar';
+
+  vObjName    DDSAP_ATTR.OBJNAME%TYPE;
+  vDDRecList  gloDefDDSAPPrj.typRecordList;
+  vIdx        BINARY_INTEGER;
+  vTgtStr     VARCHAR2(200)  := NULL;
+BEGIN
+  gloLogPrj.traceIn('Default object: <' || pi_ObjName || '> ' ||
+                    'FA_NR <' || pi_FAG.FA_NR || '> ' ||
+                    '#SAPT_Z_OPERATION_CHAR <' ||
+                    pio_tSAPT_Z_OPERATION_CHAR.COUNT || '>', LOCATION);
+
+  -- put FAU to pack
+  vDDRecList.vFAG := pi_FAG;
+  vObjName := NVL(pi_ObjName, gloDefERPPrj.OBJ_SAPPOHDCHAR);
+  vIdx := pio_tSAPT_Z_OPERATION_CHAR.COUNT; -- add to existing entries
+
+  -- for all attributes defined to action set an entry to char list
+  FOR viSAPAttr IN (
+    SELECT *
+      FROM DDSAP_ATTR
+     WHERE ObjName       = vObjName
+       AND DDATTROBJNAME = 'FAG'
+       AND FLAGISACTIVE  = glo.FLAG_YES
+     ORDER BY SAPNAME)
+  LOOP
+    viSAPAttr.RULESTORAGE := NULL;
+    vTgtStr := NULL;
+    kmpDDSAPTools.setColumnVal2String (pi_DDSAPAttr     => viSAPAttr
+                                      ,pi_DDRecList     => vDDRecList
+                                      ,pio_TargetString => vTgtStr);
+    IF NOT vTgtStr IS NULL
+    THEN
+      vIdx := vIdx + 1;
+      pio_tSAPT_Z_OPERATION_CHAR(vIdx).ORDER_NUMBER := pi_FAG.ERPFA_NR;
+      pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATNAM := viSAPAttr.SAPNAME;
+      pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATWTB := SUBSTR(viSAPAttr.DESCRIPTION, 1, 30);
+      IF viSAPAttr.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_NUMBER
+      THEN
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATWRT := NULL;
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATNUM := TO_NUMBER(vTgtStr);
+      ELSE
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATWRT := vTgtStr;
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATNUM := NULL;
+      END IF;
+      pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATFLV := NULL; -- ???
+      pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATFLB := NULL; -- ???
+      pio_tSAPT_Z_OPERATION_CHAR(vIdx).UNIT := viSAPAttr.DATAUNIT;
+
+      --gloLogPrj.trace('ATNAM=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNAM ||
+      --                ' ATWRT=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATWRT ||
+      --                ' ATNUM=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).ATNUM ||
+      --                ' UNIT=' || pio_tSAPT_Z_ORDER_HEADER_CHAR(vIdx).UNIT ||
+      --                ' TGT=' || vTgtStr, LOCATION);
+    END IF;
+  END LOOP;
+
+  FOR viPPAR IN (
+    SELECT *
+      FROM PPAR
+     WHERE FA_NR = pi_FAG.FA_NR
+       AND AG_ID IS NULL)
+  LOOP
+    -- put PPAR to pack
+    vDDRecList.vPPAR := viPPAR;
+    FOR viSAPAttr IN (
+      SELECT *
+        FROM DDSAP_ATTR
+       WHERE ObjName       = vObjName
+         AND DDATTROBJNAME = 'PPAR'
+         AND FLAGISACTIVE  = glo.FLAG_YES
+         AND SAPNAME = viPPAR.PARAMETER
+       ORDER BY SAPNAME)
+    LOOP
+      viSAPAttr.RULESTORAGE := NULL;
+      vTgtStr := NULL;
+      kmpDDSAPTools.setColumnVal2String (pi_DDSAPAttr     => viSAPAttr
+                                        ,pi_DDRecList     => vDDRecList
+                                        ,pio_TargetString => vTgtStr);
+      IF NOT vTgtStr IS NULL
+      THEN
+        vIdx := vIdx + 1;
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ORDER_NUMBER := pi_FAG.ERPFA_NR;
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATNAM := viSAPAttr.SAPNAME;
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATWTB := SUBSTR(viSAPAttr.DESCRIPTION, 1, 30);
+        IF viSAPAttr.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_NUMBER
+        THEN
+          pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATWRT := NULL;
+          pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATNUM := TO_NUMBER(vTgtStr);
+        ELSE
+          pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATWRT := vTgtStr;
+          pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATNUM := NULL;
+        END IF;
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATFLV := NULL; -- ???
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).ATFLB := NULL; -- ???
+        pio_tSAPT_Z_OPERATION_CHAR(vIdx).UNIT := NULL;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  gloLogPrj.traceOut('#SAPT_Z_OPERATION_CHAR <' ||
+                     pio_tSAPT_Z_OPERATION_CHAR.COUNT || '>', LOCATION);
+
+END setForPoOPChar; -- =====================================================
+-- =========================================================================
+END kmpSAPCharPrj;

@@ -1,0 +1,416 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-25 18:23:23 +0800 #$ $Revision: 1192 $
+kmpSAPArbMDPrj  AS
+-- =========================================================================
+--              Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:     kmpSAPArbMDPrj
+--
+-- DESCRIPTION: package to handle business functionality
+--              to telegrams from SAP
+--
+-- HISTORY:     VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- =========================================================================
+-- @NOWRAP
+
+-- Local constants
+-- ---------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpSAPArbMDPrj.';
+
+
+-- Procedures overview
+-- -------------------
+--  PROCEDURE bookClassRcv
+--  PROCEDURE bookCustomerRcv
+--  PROCEDURE bookMatMasterRcv
+-- =========================================================================
+--
+-- PROCEDURE:    L_handleVLGENERALELEMTEXT
+--
+-- DESCRIPTION:  handle single VLGENERALELEMTEXT
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      2012-06-14 nk created
+-- TODO
+-- =========================================================================
+PROCEDURE L_handleVLGENERALELEMTEXT(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_VLGENERALELEMTEXT          IN VLGENERALELEMTEXT%ROWTYPE
+ ,pio_Processed                 IN OUT NUMBER
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleVLGENERALELEMTEXT';
+
+  vVLGENERAL          VLGENERAL%ROWTYPE;
+  vVLGENERALELEM      VLGENERALELEM%ROWTYPE;
+  vVLGENERALELEMTEXT  VLGENERALELEMTEXT%ROWTYPE;
+  vDOMAIN             VLGENERALELEM.DD_DOMAINNAME%TYPE := pi_VLGENERALELEMTEXT.DD_DOMAINNAME;
+
+BEGIN
+  gloLogPrj.traceIn('CHG_INDICATOR <' || pi_VLGENERALELEMTEXT.ERSTELLER ||
+                    '> DD_DOMAINNAME <' || pi_VLGENERALELEMTEXT.DD_DOMAINNAME  ||
+                    '> KEY <' ||  pi_VLGENERALELEMTEXT.KEY || '>', LOCATION);
+
+  --pio_tVLGENERALELEMTEXT(vi).DD_DOMAINNAME := pi_tSAPT_ZPSI106(vi).ATNAM;
+  --pio_tVLGENERALELEMTEXT(vi).KEY := pi_tSAPT_ZPSI106(vi).ATWRT;
+  --pio_tVLGENERALELEMTEXT(vi).ERSTELLER := pi_tSAPT_ZPSI106(vi).MSGFN;
+  --pio_tVLGENERALELEMTEXT(vi).AENDERER := pi_tSAPT_ZPSI106(vi).SPRAS;
+  --pio_tVLGENERALELEMTEXT(vi).LNGCODE := pi_tSAPT_ZPSI106(vi).SPRAS_ISO;
+  --pio_tVLGENERALELEMTEXT(vi).DISPLAYTEXT := pi_tSAPT_ZPSI106(vi).ATDESC;
+
+  -- check internal domain
+  FOR viAttr IN
+    (SELECT ATTRNAME
+      FROM  DDSAP_ATTR
+      WHERE FLAGISACTIVE  = glo.FLAG_YES
+      AND   SAPNAME       = pi_VLGENERALELEMTEXT.DD_DOMAINNAME
+      AND   OBJNAME LIKE 'SAP%')
+  LOOP
+    vDOMAIN := viAttr.ATTRNAME;
+    EXIT;
+  END LOOP;
+
+  IF NOT tabVLGENERAL.exist(vDOMAIN)
+  THEN -- create HEAD
+    tabVLGENERAL.init(vVLGENERAL);
+    vVLGENERAL.DD_DOMAINNAME := vDOMAIN;
+    vVLGENERAL.SYSTEM := gloDefERPPrj.DDSYSTEM_SAP;
+    tabVLGENERAL.ins(pi_Row => vVLGENERAL, pi_Update => TRUE);
+  END IF;
+
+  IF NOT tabVLGENERALELEM.exist(vDOMAIN, pi_VLGENERALELEMTEXT.KEY)
+  THEN -- create HEAD
+    tabVLGENERALELEM.init(vVLGENERALELEM);
+    vVLGENERALELEM.DD_DOMAINNAME := vDOMAIN;
+    vVLGENERALELEM.KEY           := pi_VLGENERALELEMTEXT.KEY;
+    vVLGENERALELEM.SYSTEM        := gloDefERPPrj.DDSYSTEM_SAP;
+    vVLGENERALELEM.FLAGISACTIVE  := NVL(pi_VLGENERALELEMTEXT.SYSTEM, glo.FLAG_YES);
+    vVLGENERALELEM.FLAGISVISIBLE := vVLGENERALELEM.FLAGISACTIVE;
+    tabVLGENERALELEM.ins(pi_Row => vVLGENERALELEM, pi_Update => TRUE);
+  ELSE
+    tabVLGENERALELEM.sel(vDOMAIN, pi_VLGENERALELEMTEXT.KEY,vVLGENERALELEM);
+  END IF;
+
+  IF LOWER(pi_VLGENERALELEMTEXT.LNGCODE) = 'en' THEN
+    vVLGENERALELEM.DESCRIPTION := pi_VLGENERALELEMTEXT.DISPLAYTEXT;
+    tabVLGENERALELEM.upd(vVLGENERALELEM,TRUE);
+  END IF;
+
+  -- insert or update
+  vVLGENERALELEMTEXT               := pi_VLGENERALELEMTEXT;
+  vVLGENERALELEMTEXT.LNGCODE       := NVL(vVLGENERALELEMTEXT.LNGCODE, 'en');
+  vVLGENERALELEMTEXT.DD_DOMAINNAME := vDOMAIN;
+  vVLGENERALELEMTEXT.SYSTEM        := gloDefERPPrj.DDSYSTEM_SAP;
+  tabVLGENERALELEMTEXT.ins(pi_Row => vVLGENERALELEMTEXT, pi_Update => TRUE);
+
+  pio_Processed := pio_Processed + 1;
+
+  gloLogPrj.traceOut('processed', LOCATION);
+--EXCEPTION
+--  WHEN OTHERS THEN
+--    IF gloerrprj.looponsqlcode(SQLCODE)
+--    THEN
+--      RAISE;
+--    ELSE
+--      gloLogPRJ.err('SQLERRM: ' || gloErr.Text(SQLCODE), LOCATION);
+--    END IF;
+END L_handleVLGENERALELEMTEXT; -- ==========================================
+-- =========================================================================
+--
+-- PROCEDURE:    L_handleMAT_ST
+--
+-- DESCRIPTION:  handle single MAT_ST
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      2012-06-14 nk created
+-- TODO
+-- =========================================================================
+PROCEDURE L_handleMAT_ST(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_MAT_ST_ID                  IN MAT_ST.MAT_ST_ID%TYPE
+ ,pi_MAT_ST                     IN MAT_ST%ROWTYPE
+ ,pio_Processed                 IN OUT NUMBER
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleMAT_ST';
+  vMAT_ST MAT_ST%ROWTYPE;
+  vNew    BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('MAT_ST_ID <' || pi_MAT_ST_ID || '>', LOCATION);
+
+  IF pi_MAT_ST.ERPWERK IS NULL THEN
+    RETURN;
+  END IF;
+
+  vNEW := TRUE;
+  FOR viMAT_ST IN
+    (SELECT * FROM MAT_ST
+      WHERE ERPMATERIALNR = pi_MAT_ST.ERPMATERIALNR
+      AND   ERPWERK       = pi_MAT_ST.ERPWERK)
+  LOOP
+    gloLogPrj.traceIn('UPDATE MAT_ST_ID <' || pi_MAT_ST_ID || '>', LOCATION);
+    vNEW := FALSE;
+    vMAT_ST := viMAT_ST;
+
+    -- updates
+    vMAT_ST.MATERIAL_TYPE :=  'ERPMATERIALNR';
+    vMAT_ST.CLASSNAME   :=  pi_MAT_ST.CLASSNAME;
+    vMAT_ST.ERPUNIT     :=  pi_MAT_ST.ERPUNIT;
+    vMAT_ST.UNIT        :=  pi_MAT_ST.UNIT;
+    vMAT_ST.MATART      :=  pi_MAT_ST.MATART;
+    tabMAT_ST.upd(vMAT_ST,TRUE);
+  END LOOP;
+
+  IF vNEW THEN
+    gloLogPrj.traceIn('INSERT MAT_ST_ID <' || pi_MAT_ST_ID || '>', LOCATION);
+    tabMAT_ST.init(vMAT_ST);
+    vMAT_ST.MATERIAL_TYPE :=  entMAT_STPrj.TYPE_ERPMATERIALNR;
+    vMAT_ST.MAT_ST_ID       :=  pi_MAT_ST.MAT_ST_ID;
+    vMAT_ST.MAT_ST_VERSION  :=  pi_MAT_ST.MAT_ST_VERSION;
+    vMAT_ST.SUB_NR          :=  pi_MAT_ST.SUB_NR;
+    vMAT_ST.PRODUCTID       :=  pi_MAT_ST.ERPMATERIALNR;
+    vMAT_ST.ERPLAGERORT     :=  pi_MAT_ST.ERPLAGERORT;
+    vMAT_ST.ERPMATERIALNR   :=  pi_MAT_ST.ERPMATERIALNR;
+    vMAT_ST.ERPWERK         :=  pi_MAT_ST.ERPWERK;
+    vMAT_ST.CLASSNAME       :=  pi_MAT_ST.CLASSNAME;
+    vMAT_ST.ERPUNIT         :=  pi_MAT_ST.ERPUNIT;
+    vMAT_ST.UNIT            :=  pi_MAT_ST.UNIT;
+    vMAT_ST.MATART          :=  pi_MAT_ST.MATART;
+    --vMAT_ST.TYP             :=  ???
+    tabMAT_ST.ins(vMAT_ST,TRUE);
+  END IF;
+  pio_Processed := pio_Processed + 1;
+
+  gloLogPrj.traceOut('processed', LOCATION);
+END L_handleMAT_ST; -- =====================================================
+-- =========================================================================
+--
+-- PROCEDURE:    bookClassRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               ClassRcv
+--
+-- HISTORY:      VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookClassRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookClassRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+-- tabERP_CONTROL.sel(pi_ControlId, vEC);
+-- gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+-- TODO project specific handling of business process
+-- e.g. storing data to factory model
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookClassRcv; -- =======================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookCustomerRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               CustomerRcv
+--
+-- HISTORY:      VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookCustomerRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tERP_CUSTOMER              IN tabERP_CUSTOMER.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookCustomerRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+-- tabERP_CONTROL.sel(pi_ControlId, vEC);
+-- gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+-- xiao youliang 20131119
+-- storing data to ERP_CUSTOMER
+  FOR vi IN 1 .. pi_tERP_CUSTOMER.COUNT
+  LOOP
+-----Inserts a row   in table ERP_CUSTOMER
+    TABERP_CUSTOMER.ins(pi_tERP_CUSTOMER(vi),true);
+
+  END LOOP ;
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookCustomerRcv; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookMatMasterRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               MatMasterRcv
+--
+-- HISTORY:      VAMAMES 2013-11-19 10:03 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookMatMasterRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tPPAR                      IN tabPPAR.typTabRow
+ ,pi_tMAT_ST                    IN tabMAT_ST.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookMatMasterRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vSUnumerator    number  := 0;
+  vSUdenominator  number  := 0;
+  vPUnumerator    number  := 0;
+  vPUdenominator  number  := 0;
+  vString    VARCHAR(30)  := NULL;
+  vVLM       VLGENERALELEM%ROWTYPE;
+  vVLMT      VLGENERALELEMTEXT%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+-- tabERP_CONTROL.sel(pi_ControlId, vEC);
+-- gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+-- xiao youliang 20131119
+-- storing data to MAT_ST and VLGENERAL and VLGENERALELEM and VLGENERALELEMTEXT
+-- need to modify : SU, SU numerator, SU denominator,PU etc.
+  FOR vi IN 1 .. pi_tMAT_ST.COUNT
+  LOOP
+
+     vVLM                     := NULL;
+     vVLM.DD_DOMAINNAME       := 'MAT_ST';
+     vVLM.KEY                 := pi_tMAT_ST(vi).MAT_ST_ID;
+-----Inserts a row   in table VLGENERALELEM
+     TABVLGENERALELEM.ins(vVLM,true);
+
+     vVLMT                    := NULL;
+     vVLM.DD_DOMAINNAME       := 'MAT_ST';
+     vVLM.KEY                 := pi_tMAT_ST(vi).MAT_ST_ID;
+     vVLMT.LNGCODE            := 'en';
+     vVLMT.DISPLAYTEXT        := pi_tMAT_ST(vi).DESCRIPTION;
+-----Inserts a row mat chinese description  in table VLGENERALELEMTEXT
+     TABVLGENERALELEMTEXT.ins(vVLMT,true);
+-----query  material characteristics
+     FOR vj IN 1 .. pi_tPPAR.COUNT
+     LOOP
+       CASE
+       WHEN (pi_tPPAR(vj).PARAMETER = 'SU' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    pi_tMAT_ST(vi).SALEUNIT := pi_tPPAR(vj).SVALUETAR ;
+
+       WHEN (pi_tPPAR(vj).PARAMETER = 'SU numerator' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    vSUnumerator := pi_tPPAR(vj).DVALUETAR ;
+
+       WHEN (pi_tPPAR(vj).PARAMETER = 'SU denominator' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    vSUdenominator := pi_tPPAR(vj).DVALUETAR ;
+
+       WHEN (pi_tPPAR(vj).PARAMETER = 'PU' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    pi_tMAT_ST(vi).PURORDERUNIT := pi_tPPAR(vj).SVALUETAR ;
+
+       WHEN (pi_tPPAR(vj).PARAMETER = 'PU numerator' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    vPUnumerator := pi_tPPAR(vj).DVALUETAR ;
+
+       WHEN (pi_tPPAR(vj).PARAMETER = 'PU denominator' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    vPUdenominator := pi_tPPAR(vj).DVALUETAR ;
+
+       WHEN (pi_tPPAR(vj).PARAMETER = 'LG' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    pi_tMAT_ST(vi).LOADGROUP := pi_tPPAR(vj).SVALUETAR ;
+
+       WHEN (pi_tPPAR(vj).PARAMETER = 'LANGUAGE' and pi_tPPAR(vj).CATEGORY = pi_tMAT_ST(vi).ERPMATERIALNR ) THEN
+    vString := pi_tPPAR(vj).SVALUETAR ;
+
+       ELSE
+    NULL ;
+
+       END CASE;
+     END LOOP;
+
+     IF NVL(vSUdenominator,0) <> 0 THEN
+        pi_tMAT_ST(vi).FACTORB2S := vSUnumerator/vSUdenominator ;
+     END IF;
+     IF NVL(vPUdenominator,0) <> 0 THEN
+        pi_tMAT_ST(vi).FACTORB2P := vPUnumerator/vPUdenominator ;
+     END IF;
+-----Inserts a row in table MAT_ST
+     TABMAT_ST.ins(pi_tMAT_ST(vi),true);
+
+     vVLMT                    := NULL;
+     vVLM.DD_DOMAINNAME       := 'MAT_ST';
+     vVLM.KEY                 := pi_tMAT_ST(vi).MAT_ST_ID;
+     vVLMT.LNGCODE            := 'en';
+     vVLMT.DISPLAYTEXT        := vString;
+-----Inserts a row  mat english description  in table VLGENERALELEMTEXT
+     TABVLGENERALELEMTEXT.ins(vVLMT,true);
+
+  END LOOP ;
+
+--  vEC.FREEUSE2 := 'MAT_ST: ' || TO_CHAR(vProcessedMat) ||
+--                  '/' || TO_CHAR(pi_tMAT_ST.COUNT) ||
+--                  ' VLGENERALELEM: ' || TO_CHAR(vProcessedVt) ||
+--                  '/' || TO_CHAR(pi_tVLGENERALELEMTEXT.COUNT);
+  tabERP_CONTROL.upd(vEC);
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookMatMasterRcv; -- ===================================================
+
+-- =========================================================================
+END kmpSAPArbMDPrj;
+/

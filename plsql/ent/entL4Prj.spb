@@ -1,0 +1,888 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-25 18:16:31 +0800 #$ $Revision: 1188 $
+entL4Prj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     entL4Prj
+--
+-- DESCRIPTION: %description%.
+--
+--  %details%
+--
+-- HISTORY:     usr 2012-12-06 created
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'entL4Prj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+
+-- =========================================================================
+--
+-- FUNCTION:    getL4SoiNo
+--
+-- DESCRIPTION: get the internal sales order item number
+--
+-- @param       pi_L4SoId     Salse order ID
+-- @param       pi_ErpSoiType sales order item type (SIO or SL)
+-- @param       pi_ErpSoi     sales order item in ERP
+-- @param       pi_ErpSl      schedule line in ERP
+--
+-- @return      internal sales order item number
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-04 created
+--
+-- =========================================================================
+FUNCTION getL4SoiNo (
+   pi_L4SoId      IN PPC_SALES_ORDERS.L4_SO_ID%TYPE
+  ,pi_ErpSoiType  IN PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pi_ErpSoi      IN PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pi_ErpSl       IN PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE DEFAULT NULL
+  ,pi_Transaction IN PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE DEFAULT -1
+)
+RETURN PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'getL4SoiNo';
+  vL4SoiNo      PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE := -1;
+
+BEGIN
+  gloLogPrj.traceIn ('pi_L4SoId <'     || pi_L4SoId      || '> '
+                  || 'pi_ErpSoiType <' || pi_ErpSoiType  || '> '
+                  || 'pi_ErpSoi <'     || pi_ErpSoi      || '> '
+                  || 'pi_ErpSl <'      || pi_ErpSl       || '>'
+                , LOCATION);
+
+  IF pi_Transaction < 0 THEN
+    IF pi_ErpSoiType = ERPSOITYPE_SOI THEN
+      SELECT MAX(A.L4_SOI_NO) INTO vL4SoiNo
+        FROM PPC_SOI_PAR_VALUES A, PPC_SOI_PAR_VALUES B
+        WHERE A.L4_SO_ID        = pi_L4SoId
+        AND   A.PAR_ID          = PARAMETER_ERPSOITYPE
+        AND   A.LOW_VALUE       = pi_ErpSoiType
+        AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   B.L4_SO_ID        = A.L4_SO_ID
+        AND   B.L4_SOI_NO       = A.L4_SOI_NO
+        AND   B.PAR_ID          = PARAMETER_ERPSOI
+        AND   B.LOW_VALUE       = pi_ErpSoi;
+    ELSE
+      SELECT MAX(A.L4_SOI_NO) INTO vL4SoiNo
+        FROM PPC_SOI_PAR_VALUES A, PPC_SOI_PAR_VALUES B, PPC_SOI_PAR_VALUES C
+        WHERE A.L4_SO_ID        = pi_L4SoId
+        AND   A.PAR_ID          = PARAMETER_ERPSOITYPE
+        AND   A.LOW_VALUE       = pi_ErpSoiType
+        AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   B.L4_SO_ID        = A.L4_SO_ID
+        AND   B.L4_SOI_NO       = A.L4_SOI_NO
+        AND   B.PAR_ID          = PARAMETER_ERPSOI
+        AND   B.LOW_VALUE       = pi_ErpSoi
+        AND   C.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   C.L4_SO_ID        = A.L4_SO_ID
+        AND   C.L4_SOI_NO       = A.L4_SOI_NO
+        AND   C.PAR_ID          = PARAMETER_ERPSL
+        AND   C.LOW_VALUE       = pi_ErpSl;
+    END IF;
+  ELSE
+    IF pi_ErpSoiType = ERPSOITYPE_SOI THEN
+      SELECT MAX(A.L4_SOI_NO) INTO vL4SoiNo
+        FROM PPC_SOI_PAR_VALUES A, PPC_SOI_PAR_VALUES B
+        WHERE A.L4_SO_ID        = pi_L4SoId
+        AND   A.PAR_ID          = PARAMETER_ERPSOITYPE
+        AND   A.LOW_VALUE       = pi_ErpSoiType
+        AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   B.L4_SO_ID        = A.L4_SO_ID
+        AND   B.L4_SOI_NO       = A.L4_SOI_NO
+        AND   B.PAR_ID          = PARAMETER_ERPSOI
+        AND   B.LOW_VALUE       = pi_ErpSoi
+        AND   A.TRANSAKTION_NO  = pi_Transaction;
+    ELSE
+      SELECT MAX(A.L4_SOI_NO) INTO vL4SoiNo
+        FROM PPC_SOI_PAR_VALUES A, PPC_SOI_PAR_VALUES B, PPC_SOI_PAR_VALUES C
+        WHERE A.L4_SO_ID        = pi_L4SoId
+        AND   A.PAR_ID          = PARAMETER_ERPSOITYPE
+        AND   A.LOW_VALUE       = pi_ErpSoiType
+        AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   B.L4_SO_ID        = A.L4_SO_ID
+        AND   B.L4_SOI_NO       = A.L4_SOI_NO
+        AND   B.PAR_ID          = PARAMETER_ERPSOI
+        AND   B.LOW_VALUE       = pi_ErpSoi
+        AND   C.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   C.L4_SO_ID        = A.L4_SO_ID
+        AND   C.L4_SOI_NO       = A.L4_SOI_NO
+        AND   B.PAR_ID          = PARAMETER_ERPSL
+        AND   C.LOW_VALUE       = pi_ErpSl
+        AND   A.TRANSAKTION_NO  = pi_Transaction;
+    END IF;
+  END IF;
+
+  IF NVL(vL4SoiNo,0) = 0 THEN
+    SELECT MAX(L4_SOI_NO) INTO vL4SoiNo
+      FROM PPC_SO_ITEMS
+      WHERE L4_SO_ID = pi_L4SoId;
+    vL4SoiNo := NVL(vL4SoiNo,0) + 1;
+  END IF;
+
+  gloLogPrj.traceOut('vL4SoiNo <' || vL4SoiNo || '>', LOCATION);
+  RETURN(vL4SoiNo);
+
+END getL4SoiNo; -- =========================================================
+--
+--
+-- =========================================================================
+--
+-- FUNCTION:    getL4Soi
+--
+-- DESCRIPTION: get the SOI record for schedule line
+--
+-- @param       pi_SoId         L4_SO_ID of the schedule line
+-- @param       pi_SoiNo        L4_SOI_NO of the schedule line
+-- @param       pi_Transaction  transaction number
+--
+-- @return      SOI record
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-04 created
+--
+-- =========================================================================
+FUNCTION getL4Soi (
+   pi_SoId        IN  PPC_SO_ITEMS.L4_SO_ID%TYPE
+  ,pi_SoiNo       IN  PPC_SO_ITEMS.L4_SOI_NO%TYPE
+  ,pi_Transaction IN  PPC_SO_ITEMS.TRANSAKTION_NO%TYPE
+)
+RETURN PPC_SO_ITEMS%ROWTYPE
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'getL4Soi';
+
+BEGIN
+  gloLogPrj.traceIn ('pi_SoId <'        || pi_SoId        || '> '
+                  || 'pi_SoiNo <'       || pi_SoiNo       || '> '
+                  || 'pi_Transaction <' || pi_Transaction || '>'
+                , LOCATION);
+
+  FOR vSL IN
+    (SELECT A.LOW_VALUE
+      FROM PPC_SOI_PAR_VALUES A
+      WHERE A.L4_SO_ID        = pi_SoId
+      AND   A.L4_SOI_NO       = pi_SoiNo
+      AND   A.TRANSAKTION_NO  = pi_Transaction
+      AND   A.PAR_ID          = PARAMETER_ERPSOI
+      AND   A.VALUE_GROUP_POS = 0
+    )
+  LOOP
+    FOR vSOI IN
+      (SELECT S.*
+        FROM PPC_SO_ITEMS S
+            ,PPC_SOI_PAR_VALUES A
+            ,PPC_SOI_PAR_VALUES B
+        WHERE A.L4_SO_ID        = pi_SoId
+        AND   A.TRANSAKTION_NO  = pi_Transaction
+        AND   A.VALUE_GROUP_POS = 0
+        AND   A.PAR_ID          = PARAMETER_ERPSOI
+        AND   A.LOW_VALUE       = vSL.LOW_VALUE
+        AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   B.VALUE_GROUP_POS = A.VALUE_GROUP_POS
+        AND   B.L4_SO_ID        = A.L4_SO_ID
+        AND   B.L4_SOI_NO       = A.L4_SOI_NO
+        AND   B.PAR_ID          = PARAMETER_ERPSOITYPE
+        AND   B.LOW_VALUE       = ERPSOITYPE_SOI
+        AND   S.L4_SO_ID        = A.L4_SO_ID
+        AND   S.L4_SOI_NO       = A.L4_SOI_NO
+        AND   S.TRANSAKTION_NO  = A.TRANSAKTION_NO
+      )
+      LOOP
+        gloLogPrj.traceOut('Record found '
+                      ||  ' L4_SO_ID <'       || vSOI.L4_SO_ID        || '> '
+                      ||  ' L4_SOI_NO <'      || vSOI.L4_SOI_NO       || '> '
+                      ||  ' TRANSAKTION_NO <' || vSOI.TRANSAKTION_NO  || '>'
+                      , LOCATION);
+        RETURN (vSOI);
+      END LOOP;
+  END LOOP;
+
+  gloLogPrj.err('No record found: '
+              || ' pi_SoId <'        || pi_SoId        || '> '
+              || ' pi_SoiNo <'       || pi_SoiNo       || '> '
+              || ' pi_Transaction <' || pi_Transaction || '>'
+                , LOCATION);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+  RETURN (NULL);
+
+END getL4Soi; -- ===========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    getTransaction
+--
+-- DESCRIPTION: the transaction to the SL and SOI version
+--
+-- @param       pi_L4SoId     Salse order ID
+-- @param       pi_L4SoiNo    internal sales order item number
+-- @param       pi_ErpSoiType SOI type
+-- @param       pi_SoiVersion sales order item version
+-- @param       pi_SlVersion  schedule line version
+--
+-- @return      transaction_no
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-17 created
+--
+-- =========================================================================
+FUNCTION getTransaction (
+   pi_L4SoId      IN  PPC_SOI_PAR_VALUES.L4_SO_ID%TYPE
+  ,pi_L4SoiNo     IN  PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE
+  ,pi_SoiVersion  IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pi_SlVersion   IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE DEFAULT NULL
+  ,pi_ErpSoiType  IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE DEFAULT ERPSOITYPE_SL
+)
+RETURN PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+IS
+  LOCATION      CONSTANT gloLog.typLocation := PACKNAME ||'getTransaction';
+  vTransaction  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+  vErpSoiType   PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE := pi_ErpSoiType;
+
+BEGIN
+  gloLogPrj.traceIn ('pi_L4SoId <'      || pi_L4SoId      || '> '
+                  || 'pi_L4SoiNo <'     || pi_L4SoiNo     || '> '
+                  || 'pi_SoiVersion <'  || pi_SoiVersion  || '> '
+                  || 'pi_SlVersion <'   || pi_SlVersion   || '> '
+                  || 'pi_ErpSoiType <'  || pi_ErpSoiType  || '>'
+                , LOCATION);
+
+  IF pi_SlVersion IS NULL THEN
+    vErpSoiType := ERPSOITYPE_SOI;
+  END IF;
+
+  IF vErpSoiType = ERPSOITYPE_SOI THEN
+    FOR vPPC_SOI_PAR_VALUES IN
+      (SELECT A.TRANSAKTION_NO FROM PPC_SOI_PAR_VALUES A
+        WHERE A.L4_SO_ID        = pi_L4SoId
+        AND   A.L4_SOI_NO       = pi_L4SoiNo
+        AND   A.VALUE_GROUP_POS = 0
+        AND   A.PAR_ID          = PARAMETER_SOIVERSION
+        AND   A.LOW_VALUE       = pi_SoiVersion
+        ORDER BY A.TRANSAKTION_NO DESC
+      )
+    LOOP
+      vTransaction := vPPC_SOI_PAR_VALUES.TRANSAKTION_NO;
+      gloLogPrj.trace ('Transaction from SL <'  || vTransaction || '> '
+                , LOCATION);
+      EXIT;
+    END LOOP;
+  ELSE
+    FOR vPPC_SOI_PAR_VALUES IN
+      (SELECT A.TRANSAKTION_NO
+        FROM PPC_SOI_PAR_VALUES A,
+             PPC_SOI_PAR_VALUES B
+        WHERE A.L4_SO_ID        = pi_L4SoId
+        AND   A.L4_SOI_NO       = pi_L4SoiNo
+        AND   A.VALUE_GROUP_POS = 0
+        AND   A.PAR_ID          = PARAMETER_SLVERSION
+        AND   A.LOW_VALUE       = pi_SlVersion
+        AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+        AND   B.VALUE_GROUP_POS = A.VALUE_GROUP_POS
+        AND   B.L4_SO_ID        = A.L4_SO_ID
+        AND   B.L4_SOI_NO       = A.L4_SOI_NO
+        AND   B.PAR_ID          = PARAMETER_SOIVERSION
+        AND   B.LOW_VALUE       = pi_SoiVersion
+        ORDER BY A.TRANSAKTION_NO DESC
+      )
+    LOOP
+      vTransaction := vPPC_SOI_PAR_VALUES.TRANSAKTION_NO;
+      gloLogPrj.trace ('Transaction from SOI <'  || vTransaction || '> '
+                , LOCATION);
+      EXIT;
+    END LOOP;
+  END IF;
+
+  IF vTransaction < 0 THEN
+    FOR vPPC_SO_ITEMS IN
+      (SELECT A.TRANSAKTION_NO FROM PPC_SO_ITEMS A
+        WHERE A.L4_SO_ID        = pi_L4SoId
+        AND   A.L4_SOI_NO       = pi_L4SoiNo
+        ORDER BY A.TRANSAKTION_NO DESC
+      )
+    LOOP
+      gloLogPrj.trace ('Transaction from general <'  || vTransaction || '> '
+                , LOCATION);
+      vTransaction := vPPC_SO_ITEMS.TRANSAKTION_NO;
+      EXIT;
+    END LOOP;
+  END IF;
+
+  gloLogPrj.traceOut('vTransaction <' || vTransaction || '>', LOCATION);
+  RETURN(vTransaction);
+
+END getTransaction; -- =========================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    getVersion
+--
+-- DESCRIPTION: the current SOI or SL version
+--
+-- @param       pi_L4SoId       Salse order ID
+-- @param       pi_ErpSoiType   sales order item type (SIO or SL)
+-- @param       pi_L4SoiNo      internal sales order item number
+-- @param       pi_Transaction  special transaction no
+--
+-- @return      SOI or schedule line version
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-04 created
+--
+-- =========================================================================
+FUNCTION getVersion (
+   pi_L4SoId      IN PPC_SOI_PAR_VALUES.L4_SO_ID%TYPE
+  ,pi_L4SoiNo     IN PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE
+  ,pi_ErpSoiType  IN PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  ,pi_Transaction IN PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1
+)
+RETURN PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'getVersion';
+  vVersion  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn ('pi_L4SoId <'     || pi_L4SoId      || '> '
+                  || 'pi_ErpSoiType <' || pi_ErpSoiType  || '> '
+                  || 'pi_L4SoiNo <'    || pi_L4SoiNo     || '>'
+                , LOCATION);
+
+  vVersion := '0';
+  IF pi_Transaction < 0 THEN
+    IF pi_ErpSoiType = ERPSOITYPE_SOI THEN
+      FOR vPPC_SOI_PAR_VALUES IN
+        (SELECT LOW_VALUE FROM PPC_SOI_PAR_VALUES
+          WHERE L4_SO_ID        = pi_L4SoId
+          AND   L4_SOI_NO       = pi_L4SoiNo
+          AND   PAR_ID          = PARAMETER_SOIVERSION
+          AND   VALUE_GROUP_POS = 0
+          ORDER BY TRANSAKTION_NO DESC)
+      LOOP
+        vVersion := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+        EXIT;
+      END LOOP;
+    ELSE
+      FOR vPPC_SOI_PAR_VALUES IN
+        (SELECT LOW_VALUE FROM PPC_SOI_PAR_VALUES
+          WHERE L4_SO_ID        = pi_L4SoId
+          AND   L4_SOI_NO       = pi_L4SoiNo
+          AND   PAR_ID          = PARAMETER_SLVERSION
+          AND   VALUE_GROUP_POS = 0
+          ORDER BY TRANSAKTION_NO DESC)
+      LOOP
+        vVersion := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+        EXIT;
+      END LOOP;
+    END IF;
+  ELSE
+    IF pi_ErpSoiType = ERPSOITYPE_SOI THEN
+      FOR vPPC_SOI_PAR_VALUES IN
+        (SELECT LOW_VALUE FROM PPC_SOI_PAR_VALUES
+          WHERE L4_SO_ID        = pi_L4SoId
+          AND   L4_SOI_NO       = pi_L4SoiNo
+          AND   PAR_ID          = PARAMETER_SOIVERSION
+          AND   VALUE_GROUP_POS = 0
+          AND   TRANSAKTION_NO  = pi_Transaction
+        )
+      LOOP
+        vVersion := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+        EXIT;
+      END LOOP;
+    ELSE
+      FOR vPPC_SOI_PAR_VALUES IN
+        (SELECT LOW_VALUE FROM PPC_SOI_PAR_VALUES
+          WHERE L4_SO_ID        = pi_L4SoId
+          AND   L4_SOI_NO       = pi_L4SoiNo
+          AND   PAR_ID          = PARAMETER_SLVERSION
+          AND   VALUE_GROUP_POS = 0
+          AND   TRANSAKTION_NO  = pi_Transaction
+        )
+      LOOP
+        vVersion := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+        EXIT;
+      END LOOP;
+    END IF;
+  END IF;
+
+  gloLogPrj.traceOut('vVersion <' || vVersion || '>', LOCATION);
+  RETURN(vVersion);
+
+END getVersion; -- =========================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   setSOICRST
+--
+-- DESCRIPTION: %description%.
+--
+--  %details%
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-12-06 created
+--
+-- @param pi_Par1   Description for parameter pi_Par1
+-- @param pio_Par2  Description for parameter pio_Par2
+-- @param po_Par3   Description for parameter po_Par3
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE setSOICRST (
+   pi_L4SoId      IN  PPC_SOI_PAR_VALUES.L4_SO_ID%TYPE
+  ,pi_L4SoiNo     IN  PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE
+  ,pi_Transaction IN  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE
+  ,pi_Value       IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  )
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'setSOICRST';
+BEGIN
+  -- update schedule line
+  UPDATE PPC_SOI_PAR_VALUES
+     SET LOW_VALUE       = pi_Value
+   WHERE TRANSAKTION_NO  = pi_Transaction
+     AND L4_SO_ID        = pi_L4SoId
+     AND L4_SOI_NO       = pi_L4SoiNo
+     AND VALUE_GROUP_POS = 0
+     AND PAR_ID          = PARAMETER_SOICRST;
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   setSLCRST
+--
+-- DESCRIPTION: %description%.
+--
+--  %details%
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-12-06 created
+--
+-- @param pi_Par1   Description for parameter pi_Par1
+-- @param pio_Par2  Description for parameter pio_Par2
+-- @param po_Par3   Description for parameter po_Par3
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE setSLCRST (
+   pi_L4SoId      IN  PPC_SOI_PAR_VALUES.L4_SO_ID%TYPE
+  ,pi_L4SoiNo     IN  PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE
+  ,pi_Transaction IN  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE
+  ,pi_Value       IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  )
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'setSLCRST';
+BEGIN
+  -- update schedule line
+  UPDATE PPC_SOI_PAR_VALUES
+     SET LOW_VALUE       = pi_Value
+   WHERE TRANSAKTION_NO  = pi_Transaction
+     AND L4_SO_ID        = pi_L4SoId
+     AND L4_SOI_NO       = pi_L4SoiNo
+     AND VALUE_GROUP_POS = 0
+     AND PAR_ID          = PARAMETER_SLCRST;
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   setSOIRELST
+--
+-- DESCRIPTION: %description%.
+--
+--  %details%
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-12-06 created
+--
+-- @param pi_Par1   Description for parameter pi_Par1
+-- @param pio_Par2  Description for parameter pio_Par2
+-- @param po_Par3   Description for parameter po_Par3
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE setSOIRELST (
+   pi_L4SoId      IN  PPC_SOI_PAR_VALUES.L4_SO_ID%TYPE
+  ,pi_L4SoiNo     IN  PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE
+  ,pi_Transaction IN  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE
+  ,pi_Value       IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  )
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'setSOIRELST';
+BEGIN
+  -- update schedule line
+  UPDATE PPC_SOI_PAR_VALUES
+     SET LOW_VALUE       = pi_Value
+   WHERE TRANSAKTION_NO  = pi_Transaction
+     AND L4_SO_ID        = pi_L4SoId
+     AND L4_SOI_NO       = pi_L4SoiNo
+     AND VALUE_GROUP_POS = 0
+     AND PAR_ID          = PARAMETER_SOIRELST;
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:   setSLRELST
+--
+-- DESCRIPTION: %description%.
+--
+--  %details%
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-12-06 created
+--
+-- @param pi_Par1   Description for parameter pi_Par1
+-- @param pio_Par2  Description for parameter pio_Par2
+-- @param po_Par3   Description for parameter po_Par3
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE setSLRELST (
+   pi_L4SoId      IN  PPC_SOI_PAR_VALUES.L4_SO_ID%TYPE
+  ,pi_L4SoiNo     IN  PPC_SOI_PAR_VALUES.L4_SOI_NO%TYPE
+  ,pi_Transaction IN  PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE
+  ,pi_Value       IN  PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+  )
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'setSLRELST';
+BEGIN
+  -- update schedule line
+  UPDATE PPC_SOI_PAR_VALUES
+     SET LOW_VALUE       = pi_Value
+   WHERE TRANSAKTION_NO  = pi_Transaction
+     AND L4_SO_ID        = pi_L4SoId
+     AND L4_SOI_NO       = pi_L4SoiNo
+     AND VALUE_GROUP_POS = 0
+     AND PAR_ID          = PARAMETER_SLRELST;
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:   insertSO
+--
+-- DESCRIPTION: insert DO
+--
+-- @param       pi_PPC_SO_ITEMS   SOI or SL record
+--
+-- HISTORY:     bg 20120-07-03 created
+--
+-- @throws      none
+--
+-- =========================================================================
+PROCEDURE insertSO (
+  pi_PPC_SALES_ORDERS   IN  PPC_SALES_ORDERS%ROWTYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'insertSOI';
+
+BEGIN
+
+  gloLogPrj.traceIn('TRANSAKTION_NO <'|| pi_PPC_SALES_ORDERS.TRANSAKTION_NO   || '> '
+              ||  'L4_SO_ID <'        || pi_PPC_SALES_ORDERS.L4_SO_ID         || '>'
+                , LOCATION);
+
+  INSERT INTO PPC_SALES_ORDERS VALUES pi_PPC_SALES_ORDERS;
+
+END insertSO; -- =========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   insertSOI
+--
+-- DESCRIPTION: insert SOI and SL
+--
+-- @param       pi_PPC_SO_ITEMS   SOI or SL record
+--
+-- HISTORY:     bg 20120-07-03 created
+--
+-- @throws      none
+--
+-- =========================================================================
+PROCEDURE insertSOI (
+  pi_PPC_SO_ITEMS   IN  PPC_SO_ITEMS%ROWTYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'insertSOI';
+
+BEGIN
+
+  gloLogPrj.traceIn('TRANSAKTION_NO <'|| pi_PPC_SO_ITEMS.TRANSAKTION_NO   || '> '
+              ||  'L4_SO_ID <'        || pi_PPC_SO_ITEMS.L4_SO_ID         || '> '
+              ||  'DUE_DATE <'        || pi_PPC_SO_ITEMS.DUE_DATE         || '> '
+              ||  'L4_SOI_NO <'       || pi_PPC_SO_ITEMS.L4_SOI_NO        || '> '
+              ||  'L4_STATUS <'       || pi_PPC_SO_ITEMS.L4_STATUS        || '> '
+              ||  'PRD_ID <'          || pi_PPC_SO_ITEMS.PRD_ID           || '> '
+              ||  'PRD_QTY <'         || pi_PPC_SO_ITEMS.PRD_QTY          || '> '
+              ||  'UOM_ID <'          || pi_PPC_SO_ITEMS.UOM_ID           || '>'
+                , LOCATION);
+  INSERT INTO PPC_SO_ITEMS VALUES pi_PPC_SO_ITEMS;
+
+END insertSOI; -- ========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   insertSOIParameter
+--
+-- DESCRIPTION: insert SOI or sSL parameter
+--
+-- @param       pi_PPC_SOI_PAR_VALUES   SOI or SL paremeter record
+-- @param       pi_Check  check synonyms
+--
+-- HISTORY:     bg 20120-07-03 created
+--
+-- @throws      none
+--
+-- =========================================================================
+PROCEDURE insertSOIParameter (
+  pi_PPC_SOI_PAR_VALUES   IN  PPC_SOI_PAR_VALUES%ROWTYPE
+ ,pi_check                IN  BOOLEAN := FALSE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'insertSOIParameter';
+  vCOUNT      NUMBER;
+
+BEGIN
+
+  gloLogPrj.traceIn('TRANSAKTION_NO <'|| pi_PPC_SOI_PAR_VALUES.TRANSAKTION_NO   || '> '
+              ||  'L4_SO_ID <'        || pi_PPC_SOI_PAR_VALUES.L4_SO_ID         || '> '
+              ||  'L4_SOI_NO <'       || pi_PPC_SOI_PAR_VALUES.L4_SOI_NO        || '> '
+              ||  'PAR_ID <'          || pi_PPC_SOI_PAR_VALUES.PAR_ID           || '> '
+              ||  'LOW_VALUE <'       || pi_PPC_SOI_PAR_VALUES.LOW_VALUE        || '>'
+                , LOCATION);
+
+  -- check empty parameter
+  IF pi_PPC_SOI_PAR_VALUES.LOW_VALUE IS NULL
+  AND pi_PPC_SOI_PAR_VALUES.HIGH_VALUE IS NULL THEN
+    gloLogPrj.traceOut('No low nore high value for parameter <'
+                || pi_PPC_SOI_PAR_VALUES.PAR_ID    || '>'
+                ,LOCATION);
+    RETURN;
+  END IF;
+
+  -- check duplicate parameters
+  SELECT COUNT (*) INTO vCOUNT
+    FROM PPC_SOI_PAR_VALUES
+    WHERE TRANSAKTION_NO  = pi_PPC_SOI_PAR_VALUES.TRANSAKTION_NO
+    AND L4_SOI_NO         = pi_PPC_SOI_PAR_VALUES.L4_SOI_NO
+    AND PAR_ID            = pi_PPC_SOI_PAR_VALUES.PAR_ID
+    AND VALUE_GROUP_POS   = pi_PPC_SOI_PAR_VALUES.VALUE_GROUP_POS
+    AND VALUE_POS         = pi_PPC_SOI_PAR_VALUES.VALUE_POS;
+  IF vCOUNT > 0 THEN
+    gloLogPrj.err('Duplicate value <' || pi_PPC_SOI_PAR_VALUES.LOW_VALUE || '> '
+                || ' for parameter <' || pi_PPC_SOI_PAR_VALUES.PAR_ID    || '>'
+                ,LOCATION);
+    RETURN;
+  END IF;
+
+  IF pi_PPC_SOI_PAR_VALUES.PAR_ID IS NULL
+  THEN
+    gloLogPrj.err('PAR_ID is null for LOW_VALUE <' ||
+                  pi_PPC_SOI_PAR_VALUES.LOW_VALUE || '>', LOCATION);
+  ELSE
+    IF pi_check THEN
+      FOR viSYNONYM IN
+       (SELECT SYN_ID FROM PPC_MD_PAR_SYNONYMS
+          WHERE SYN_ID = pi_PPC_SOI_PAR_VALUES.PAR_ID
+          AND   SYN_TYPE = 'SAP')
+      LOOP
+        INSERT INTO PPC_SOI_PAR_VALUES VALUES pi_PPC_SOI_PAR_VALUES;
+        EXIT;
+      END LOOP;
+    ELSE
+      INSERT INTO PPC_SOI_PAR_VALUES VALUES pi_PPC_SOI_PAR_VALUES;
+    END IF;
+  END IF;
+
+END insertSOIParameter; -- =================================================
+
+-- =========================================================================
+--
+-- FUNCTION:      getLovalueFromSAPChar
+--
+-- DESCRIPTION:   solve formats line 1.0000000E-1 in 0.1
+--                or devide min and may like
+--
+-- HISTORY:       bg 2011-07-30 created
+--
+-- =========================================================================
+FUNCTION getLovalueFromSAPChar (
+  pi_Parameter  IN  VARCHAR2
+ ,pi_NumStr     IN  VARCHAR2
+) RETURN VARCHAR2
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'getLovalueFromSAPChar';
+
+  vReturn   VARCHAR2(4000) := pi_NumStr;
+  vString   VARCHAR2(4000);
+  vPos      NUMBER;
+  vNumber   NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('pi_Parameter <' || pi_Parameter || '>' ||
+                    ' pi_NumStr <' || pi_NumStr || '>', LOCATION);
+
+  IF pi_NumStr IS NULL THEN
+    RETURN (vReturn);
+  END IF;
+
+  -- check for numeric values
+  IF gloTxT.isNumber(pi_NumStr)
+--  AND pi_NumStr LIKE '%E%'
+  THEN
+    FOR vDDSAP_ATTR IN
+      (SELECT NVL(DATALENABS,1) DATALENABS,
+              NVL(DATALENNUM,1) DATALENNUM,
+              NVL(DATALENPRECISION,0) DATALENPRECISION,
+              NVL(FACTOR,1.000) FACTOR
+        FROM DDSAP_ATTR
+        WHERE SAPATTRTYPE IN (kmpDDSAPTools.ATTRTYPE_NUMBER
+                            ,kmpDDSAPTools.ATTRTYPE_RANGE
+                            ,kmpDDSAPTools.ATTRTYPE_RANGEAIM
+                            ,kmpDDSAPTools.ATTRTYPE_RANGEAVG
+                            ,kmpDDSAPTools.ATTRTYPE_RANGEMAX
+                            ,kmpDDSAPTools.ATTRTYPE_RANGEMIN)
+        AND OBJNAME LIKE 'SAP%'
+        AND SAPNAME = pi_Parameter
+      )
+    LOOP
+      vNumber := ROUND(gloTxT.StringToNumber(pi_NumStr)
+                     ,vDDSAP_ATTR.DATALENPRECISION) * vDDSAP_ATTR.FACTOR;
+      vReturn := TO_CHAR(vNumber);
+      EXIT;
+    END LOOP;
+  END IF;
+
+  gloLogPrj.traceOut('vReturn <' || vReturn || '>', LOCATION);
+  RETURN(vReturn);
+
+END getLovalueFromSAPChar; --===============================================
+
+-- =========================================================================
+--
+-- FUNCTION:      getLovalueFromA2CChar
+--
+-- DESCRIPTION:   solve formats line 00.1 in 0.1
+--                or devide min and may like
+--
+-- HISTORY:       bg 2013-03-14 created
+--
+-- =========================================================================
+FUNCTION getLovalueFromA2CChar (
+  pi_Parameter  IN  VARCHAR2
+ ,pi_NumStr     IN  VARCHAR2
+) RETURN VARCHAR2
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'getLovalueFromA2CChar';
+
+  vReturn   VARCHAR2(4000) := pi_NumStr;
+  vString   VARCHAR2(4000);
+  vPos      NUMBER;
+  vNumber   NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('pi_Parameter <' || pi_Parameter || '>' ||
+                    ' pi_NumStr <' || pi_NumStr || '>', LOCATION);
+
+  IF pi_NumStr IS NULL THEN
+    RETURN (pi_NumStr);
+  END IF;
+
+  -- check for numeric values
+  IF gloTxT.isNumber(pi_NumStr)
+  AND pi_NumStr LIKE '%0.%'
+  THEN
+    vNumber := gloTxT.StringToNumber(pi_NumStr);
+    vReturn := TO_CHAR(vNumber);
+  END IF;
+
+  gloLogPrj.traceOut('vReturn <' || vReturn || '>', LOCATION);
+  RETURN(vReturn);
+
+END getLovalueFromA2CChar; --===============================================
+
+--
+-- =========================================================================
+--
+-- FUNCTION:      getSampleId
+--
+-- DESCRIPTION:   select sampleid
+--
+-- HISTORY:       nk 2013-04-18 created
+--
+-- =========================================================================
+FUNCTION getSampleId (
+  pi_AU_NR      IN  VARCHAR2
+ ,pi_TEST_ID    IN  VARCHAR2
+)
+RETURN NUMBER
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'getSampleId';
+
+  vPPC_SOI_PAR_VALUES   PPC_SOI_PAR_VALUES%ROWTYPE;
+  vReturn               NUMBER := NULL;
+BEGIN
+  gloLogPrj.traceIn('pi_AU_NR <' || pi_AU_NR || '> ' ||
+                    'pi_TEST_ID <' || pi_TEST_ID || '>', LOCATION);
+
+  FOR sel IN (
+    SELECT *
+      FROM PPC_SOI_PAR_VALUES
+     WHERE PAR_ID = PARAMETER_TEST_ID
+       AND LOW_VALUE = pi_TEST_ID
+       AND pi_AU_NR LIKE L4_SO_ID || '%'
+     ORDER BY
+           TRANSAKTION_NO DESC
+         , L4_SOI_NO DESC
+  )
+  LOOP
+    vPPC_SOI_PAR_VALUES := sel;
+    EXIT;
+  END LOOP;
+  IF NVL(vPPC_SOI_PAR_VALUES.VALUE_GROUP_POS, 0) > 0
+  THEN -- maybe -1 see kmpERPxODPrj.L_handleMechanicalTest
+    vReturn := vPPC_SOI_PAR_VALUES.VALUE_GROUP_POS;
+  END IF;
+
+  gloLogPrj.traceOut('vReturn <' || vReturn || '>', LOCATION);
+  RETURN(vReturn);
+END getSampleId; --=========================================================
+
+-- =========================================================================
+END entL4Prj;
+

@@ -1,0 +1,569 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-25 18:23:02 +0800 #$ $Revision: 1191 $
+kmpSAPArbMMPrj  AS
+-- =========================================================================
+--              Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:     kmpSAPArbMMPrj
+--
+-- DESCRIPTION: package to handle business functionality
+--              to telegrams from SAP
+--
+-- HISTORY:     VAMAMES 2013-11-20 15:21 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- =========================================================================
+-- @NOWRAP
+
+-- Local constants
+-- ---------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpSAPArbMMPrj.';
+
+-- Local variables
+-- ---------------
+  vgTlgText                gloTlg.typTlgText;
+  vgErrText                VARCHAR2(2000);
+
+-- Procedures overview
+-- -------------------
+--  PROCEDURE bookBatchCharsRcv
+--  PROCEDURE bookGoodsMvmtRcv
+--  PROCEDURE bookMatAnnounceRcv
+--  PROCEDURE bookPurchOrderRcv
+-- =========================================================================
+--
+-- PROCEDURE:    L_bookMatmerkmal
+--
+-- DESCRIPTION:  book MATMERKMAL
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      nk 2012-12-10 created
+--
+-- =========================================================================
+PROCEDURE L_bookMatmerkmal(
+  pi_MATMERKMAL             IN     MATMERKMAL%ROWTYPE
+ ,pio_EK                    IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pio_Count                 IN OUT NUMBER
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_bookMatmerkmal';
+
+  vMATMERKMAL      MATMERKMAL%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('MATMERKMAL <' || pi_MATMERKMAL.ERSTELLER || '/' ||
+                    pi_MATMERKMAL.ME_ID || '/' ||
+                    pi_MATMERKMAL.AENDERER || '>', LOCATION);
+
+  vMATMERKMAL := pi_MATMERKMAL;
+  vMATMERKMAL.ME_ID := entMatPES.getME_IDbyERPChargeNr(pi_MATMERKMAL.ERSTELLER
+                                                      ,pi_MATMERKMAL.ME_ID
+                                                      ,pi_MATMERKMAL.AENDERER);
+  tabMATMERKMAL.ins(pi_Row => vMATMERKMAL, pi_Update => TRUE);
+  pio_Count := pio_Count + 1;
+
+  gloLogPrj.traceOut('MATMERKMAL <' || vMATMERKMAL.ME_ID || '/' ||
+                     vMATMERKMAL.MERKMALSNAME || '>', LOCATION);
+EXCEPTION
+  WHEN gloErr4PES.Mat2ERPChargeNrNotExist THEN
+    vMATMERKMAL.ME_ID := NULL;
+    gloLogPrj.traceOut('MATMERKMAL <' || vMATMERKMAL.ME_ID || '/' ||
+                       vMATMERKMAL.MERKMALSNAME || '>', LOCATION);
+  WHEN gloErr4PES.Mat2ERPChargeNotUnique THEN
+    gloErr4ERP.raiseERPError(pi_TEXT => gloErr.Text(SQLCODE));
+  WHEN OTHERS THEN
+    IF gloerrprj.looponsqlcode(SQLCODE)
+    THEN
+      RAISE;
+    ELSE
+      gloErr4ERP.raiseERPError(pi_TEXT => gloErr.Text(SQLCODE));
+    END IF;
+END L_bookMatmerkmal; -- ===================================================
+-- =========================================================================
+--
+-- PROCEDURE:    bookBatchCharsRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               BatchCharsRcv
+--
+-- HISTORY:      VAMAMES 2013-11-20 15:21 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookBatchCharsRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tMAT                       IN tabMAT.typTabRow
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'bookBatchCharsRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+  vMatPrjRec            gloDefPrj.typMatPrjRec;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+-- tabERP_CONTROL.sel(pi_ControlId, vEC);
+-- gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+  -- clu book mat change
+  vEK.GRUNDPRJ        := entEreignisPESprj.GRUNDPRJ_RcvBatchChar;
+
+  FOR vi IN 1 .. pi_tMAT.Count
+  LOOP
+    vMatPrjRec.vMat := pi_tMAT(vi);
+
+    --IF pi_tMAT(vi).ME_ID  IS NOT NULL
+    --THEN
+      IF pi_tMAT(vi).P_STATUS = entMatPES.P_STATUS_AVISIERT
+      THEN
+        -- update annonced Material
+        kmpPes.MatAvisAenderung(
+                         pio_MatPrjRec  => vMatPrjRec,
+                         pio_EK         => vEK ) ;
+        gloLogPrj.trace('ME_ID <'      || vMatPrjRec.vMat.ME_ID    ||
+                         '> P_Status <'|| vMatPrjRec.vMat.P_STATUS ||
+                         '> ==> MatAvisAenderung' , LOCATION);
+        vEC.SEARCHINFO := 'MatAvisAenderung';
+      ELSE
+         -- material needs update
+         vEK.GRUNDPrj      := NVL(vEK.GRUNDPrj,entEreignisPESprj.GRUNDPRJ_CORRECTMAT);
+
+         kmpPes.MatAenderung(
+           pio_MatPrjRec => vMatPrjRec,
+           pio_EK        => vEK
+         );
+         gloLogPrj.libdbg('ME_ID <'     || vMatPrjRec.vMat.ME_ID    ||
+                          '> P_Status <'|| vMatPrjRec.vMat.P_STATUS ||
+                          '> ==> MatAenderung' , LOCATION);
+        vEC.SEARCHINFO := 'MatAenderung';
+      END IF;
+
+  END LOOP;
+
+ -- write ERP_CONTROL
+  vEC.ME_ID     := vMATPrjRec.vMAT.ME_ID;
+  vEC.FreeUse3  := vMATPrjRec.vMAT.ME_ID;
+
+  vEC.SubSystem     := vEK.Subsystem;
+  vEC.SubSystemId   := vEK.SubsystemId;
+--  vEC.ERPWERK       := vMATPrjRec.vMat.ERPWERK;
+--  vEC.ERPMATERIALNR := vMATPrjRec.vMat.ERPMATERIALNR;
+--  vEC.ERPCHARGENR   := vMATPrjRec.vMat.ERPCHARGENR;
+--  vEC.ERPLAGERORT   := vMATPrjRec.vMat.ERPLAGERORT;
+  tabERP_CONTROL.upd(vEC);
+
+  vTlgInfo.Attr2 := SUBSTR(vEC.FREEUSE2, 1, 64);
+  vTlgInfo.Attr3 := SUBSTR(vEC.FREEUSE3, 1, 64);
+  vTlgInfo.Text  := vgTlgText;
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookBatchCharsRcv; -- ==================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookGoodsMvmtRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               GoodsMvmtRcv
+--
+-- HISTORY:      VAMAMES 2013-11-20 15:21 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookGoodsMvmtRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookGoodsMvmtRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+-- tabERP_CONTROL.sel(pi_ControlId, vEC);
+-- gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+-- TODO project specific handling of business process
+-- e.g. storing data to factory model
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookGoodsMvmtRcv; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_CancelMatAnnouncement
+--
+-- DESCRIPTION:  cancel material announcement
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:
+--
+--==========================================================================
+PROCEDURE L_CancelMatAnnouncement(
+    pi_MAT_L                   in   tabMAT.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_CancelMatAnnouncement';
+  vKE               KLAMMEREREIGNIS%ROWTYPE;
+  -- retry limit to prevent dead lock
+  MAXRETRYTIME CONSTANT INTEGER := 500;
+  vRetry                INTEGER := 0;
+BEGIN
+  gloLogPrj.traceIn('MatCount<'||pi_MAT_L.Count||'>', LOCATION);
+  FOR vLen IN 1..NVL(pi_MAT_L.last,0)
+  LOOP
+    IF pi_MAT_L(vLen).P_STATUS = entMatPES.P_STATUS_AVISIERT THEN
+      -- give the last Klammerereignis from material
+      vKE := entKEPES.getLastKE2ME (pi_MAT_L(vLen).ME_ID);
+        gloLogPrj.trace('MatId/State/KETyp<'||pi_MAT_L(vLen).ME_ID||'><'
+                        ||pi_MAT_L(vLen).P_STATUS||'><'
+                        ||vKE.KETYP, LOCATION);
+        WHILE vKE.KETYP IS NOT NULL
+        AND vRetry < MAXRETRYTIME   --retry time to prevent dead lock
+        LOOP
+          -- cancellation of all clipping- and line-events associated to specific production event.
+          gloLogPrj.TRACE('KETYP in loop :' || vKE.KETYP ||
+                             ', retry time :' || vRetry ||
+                             ', SUBSYSTEMID/SUBSYSTEM :'|| vKE.SUBSYSTEMID ||
+                             '/' || vKE.SUBSYSTEM
+                             ,LOCATION);
+          kmpPES.stornoBE(vKE.SUBSYSTEMID, vKE.SUBSYSTEM);
+          -- determine the previous Klammerereignis from material
+          vKE := entKEPES.getLastKE2ME (pi_MAT_L(vLen).ME_ID);
+          vRetry := vRetry + 1;
+        END LOOP;
+    ELSE
+      gloLogPrj.ERR('illegal material status <' || pi_MAT_L(vLen).P_STATUS || '>' ||
+                         ' for canceling material announcement', LOCATION);
+    END IF;
+  END LOOP;
+
+  -- log retry error in loop
+  IF vRetry >= MAXRETRYTIME THEN
+    gloLogPrj.ERR('retry error :error in stornoBE, Cancel MatAnnouncement failed  ', LOCATION);
+  END IF;
+
+  gloLogPrj.traceOut('<-- ', LOCATION);
+END L_CancelMatAnnouncement;
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_BookMatAnnouncement
+--
+-- DESCRIPTION:  book material announcement
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:
+--
+--==========================================================================
+PROCEDURE L_BookMatAnnouncement(
+  pio_MatPrjRec            IN OUT  gloDefPrj.typMatPrjRec,
+  pio_EK                   IN OUT  gloDefPrj.typEreigniskontextPrj,
+  pio_Count                IN OUT NUMBER
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_BookMatAnnouncement';
+
+  vKnown          boolean  := false;
+  vMatPrjRec            gloDefPrj.typMatPrjRec;
+  vMAT_L                tabMAT.typTabRow;
+  vMat4Check            MAT%ROWTYPE;
+  vMAT_ST               MAT_ST%ROWTYPE;
+BEGIN
+  gloLogPrj.TRACE('MatCount<'||'1'||'>', LOCATION);
+
+  vMatPrjRec.vMAT := pio_MatPrjRec.vMAT;
+  vKnown := kmpERPMatPrj.isMatKnownToPES(pi_ERPChargeNr   => vMatPrjRec.vMAT.ERPCHARGENR
+                                        ,pi_ERPWerk       => vMatPrjRec.vMAT.ERPWERK
+                                        ,pi_ERPMaterialNr => vMatPrjRec.vMAT.ERPMATERIALNR
+                                        ,po_Mat           => vMat4Check);
+  vMATPrjRec.vMAT.ME_ID := vMat4Check.ME_ID;
+  vMAT_L(1) := vMATPrjRec.vMAT;
+
+  IF vKnown THEN
+    gloLogPrj.Trace('MAT Known--< ME_ID/ERPChargeNr/ERPWERK/ERPMATERIALNR : '
+                            || vMatPrjRec.vMAT.ME_ID              || '/'
+                            || vMatPrjRec.vMAT.ERPCHARGENR        || '/'
+                            || vMatPrjRec.vMAT.ERPWERK            || '/'
+                            || vMatPrjRec.vMAT.ERPMATERIALNR      || '-->', LOCATION);
+    IF vMAT_L(1).P_STATUS <> entMATPES.P_STATUS_AVISIERT THEN
+      gloErr4ERP.raiseERPError('P_STATUS:' || vMATPrjRec.vMAT.P_STATUS ||
+                         ', material update forbidden, exit MatAnnounceRcv');
+      RETURN;
+    END IF;
+    -- if mat already announced in PES, cancel the previous announcement, rebook the material
+    -- in kmpPES.MatAvisierung , MatAvisierung will check if mat lack information(known and unknown).
+    L_CancelMatAnnouncement(pi_MAT_L         => vMat_L
+                           );
+    IF vMAT_L(1).SYS_KZ = gloDef.SYS_KZ_GELOESCHT THEN
+      gloLogPrj.Trace('materal ERPChargeNr/ERPWerk/ERPMaterialNr:<'||
+                         vMat_L(1).ERPChargeNr||'><'||
+                         vMat_L(1).ERPWerk||'><'||
+                         vMat_L(1).ERPMaterialNr||'> deleted, exit MatAnnounceRcv' , LOCATION);
+      RETURN;
+    END IF;
+  ELSE
+    gloLogPrj.Trace('MAT Unknown--< ME_ID/ERPChargeNr/ERPWERK/ERPMATERIALNR : '
+                            || vMatPrjRec.vMAT.ME_ID              || '/'
+                            || vMatPrjRec.vMAT.ERPCHARGENR        || '/'
+                            || vMatPrjRec.vMAT.ERPWERK            || '/'
+                            || vMatPrjRec.vMAT.ERPMATERIALNR      || '-->'
+                      , LOCATION);
+    IF NOT tabMAT_ST.exist(vMatPrjRec.vMAT.ERPMATERIALNR,GloDef.DEFAULT_VERSION,0)
+    THEN
+      gloErr4ERP.raiseERPError('unkown<'||vMatPrjRec.vMAT.ERPMATERIALNR||
+                               '> in mat master data, need mat master data first.');
+      RETURN;
+    END IF;
+--    IF vMAT_L(1).SYS_KZ = gloDef.SYS_KZ_GELOESCHT
+--    THEN
+--      gloErr4ERP.raiseERPError('deleting unkown material? ERPChargeNr/ERPWerk/ERPMaterialNr:<'||
+--                               vMAT_L(1).ERPChargeNr||'><'||
+--                               vMat_L(1).ERPWerk||'><'||
+--                               vMat_L(1).ERPMaterialNr||'>');
+--      RETURN;
+--    END IF;
+  END IF;
+
+  IF NOT tabMAT_ST.exist(vMatPrjRec.vMAT.ERPMATERIALNR,GloDef.DEFAULT_VERSION,0)
+  THEN
+    gloErr4ERP.raiseERPError('unkown<'||vMatPrjRec.vMAT.ERPMATERIALNR||
+                             '> in mat master data, need mat master data first.');
+    RETURN;
+  END IF;
+  IF vMAT_L(1).SYS_KZ = gloDef.SYS_KZ_GELOESCHT
+  THEN
+    gloErr4ERP.raiseERPError('deleting unkown material? ERPChargeNr/ERPWerk/ERPMaterialNr:<'||
+                               vMAT_L(1).ERPChargeNr||'><'||
+                               vMat_L(1).ERPWerk||'><'||
+                               vMat_L(1).ERPMaterialNr||'>');
+    RETURN;
+  END IF;
+
+  -- book MatAnnounceRcv
+  vMatPrjRec.vMat := vMAT_L(1) ;
+  gloLogPrj.Trace('before MatAvisierung LOEKZ status : ' ||  vMatPrjRec.vMAT.SYS_KZ, LOCATION);
+
+  tabMAT_ST.SEL(vMatPrjRec.vMAT.ERPMATERIALNR,GloDef.DEFAULT_VERSION,0,vMAT_ST);
+  vMatPrjRec.vMAT.TYP := vMAT_ST.TYP;
+  --vMatPrjRec.vMAT.SteelGrade := vMAT_ST.Grade;
+
+  vMatPrjRec.vMAT.P_STATUS := ENTMATPES.P_STATUS_AVISIERT; --announce
+  vMatPrjRec.vMat.Me_id    := ENTMAT.getME_ID;
+  vMatPrjRec.vMat.BEREICH  := 'CRM';
+
+  vMatPrjRec.vMat.ANZ_STUECKE := 1;
+  pio_EK.GRUNDPrj      := NVL(pio_EK.GRUNDPrj,entEreignisPESprj.GRUNDPRJ_MatAnnou);
+  vMatPrjRec.vMat.STOCKOWNER := ENTMATPES.STOCKOWNER_ERP;
+  vMatPrjRec.vMat.KZGESPERRT   := GLO.FLAG_NO;           --lock mat
+
+  kmpPES.MatAvisierung(vMatPrjRec, pio_EK);
+  pio_Count := pio_Count + 1;
+  gloLogPrj.TRACE('<-- ', LOCATION);
+END L_BookMatAnnouncement;
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookMatAnnounceRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               MatAnnounceRcv
+--
+-- HISTORY:      VAMAMES 2013-11-20 15:21 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookMatAnnounceRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tMAT                       IN tabMAT.typTabRow
+ ,pi_tMATMERKMAL                IN kmpERPDefPrj.typTabMATPAR
+ ,pi_tMATDEFECT                 IN kmpERPDefPrj.typTabMATDEFECT
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookMatAnnounceRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+--parameters
+  vKnown          boolean  := false;
+  vMATFEHLERCOUNT integer;
+
+--types for MatAnnounceRcv
+  vMatPrjRec            gloDefPrj.typMatPrjRec;
+  vMAT_L                tabMAT.typTabRow;
+ -- vEreignisAttr_L       GLODEF.typEreignisAttr_L;
+  vMatFehler_L          tabMATFEHLER.typTabRow;
+  --vAnalyse_L            kmpERPDefPrj.typTabANALYSE;
+  vMAT_ST               MAT_ST%ROWTYPE;
+  vMat4Check            MAT%ROWTYPE;
+  vMATMERKMAL           MATMERKMAL%ROWTYPE;
+
+  vMat           MAT%ROWTYPE;
+  vMACount  NUMBER := 0;
+  vMMCount  NUMBER := 0;
+  vMFCount  NUMBER := 0;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+  tabERP_CONTROL.sel(pi_ControlId, vEC);
+  gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+  -- clu 2013-11-21 book mat announce
+  FOR vi IN 1..pi_tMAT.COUNT
+  LOOP
+    -- 1. book mat announce
+    vMatPrjRec.vMat := pi_tMAT(vi);
+    L_BookMatAnnouncement(pio_MatPrjRec  => vMatPrjRec
+                         ,pio_EK         => vEK
+                         ,pio_Count      => vMACount);
+
+    -- 2. Book MATMERKMAL
+    FOR viMM IN 1 .. pi_tMATMERKMAL.COUNT
+    LOOP
+        L_bookMatmerkmal(vMATMERKMAL, vEK, vMMCount);
+    END LOOP;
+    -- 3. book defect
+    vMatFehler_L.Delete;
+    vMATFEHLERCOUNT := 1;
+    FOR vi2 IN 1..pi_tMATDEFECT.COUNT
+    LOOP
+      vMatFehler_L(vMATFEHLERCOUNT).ME_ID := kmpERPMatPrj.getME_ID2ERPCharge (
+                                  pi_ERPChargeNr      => pi_tMATDEFECT(vi2).ERPCHARGENR
+                                 ,pi_ERPWerk          => pi_tMATDEFECT(vi2).ERPWERK
+                                 ,pi_ERPMaterialNr    => pi_tMATDEFECT(vi2).ERPMATERIALNR
+                                 );
+      IF vMatFehler_L(vMATFEHLERCOUNT).ME_ID = vMatPrjRec.vMat.ME_ID THEN
+        vMatFehler_L(vMATFEHLERCOUNT).ME_ID       := vMatPrjRec.vMat.ME_ID;
+        vMatFehler_L(vMATFEHLERCOUNT).FehlerTyp   := pi_tMATDEFECT(vi2).FehlerTyp;
+        vMatFehler_L(vMATFEHLERCOUNT).Auspraegung := pi_tMATDEFECT(vi2).Auspraegung;
+        vMatFehler_L(vMATFEHLERCOUNT).XPosVon     := pi_tMATDEFECT(vi2).XPosVon;
+        vMatFehler_L(vMATFEHLERCOUNT).XPosBis     := pi_tMATDEFECT(vi2).XPosBis;
+        vMatFehler_L(vMATFEHLERCOUNT).YPosVon     := pi_tMATDEFECT(vi2).YPosVon;
+        vMatFehler_L(vMATFEHLERCOUNT).YPosBis     := pi_tMATDEFECT(vi2).YPosBis;
+
+        vMATFEHLERCOUNT := vMATFEHLERCOUNT + 1;
+      END IF;
+
+    END LOOP;
+
+    kmpPES.MatFehlerErfassen(pio_MatPrjRec     => vMatPrjRec,
+                             pio_EK            => vEK,
+                             pio_MatFehler_L   => vMatFehler_L,
+                             pi_Inherited      => FALSE);
+    vMFCount := vMFCount + vMATFEHLERCOUNT;
+  --vMAT_L(1) := vMATPrjRec.vMAT;
+  END LOOP;
+
+
+  -- Freeuse2/3 columns are used  for setting TlgInfo within ARB
+  vEC.FREEUSE2 := '#MATANNOUNCE/MATMERKMAL/MATDEFECT <' || pi_tMAT.COUNT || '/' ||
+                  pi_tMATMERKMAL.COUNT ||'/' ||
+                  pi_tMATDEFECT.COUNT || '> ' ||
+                  'booked <' || vMACount || '/' || vMMCount || '/' || vMFCount || '>';
+  vEC.FREEUSE3 := NULL; --pi_HandleType;
+  vEC.ErrorInfo := NULL;
+  -- update ERP_CONTROL
+  tabERP_CONTROL.upd(vEC);
+
+  vTlgInfo.Attr2 := SUBSTR(vEC.FREEUSE2, 1, 64);
+  vTlgInfo.Attr3 := SUBSTR(vEC.FREEUSE3, 1, 64);
+  vTlgInfo.Text  := vgTlgText;
+  gloTlg.setTlgInfo(vTlgInfo);
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookMatAnnounceRcv; -- =================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookPurchOrderRcv
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               PurchOrderRcv
+--
+-- HISTORY:      VAMAMES 2013-11-20 15:21 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE bookPurchOrderRcv(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookPurchOrderRcv';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+-- tabERP_CONTROL.sel(pi_ControlId, vEC);
+-- gloLogPrj.traceIn('ControlID <'||pi_ControlId ||'> Action <'|| vEC.Action   ||'>', LOCATION);
+
+  -- fill event context for booking
+  vEK := NULL;
+  vEK.Subsystem       := vTlgInfo.Sender;
+  vEK.SubsystemId     := vTlgInfo.Id;
+  vEK.Ausloeser       := vTlgInfo.tlgType;
+  vEK.Bemerkung       := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+
+-- TODO project specific handling of business process
+-- e.g. storing data to factory model
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookPurchOrderRcv; -- ==================================================
+
+-- =========================================================================
+END kmpSAPArbMMPrj;
+/

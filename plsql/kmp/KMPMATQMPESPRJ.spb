@@ -1,0 +1,680 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: jli $ $Date:: 2013-12-02 13:29:36 +0800 #$ $Revision: 1269 $
+kmpMatQMPESPrj AS
+-- ===========================================================================
+--
+-- Copyright (C) 2011 PSI Metals
+--
+-- PACKAGE:      kmpMatQMPESPrj
+--
+-- DESCRIPTION: This component provides project specific user exists around
+--               the bookings by standard package kmpMatQMPES
+--
+-- HISTORY:      spo    02.03.2011    creation
+--               spo    21.04.2011    added getPrjSettings4DownGrade
+--                                    added getPrjSettings4Deallocate
+--
+-- ===========================================================================
+--
+-- Lokale Konstanten
+-- -----------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpMatQMPESPrj.';
+--
+-- Lokale Typen
+-- ------------
+--
+-- Lokale Variablen
+-- ----------------
+--
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    L_checkDowngradingAllowed
+--
+-- Description:  check if down grading is allowed
+--               (any defect on material that allows downgrading)
+--
+-- History:      hau 07.08.2008 created
+--
+-- ===========================================================================
+FUNCTION L_checkDowngradingAllowed(
+  pi_ME_ID          IN MAT.ME_ID%TYPE
+  )
+RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'L_checkDowngradingAllowed';
+BEGIN
+  FOR viMatfehler IN (SELECT MATFEHLER.*, VL.KZZULABWERT DownGradeAllowed
+                      FROM  MATFEHLER, VLFEHLERTYP VL
+                      WHERE MATFEHLER.ME_ID = pi_ME_ID
+                      AND   VL.FEHLERTYP    = MATFEHLER.FEHLERTYP) LOOP
+
+    IF viMatfehler.DTERLEDIGUNG IS NULL AND
+       viMatfehler.DTLOESCHUNG IS NULL  AND
+       viMatfehler.DTSTORNO IS NULL AND
+       viMatfehler.DownGradeAllowed = glo.FLAG_YES THEN
+      RETURN TRUE; -- at least one has been found, break loop
+    END IF;
+
+  END LOOP;
+
+  RETURN FALSE;
+END L_checkDowngradingAllowed;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    L_checkDerogationAllowed
+--
+-- Description:  check if down grading is allowed
+--               (any defect on material that allows Derogation)
+--
+-- History:      jli 2013-11-29 created
+--
+-- ===========================================================================
+FUNCTION L_checkDerogationAllowed(
+  pi_ME_ID          IN MAT.ME_ID%TYPE
+  )
+RETURN BOOLEAN
+IS
+  LOCATION          CONSTANT gloLog.typLocation := PACKNAME||'L_checkDerogationAllowed';
+  vMatFehlerCount   NUMBER := 0;
+BEGIN
+  --material has to have one defect at least
+  --to derogation
+  select count(*) into vMatFehlerCount
+    from MATFEHLER
+    where ME_ID = pi_ME_ID;
+
+  IF vMatFehlerCount > 0 THEN
+    RETURN TRUE;
+  ELSE
+    RETURN FALSE;
+  END IF;
+END L_checkDerogationAllowed;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    L_checkScrappingAllowed
+--
+-- Description:  check if scrapping is allowed
+--               (any defect on material that allows scrapping)
+--
+-- History:      hau 07.08.2008 created
+--
+-- ===========================================================================
+FUNCTION L_checkScrappingAllowed(
+  pi_ME_ID          IN MAT.ME_ID%TYPE
+  )
+RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'L_checkScrappingAllowed';
+BEGIN
+  FOR viMatfehler IN (SELECT MATFEHLER.*, VL.KZZulSchrott ScrappingAllowed
+                      FROM  MATFEHLER, VLFEHLERTYP VL
+                      WHERE MATFEHLER.ME_ID = pi_ME_ID
+                      AND   VL.FEHLERTYP    = MATFEHLER.FEHLERTYP) LOOP
+
+    IF viMatfehler.DTERLEDIGUNG IS NULL AND
+       viMatfehler.DTLOESCHUNG IS NULL  AND
+       viMatfehler.DTSTORNO IS NULL AND
+       viMatfehler.ScrappingAllowed = glo.FLAG_YES THEN
+      RETURN TRUE; -- at least one has been found, break loop
+    END IF;
+
+  END LOOP;
+
+  RETURN FALSE;
+END L_checkScrappingAllowed;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preUnblock
+--
+-- DESCRIPTION:  Checks and actions before unblock of material defects
+--
+-- PARAMETER:    pio_MatPrjRec     Material record
+--               pio_Matfehler_L   material defects to be unblocked
+--               pio_EK            event context
+--
+-- ===========================================================================
+PROCEDURE preUnblock (
+  pio_MatPrjRec    IN OUT gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L  IN OUT gloDefPES.typMatFehler_L,
+  pio_EK           IN OUT gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preUnblock';
+  vAnz     NUMBER;
+BEGIN
+  -- perform checks
+  -- standard preconditions (to be adapted by project):
+  --   material must be blocked
+  --   defects to be unblocked must have kzZulEntsperr=Y
+  -- --------------------------------------------------
+  kmpCheckPes.checkMatGesperrt (pio_MatPrjRec.vMat);
+
+  vAnz := 0;
+  FOR viFehler IN 1..pio_MatFehler_L.COUNT LOOP
+    IF entVLFehlertypPes.isUnblockAllowed(pio_MatFehler_L(viFehler).Fehlertyp) THEN
+      vAnz := vAnz +1;
+    ELSE
+      gloLogPrj.Warn ('--> Defect ME_ID/LFD_NR <'||
+                            pio_MatFehler_L(viFehler).ME_ID ||'>/<'||
+                            pio_MatFehler_L(viFehler).lfd_nr||'> cannot be unblocked!', LOCATION);
+    END IF;
+  END LOOP;
+
+  IF vAnz = 0 THEN
+    gloErr4PES.raiseNoUnblockDefects ();
+  END IF;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    postUnblock
+--
+-- DESCRIPTION:  Checks and actions after unblock of material defects
+--
+-- PARAMETER:    pi_ME_ID          Material-ID
+--               pio_Matfehler_L   material defects to be unblocked
+--               pio_EK            event context
+--               pi_Eattr_L        event attributes
+--
+-- ===========================================================================
+PROCEDURE postUnblock (
+  pio_MatPrjRec    IN OUT gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L  IN OUT gloDefPES.typMatFehler_L,
+  pio_EK           IN OUT gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'postUnblock';
+BEGIN
+  NULL;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preDowngrade
+--
+-- DESCRIPTION:  Checks and actions before downgrade of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for downgrade
+--
+-- ===========================================================================
+PROCEDURE preDowngrade (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L        IN OUT  gloDefPES.typMatFehler_L,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preDowngrade';
+  vRet     BOOLEAN;
+BEGIN
+  preDowngrade( pio_MatPrjRec, pi_BewertungTechnisch, pi_ERPMaterialNr, pio_EK, TRUE, vRet);
+END preDowngrade;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preDowngrade
+--
+-- DESCRIPTION:  Checks and actions before downgrade of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for downgrade
+--               pi_Raise                if to raise an error message
+--               po_CanDowngrade         the return value of the procedure
+--
+-- ===========================================================================
+PROCEDURE preDowngrade (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj,
+  pi_Raise               IN      BOOLEAN DEFAULT TRUE,
+  po_CanDowngrade           OUT  BOOLEAN
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preDowngrade';
+BEGIN
+  -- perform checks
+  -- standard preconditions (to be adapted by project):
+  --   material must be blocked
+  --   at least one defect must have kzZulAbwert='Y'
+  -- ---------------------------------------------------------------------
+  po_CanDowngrade := TRUE;
+
+  BEGIN
+    kmpCheckPes.checkMatGesperrt (pio_MatPrjRec.vMat);
+    kmpCheckPes.checkMatProduktiv(pio_MatPrjRec.vMat);
+    kmpCheckPES.checkMatNichtInAnyAnlage(pio_MatPrjRec.vMat);
+
+   -- raise the exception only if pi_Raise is set to true!
+  EXCEPTION WHEN
+        gloErr4Pes.MATP_StatusUnzulaessig OR
+        gloErr4Pes.MatNichtGesperrt OR
+        gloErr4Pes.MatIsInLine
+  THEN
+    po_CanDowngrade := FALSE;
+    IF pi_Raise THEN
+      RAISE;
+    END IF;
+  END;
+
+  -- check if at least one mat defect can cause a change of quality
+  IF NOT L_checkDowngradingAllowed(pio_MatPrjRec.vMat.ME_ID) THEN
+    -- raise only if pi_Raise set to true!
+    po_CanDowngrade := FALSE;
+    IF pi_Raise THEN
+      gloERR4PES.raiseNoGradeDefects();
+    END IF;
+  END IF;
+
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    postDowngrade
+--
+-- DESCRIPTION:  Checks and actions after downgrade of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for downgrade
+--
+-- ===========================================================================
+PROCEDURE postDowngrade (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L        IN OUT  gloDefPES.typMatFehler_L,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'postDowngrade';
+BEGIN
+  NULL;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    getPrjSettings4DownGrade
+--
+-- DESCRIPTION:  determine how to handle downgrade with regard to:
+--               - removal of pending holds
+--               - deallocation of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for downgrade
+--               po_RemovePendingHolds   BOOLEAN
+--               po_Deallocate           BOOLEAN
+--
+-- ===========================================================================
+PROCEDURE getPrjSettings4DownGrade (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L        IN OUT  gloDefPES.typMatFehler_L,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj,
+  po_RemovePendingHolds     OUT  BOOLEAN,
+  po_Deallocate             OUT  BOOLEAN
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'getPrjSettings4DownGrade';
+BEGIN
+  -- standard behaviour is: remove pending holds and deallocate material
+  -- project must set these flags differently if desired
+  po_RemovePendingHolds  := TRUE;
+  po_Deallocate          := TRUE;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preDerogation
+--
+-- DESCRIPTION:  Checks and actions before Derogation of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for Derogation
+--
+-- ===========================================================================
+PROCEDURE preDerogation (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L        IN OUT  gloDefPES.typMatFehler_L,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preDerogation';
+  vRet     BOOLEAN;
+BEGIN
+  preDerogation( pio_MatPrjRec, pi_BewertungTechnisch, pi_ERPMaterialNr, pio_EK, TRUE, vRet);
+END preDerogation;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preDerogation
+--
+-- DESCRIPTION:  Checks and actions before Derogation of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for Derogation
+--               pi_Raise                if to raise an error message
+--               po_CanDerogation         the return value of the procedure
+--
+-- ===========================================================================
+PROCEDURE preDerogation (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj,
+  pi_Raise               IN      BOOLEAN DEFAULT TRUE,
+  po_CanDerogation           OUT  BOOLEAN
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preDerogation';
+BEGIN
+  -- perform checks
+  -- standard preconditions (to be adapted by project):
+  --   material must be blocked
+  --   at least one defect must have kzZulAbwert='Y'
+  -- ---------------------------------------------------------------------
+  po_CanDerogation := TRUE;
+
+  BEGIN
+    kmpCheckPes.checkMatGesperrt (pio_MatPrjRec.vMat);
+    kmpCheckPes.checkMatProduktiv(pio_MatPrjRec.vMat);
+    kmpCheckPES.checkMatNichtInAnyAnlage(pio_MatPrjRec.vMat);
+
+   -- raise the exception only if pi_Raise is set to true!
+  EXCEPTION WHEN
+        gloErr4Pes.MATP_StatusUnzulaessig OR
+        gloErr4Pes.MatNichtGesperrt OR
+        gloErr4Pes.MatIsInLine
+  THEN
+    po_CanDerogation := FALSE;
+    IF pi_Raise THEN
+      RAISE;
+    END IF;
+  END;
+
+  -- check if at least one mat defect can cause a change of quality
+  IF NOT L_checkDerogationAllowed(pio_MatPrjRec.vMat.ME_ID) THEN
+    -- raise only if pi_Raise set to true!
+    po_CanDerogation := FALSE;
+    IF pi_Raise THEN
+      gloERR4PES.raiseQMNoDerogationDefects();
+    END IF;
+  END IF;
+
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    postDerogation
+--
+-- DESCRIPTION:  Checks and actions after Derogation of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for Derogation
+--
+-- ===========================================================================
+PROCEDURE postDerogation (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L        IN OUT  gloDefPES.typMatFehler_L,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'postDerogation';
+BEGIN
+  NULL;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    getPrjSettings4Derogation
+--
+-- DESCRIPTION:  determine how to handle Derogation with regard to:
+--               - removal of pending holds
+--               - deallocation of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pi_BewertungTechnisch   new quality specification
+--               pi_ERPMaterialNr        new material master
+--               pio_EK                  event context, eg with reason for Derogation
+--               po_RemovePendingHolds   BOOLEAN
+--               po_Deallocate           BOOLEAN
+--
+-- ===========================================================================
+PROCEDURE getPrjSettings4Derogation (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L        IN OUT  gloDefPES.typMatFehler_L,
+  pi_BewertungTechnisch  IN      MAT.BewertungTechnisch%TYPE,
+  pi_ERPMaterialNr       IN      MAT.ERPMaterialNr%TYPE,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj,
+  po_RemovePendingHolds     OUT  BOOLEAN,
+  po_Deallocate             OUT  BOOLEAN
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'getPrjSettings4Derogation';
+BEGIN
+  -- standard behaviour is: remove pending holds and deallocate material
+  -- project must set these flags differently if desired
+  po_RemovePendingHolds  := TRUE;
+  po_Deallocate          := TRUE;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preDeallocate
+--
+-- DESCRIPTION:  Checks and actions before deallocate of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pio_EK                  event context
+--
+-- ===========================================================================
+PROCEDURE preDeallocate (
+  pio_MatPrjRec      IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L    IN OUT  gloDefPES.typMatFehler_L,
+  pio_EK             IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preDeallocate';
+BEGIN
+  -- perform checks
+  -- standard preconditions (to be adapted by project):
+  --   material must be blocked
+  -- -------------------------------------------------
+  kmpCheckPes.checkMatGesperrt (pio_MatPrjRec.vMat);
+  kmpCheckPes.checkMatAngebunden (pio_MatPrjRec.vMat);
+  kmpCheckPES.checkMatNichtInAnyAnlage(pio_MatPrjRec.vMat);
+
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    postDeallocate
+--
+-- DESCRIPTION:  Checks and actions after deallocate of material
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pio_EK                  event context
+--
+-- ===========================================================================
+PROCEDURE postDeallocate (
+  pio_MatPrjRec      IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L    IN OUT  gloDefPES.typMatFehler_L,
+  pio_EK             IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'postDeallocate';
+BEGIN
+  NULL;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    getPrjSettings4Deallocate
+--
+-- DESCRIPTION:  determine how to handle Deallocate with regard to:
+--               - removal of pending holds
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pio_Matfehler_L         material defects to be settled
+--               pio_EK                  event context, eg with reason for downgrade
+--               po_RemovePendingHolds   BOOLEAN
+--
+-- ===========================================================================
+PROCEDURE getPrjSettings4Deallocate (
+  pio_MatPrjRec          IN OUT  gloDefPrj.typMatPrjRec,
+  pio_MatFehler_L        IN OUT  gloDefPES.typMatFehler_L,
+  pio_EK                 IN OUT  gloDefPrj.typEreigniskontextPrj,
+  po_RemovePendingHolds     OUT  BOOLEAN
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'getPrjSettings4DownGrade';
+BEGIN
+  -- standard behaviour is: remove pending holds
+  -- project must set this flag differently if desired
+  po_RemovePendingHolds  := TRUE;
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preScrap
+--
+-- DESCRIPTION:  Checks and actions before scrapping material
+--
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pi_ERPMaterialNr        new material master (scrap master, optional)
+--               pio_EK                  event context
+--
+-- ===========================================================================
+PROCEDURE preScrap (
+  pio_MatPrjRec      IN OUT  gloDefPrj.typMatPrjRec,
+  pio_ERPMaterialNr  IN OUT  MAT.ERPMaterialNr%TYPE,
+  pio_EK             IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preScrap';
+  vRet     BOOLEAN;
+BEGIN
+  preScrap(pio_MatPrjRec, pio_ERPMaterialNr, pio_Ek, TRUE, vRet);
+END preScrap;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    preScrap
+--
+-- DESCRIPTION:  Checks and actions before scrapping material
+--
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pi_ERPMaterialNr        new material master (scrap master, optional)
+--               pio_EK                  event context
+--               pi_Raise                if to raise an error message
+--               po_CanScrap             the return value of the procedure
+--
+-- ===========================================================================
+PROCEDURE preScrap (
+  pio_MatPrjRec      IN OUT  gloDefPrj.typMatPrjRec,
+  pio_ERPMaterialNr  IN OUT  MAT.ERPMaterialNr%TYPE,
+  pio_EK             IN OUT  gloDefPrj.typEreigniskontextPrj,
+  pi_Raise           IN      BOOLEAN DEFAULT TRUE,
+  po_CanScrap           OUT  BOOLEAN
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'preScrap';
+  vBolTxt  VARCHAR2(5);
+BEGIN
+  -- perform checks
+  -- standard preconditions (to be adapted by project):
+  --   material must be blocked
+  --   at least one defect must have kzZulSchrott='Y'
+  -- ---------------------------------------------------
+  po_CanScrap := TRUE;
+
+  BEGIN
+    kmpCheckPes.checkMatGesperrt (pio_MatPrjRec.vMat);
+    kmpCheckPes.checkMatProduktiv(pio_MatPrjRec.vMat);
+    kmpCheckPES.checkMatNichtInAnyAnlage(pio_MatPrjRec.vMat);
+
+     -- raise the exception only if pi_Raise is set to true!
+  EXCEPTION WHEN
+      gloErr4Pes.MATP_StatusUnzulaessig OR
+      gloErr4Pes.MatNichtGesperrt OR
+      gloErr4Pes.MatIsInLine
+  THEN
+    po_CanScrap := FALSE;
+    IF pi_Raise THEN
+      RAISE;
+    END IF;
+  END;
+
+  -- finally check if at least one mat defect that can be reason for scraping
+  IF NOT L_checkScrappingAllowed(pio_MatPrjRec.vMat.ME_ID) THEN
+    po_CanScrap := FALSE;
+    -- raise only if pi_Raise set to true!
+    IF pi_Raise THEN
+      gloERR4PES.raiseNoScrapDefects();
+    END IF;
+  END IF;
+
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    postScrap
+--
+-- DESCRIPTION:  Checks and actions after scrapping material
+--
+--
+-- PARAMETER:    pio_MatPrjRec           Material record
+--               pi_ERPMaterialNr        new material master (scrap master, optional)
+--               pio_EK                  event context
+--
+-- ===========================================================================
+PROCEDURE postScrap (
+  pio_MatPrjRec      IN OUT  gloDefPrj.typMatPrjRec,
+  pio_ERPMaterialNr  IN OUT  MAT.ERPMaterialNr%TYPE,
+  pio_EK             IN OUT  gloDefPrj.typEreigniskontextPrj
+  )
+IS
+  LOCATION gloLog.typLocation := PACKNAME || 'postScrap';
+BEGIN
+  NULL;
+END;
+
+--
+END kmpMatQMPESPrj;
+
+/
+

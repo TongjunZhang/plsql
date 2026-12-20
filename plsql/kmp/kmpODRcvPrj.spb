@@ -1,0 +1,1545 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: xpeng $ $Date: 2013-12-10 01:17:18 +0800 (周二, 10 十二月 2013) $ $Revision: 1363 $
+kmpODRcvPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2012 PSI Metals
+--
+-- PACKAGE:     kmpODRcvPrj
+--
+-- DESCRIPTION: package to handle business functionality
+--              to telegrams from OD
+--
+-- Procedures overview
+-- -------------------
+--  PROCEDURE bookPOCombConfOD2POL
+--  PROCEDURE bookPOCounterOD2POL
+--  PROCEDURE bookProdOrderOD2POL
+--  PROCEDURE bookRequestPOCloseOD2POL
+--
+-- HISTORY:     moer 2012-04-18 created COM-ERPSIBB-205
+--                              bookPOHoldOD2POL: removed
+--                              bookProdOrderOD2POL:
+--                                UpdateAll functionallity not used / kmpPOVerifyPrj.vgtUPX
+--                              L_allocateWaitingMaterials + l_allocateMAT:
+--                                removed (special with project)
+--                              not supported features in the first step:
+--                                => bookPOCombConfOD2POL
+--                                => L_bookCutPlanOD2POL
+--                                => L_setODReqState, L_getAG_ID2ERPVorgangsNr
+--                                => L_getTypArt2ProductId, L_handleInputMat
+--                                => L_handleOutputMat, L_handleMatTransform
+--                                => L_bookCutPlanOD2POL, L_sendForPOConfPOL2OD
+--              moer 2013-06-13  COM-ERPSIBB-291 use entMAT instead of entMATPES
+--
+--
+-- =========================================================================
+
+-- Local constants
+-- ---------------
+  PACKNAME CONSTANT VARCHAR2(50) := 'kmpODRcvPrj.';
+
+
+  AUFTRAGSART_ARTICLE    CONSTANT VARCHAR2(1) := 'X';
+
+
+  TYPE typTabMat IS TABLE OF MAT%ROWTYPE INDEX BY MAT.BEZEICHNUNG%TYPE;
+
+-- 2012-04-18 moer not supported in the first step
+---- =========================================================================
+----
+---- PROCEDURE:   L_setODReqState
+----
+---- DESCRIPTION: .
+----
+----
+----
+---- PRECONDITION:
+----
+---- SEE:
+----
+---- HISTORY:     cw 2011-12-12 created
+----
+---- @param pi_Par1   Description for parameter pi_Par1
+---- @param pio_Par2  Description for parameter pio_Par2
+---- @param po_Par3   Description for parameter po_Par3
+----
+---- @throws none
+---- @throws gloErr4<SYSTEM>.<ExceptionName>
+----          <edit description for exception here>
+----
+---- =========================================================================
+--PROCEDURE L_setODReqState (
+--  pi_ODReqState   IN      Mat.ODReqState%TYPE,
+--  pi_ODReqResult  IN      Mat.ODReqResult%TYPE,
+--  pio_MatPrjRec   IN OUT  gloDefPrj.TypMatprjRec,
+--  pio_EK          IN OUT  gloDefPrj.typEreigniskontextPrj)
+--IS
+--  PRAGMA AUTONOMOUS_TRANSACTION;
+--
+--  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'L_setODReqState';
+--BEGIN
+--  pio_MatPrjRec.vMat.ODReqState  := pi_ODReqState;
+--  pio_MatPrjRec.vMat.ODReqResult := pi_ODReqResult;
+--
+--  kmpPES.MatAenderung (pio_MatPrjRec, pio_EK);
+--
+--  COMMIT;
+--END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   bookPOCombConfOD2POL
+--
+-- DESCRIPTION: book into DB according to business process for telegram
+--              POCombConfOD2POL
+--
+-- HISTORY:     moer 2012-04-18  created COM-ERPSIBB-205
+--              moer 2012-04-18  In the first step, bookPOCombConfOD2POL will
+--                                 not be supported
+-- =========================================================================
+PROCEDURE bookPOCombConfOD2POL(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tMAT                       IN tabMAT.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookPOCombConfOD2POL';
+
+  vEC          ERP_CONTROL%ROWTYPE;
+  vEK          gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo     gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+  vResultCode  VARCHAR2(14)  := pi_tMat(1).ProductClass;    -- only used for data transportation
+  vResultText  VARCHAR2(300) := pi_tMat(1).ProductionState; -- only used for data transportation
+  vMatPrjRec   gloDefPrj.TypMatprjRec;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS')||
+    ', MatId='||pi_tMat(1).Bezeichnung||', ResultCode='||vResultCode||
+    ', ResultText='||vResultText, LOCATION);
+
+  -- 2012-04-18 moer
+  -- In first step of using OD, the combination PO will not supported.
+  gloErr4GLO.RaiseOperationNotApplicable(LOCATION, 'POCombConf is not implemented!!');
+
+--
+--  tabERP_CONTROL.sel(pi_ControlId, vEC);
+--
+--  -- fill event context for booking
+--  vEK             := NULL;
+--  vEK.Ausloeser   := vTlgInfo.TlgType;
+--  vEK.Subsystem   := vTlgInfo.Sender;
+--  vEK.SubSystemId := vTlgInfo.Id;
+--
+--  -- read MAT by given name
+--  entMatPES.selByName (pi_tMat(1).Bezeichnung, vMatPrjRec.vMat);
+--
+--  vTlgInfo.Attr1 := vMatPrjRec.vMat.OrderIdCSIS||'/'||
+--                    LPAD(vMatPrjRec.vMat.OrderItemIdCSIS,3,'0')||'/051';
+--  vTlgInfo.Attr2 := vMatPrjRec.vMat.ORDERSTEPTYPECSIS;
+--  vTlgInfo.Attr3 := vMatPrjRec.vMat.Bezeichnung;
+--  gloTlg.setTlgInfo (vTlgInfo);
+--
+--  IF (vResultCode = 0)
+--  THEN -- material has to be directly connected to the requested iPO, no cPO was created
+--
+--    IF (vMatPrjRec.vMat.FA_Nr IS NOT NULL)
+--    THEN
+--      vResultText := 'Mat '||vMatPrjRec.vMat.Bezeichnung||' is already allocated to '||
+--                             vMatPrjRec.vMat.FA_Nr ||'/'||vMatPrjRec.vMat.AG_Id;
+--
+--      L_setODReqState ('failed', vResultText, vMatPrjRec, vEK);
+--      gloErr4GLO.RaiseOperationNotApplicable(LOCATION, vResultText);
+--    END IF;
+--
+--    -- determine FAU to given AU_NR/UPOS_NR
+--    SELECT MIN(FA_NR) INTO vEK.FA_Nr FROM FAU
+--     WHERE AU_NR   = vMatPrjRec.vMat.ORDERIDCSIS
+--       AND Upos_Nr = vMatPrjRec.vMat.ORDERITEMIDCSIS
+--       AND Sys_Kz  = gloDef.SYS_KZ_AKTIV;
+--
+--    IF (vEK.FA_Nr IS NULL)
+--    THEN
+--      vResultText := 'no PO found for '||vMatPrjRec.vMat.ORDERIDCSIS||'/'||
+--                                         vMatPrjRec.vMat.ORDERITEMIDCSIS;
+--
+--      L_setODReqState ('failed', vResultText, vMatPrjRec, vEK);
+--      gloErr4GLO.RaiseOperationNotApplicable(LOCATION, vResultText);
+--    END IF;
+--
+--    -- determine matching FAG to found FAU and given step type
+--    FOR viFAG IN (
+--      SELECT * FROM FAG
+--       WHERE FA_Nr   = vEK.FA_Nr
+--         AND AGTyp   = vMatPrjRec.vMat.ORDERSTEPTYPECSIS
+--       ORDER BY AG_LfdNr)
+--    LOOP
+--      vEK.AG_Id := viFAG.AG_ID;
+--      EXIT;
+--    END LOOP;
+--
+--    IF (vEK.AG_ID IS NULL)
+--    THEN
+--      vResultText := 'no POStep found for '||vEK.FA_Nr||'/'||
+--                                             vMatPrjRec.vMat.ORDERSTEPTYPECSIS;
+--
+--      L_setODReqState ('failed', vResultText, vMatPrjRec, vEK);
+--      gloErr4GLO.RaiseOperationNotApplicable(LOCATION, vResultText);
+--    END IF;
+--
+--    -- allocate material to this POStep
+--    BEGIN
+--      kmpPES.MatAnbinden (vMatPrjRec, vEK);
+--
+--      vResultText := 'direct allocation to iPO';
+--
+--      -- set state
+--      UPDATE Mat
+--         SET ODReqState        = 'done',
+--             ODReqResult       = vResultText
+----             ORDERIDCSIS       = NULL,
+----             ORDERITEMIDCSIS   = NULL,
+----             ORDERSTEPTYPECSIS = NULL
+--       WHERE ME_ID = vMatPrjRec.vMat.ME_ID;
+--    EXCEPTION
+--      WHEN OTHERS THEN
+--        IF gloErrPrj.loopOnSqlCode(SQLCODE) THEN RAISE; END IF;
+--
+--        vResultText := SUBSTR(SQLERRM,1,300);
+--
+--        L_setODReqState ('failed', vResultText, vMatPrjRec, vEK);
+--        gloErr4GLO.RaiseOperationNotApplicable(LOCATION, vResultText);
+--    END;
+--
+--  ELSIF (vResultCode = 1)
+--  THEN
+--    gloLogPrj.info ('all OK, nothing to do. cPO will come in seperate telegram', LOCATION);
+--
+--  ELSE
+--    L_setODReqState ('failed', vResultText, vMatPrjRec, vEK);
+--  END IF;
+--
+--  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookPOCombConfOD2POL; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookPOCounterOD2POL
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               POCounterOD2POL
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+--
+-- =========================================================================
+PROCEDURE bookPOCounterOD2POL(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+ ,pi_tFAG                       IN tabFAG.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookPOCounterOD2POL';
+
+  vEC             ERP_CONTROL%ROWTYPE;
+  vPOChain        entPOLDef.typPOChain;
+
+  vtFAU           tabFAU.typTabRow;
+  vtFAG           tabFAG.typTabRow;
+  vtFAGVP         tabFAGVP.typTabRow;
+
+  vFA_NrLast      FAG.FA_NR%TYPE;
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo        gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vtEreignisAttr  gloDef.typEreignisAttr_L;
+  vFlags4POL      kmpERPPOL.typFlags4POL;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+  tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- handling is a little bit tricky. Telegram contains only the counters
+  -- of the FAG structures and may be not all FAGs because some havent changed.
+  -- So the FAG structure is filled from DB at the beginning and then changed
+  -- by the new values from the telegram.
+  -- To process these changes as a normal PO change we need to fill the FAU
+  -- and FAGVP lists also from the DB. This is not so easy using the configuration
+  -- so it is done here instead.
+  vFA_NrLast := NULL;
+
+  -- first fill vtFAU, one entry for each different FA_NR in pi_tFAG
+  FOR i IN 1..pi_tFAG.COUNT
+  LOOP
+    -- if FA_NR changes, read next FAU from DB and insert it in the vtFAU
+    IF (NVL(vFA_NrLast, 'XXX') != pi_tFAG(i).FA_Nr)
+    THEN
+      gloLogPrj.trace('pi_tFAG(i).ERPFA_Nr=<'||pi_tFAG(i).ERPFA_Nr||'>', LOCATION);
+
+      vFA_NrLast := pi_tFAG(i).FA_Nr;
+      tabFAU.sel (vFA_NrLast, vtFAU(vtFAU.COUNT+1));
+
+      -- a little bit more "swine stuff":
+      -- The column ERSTELLER has to contain the handleType, so it must be set here
+      vtFAU(vtFAU.COUNT).Ersteller := kmpERPDefPrj.HANDLETYPE_UPDATE;
+    END IF;
+  END LOOP;
+
+  -- 2012-04-18 moer no special handling for Updating data in any case
+  -- -- now create vtFAG based on existing FAG in DB and given FAG in pi_tFAG
+  -- kmpPOVerifyPrj.vgtUPX.DELETE;
+
+  FOR i IN 1..vtFAU.COUNT
+  LOOP
+    -- special handling for support the change even if there are already existing
+    -- FAUZ entries (will be handled in the same way as a minor update
+
+    -- 2012-04-18 moer no special handling for Updating data in any case
+    -- kmpPOVerifyPrj.vgtUPX('FAU:'||tabFAU.toString(vtFAU(i))) := glo.FLAG_YES;
+
+    -- loop over all FAG in database
+    FOR viFAG IN (
+      SELECT * FROM FAG
+       WHERE FA_NR = vtFAU(i).FA_NR
+       ORDER BY AG_LfdNr)
+    LOOP
+      -- check if FAG is in the given pi_tFAG. If yes, then use this instead
+      -- of the database version. Otherwise use the DB version.
+      FOR k IN 1..pi_tFAG.COUNT
+      LOOP
+        IF (viFAG.FA_Nr = pi_tFAG(k).FA_Nr) AND
+           (viFAG.AG_ID = pi_tFAG(k).AG_ID)
+        THEN
+          viFAG := pi_tFAG(k);
+          EXIT; -- found
+        END IF;
+      END LOOP;
+
+      vtFAG(vtFAG.COUNT+1) := viFAG;
+    END LOOP;
+  END LOOP;
+
+  -- at least create the vtFAGVP entries corresponding to the vtFAG (not
+  -- longer use pi_tFAG!) entries
+  FOR i IN 1..vtFAG.COUNT
+  LOOP
+    -- add the corresponding FAGVP entries to the vtFAGVP. BULK SELECT does
+    -- not work because it cannot append the new entries to an existing list.
+    FOR viFAGVP IN (
+      SELECT * FROM FAGVP
+       WHERE FA_Nr = vtFAG(i).FA_NR
+         AND AG_ID = vtFAG(i).AG_ID
+       ORDER BY FA_Nr, AG_ID, Prio)
+    LOOP
+      vtFAGVP(vtFAGVP.COUNT+1) := viFAGVP;
+    END LOOP;
+  END LOOP;
+
+  vEK.Ausloeser   := vTlgInfo.TlgType;
+  vEK.Subsystem   := vTlgInfo.Sender;
+  vEK.SubSystemId := vTlgInfo.Id;
+
+  vTlgInfo.Attr1 := vtFAU(1).FA_Nr;
+  vTlgInfo.Attr2 := NULL;
+  vTlgInfo.Attr3 := NULL;
+  gloTlg.setTlgInfo (vTlgInfo);
+
+  -- with OD interface, no EXPAND handling necessary
+  -- -----------------------------------------------
+  vFlags4POL                := kmpERPPOL.vgDefaultFlags4POL;
+  vFlags4POL.FlagWithExpand := FALSE;
+
+  -- process it as a normal PO Update
+  kmpERPPOL.bookPObyPOL(pi_ControlId        => pi_ControlId
+                       ,pi_tFAU             => vtFAU
+                       ,pi_tFAG             => vtFAG
+                       ,pi_tFAGVP           => vtFAGVP
+                       ,pi_Mode             => kmpERPPOL.MODE_NOCHAIN
+                       ,pi_Flags4POL        => vFlags4POL
+--                     ,pi_tERP_COMP        => pi_tERP_COMP
+--                     ,pi_tFAUMERKMAL      => pi_tFAUMERKMAL
+--                     ,pi_tERP_FAGCONFIRM  => pi_tERP_FAGCONFIRM
+--                     ,pi_tFAGMERKMAL      => pi_tFAGMERKMAL
+--                     ,pi_tFAGR            => pi_tFAGR
+--                     ,pi_tFAGVPMERKMAL    => pi_tFAGVPMERKMAL
+                       ,pi_EK               => vEK
+                       ,pi_tEreignisAttr    => vtEreignisAttr
+                       ,po_POChain          => vPOChain);
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookPOCounterOD2POL; -- ================================================
+
+-- 2012-04-18 moer not be supported in the first step
+---- =========================================================================
+----
+---- FUNCTION:     L_getAG_ID2ERPVorgangsNr
+----
+---- DESCRIPTION:  reads AG_ID from DB using FA_Nr and ERPVorgangsNr
+----
+---- EXCEPTIONS:   gloERR4ERP.raiseERPError
+----
+---- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+----
+---- =========================================================================
+--FUNCTION L_getAG_ID2ERPVorgangsNr(
+--  pi_FA_Nr          IN  FAG.FA_Nr%TYPE
+-- ,pi_ERPVorgangsNr  IN  FAG.ERPVorgangsNr%TYPE
+-- ,pi_LogText        IN  VARCHAR2
+-- ,pi_Raise          IN  BOOLEAN DEFAULT TRUE
+--)
+--RETURN FAG.AG_ID%TYPE
+--IS
+--  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_getAG_ID2ERPVorgangsNr';
+--
+--  vAG_ID  FAG.AG_ID%TYPE;
+--BEGIN
+--  SELECT MIN(AG_ID) INTO vAG_ID FROM FAG
+--   WHERE FA_NR         = pi_FA_Nr
+--     AND ERPVorgangsNr = pi_ERPVorgangsNr;
+--
+--  IF (vAG_ID IS NULL) AND (pi_Raise)
+--  THEN
+--    gloErr4GLO.RaiseOperationNotApplicable(
+--      pi_Operation => LOCATION,
+--      pi_Reason    => 'AG_ID for POId'||pi_LogText||'/POStepId'||pi_LogText||
+--        ' '||pi_FA_Nr||'/'||pi_ERPVorgangsNr||' could not be determined');
+--  ELSE
+--    gloLog.info ('AG_ID for POId'||pi_LogText||'/POStepId'||pi_LogText||
+--      ' '||pi_FA_Nr||'/'||pi_ERPVorgangsNr||' could not be determined', LOCATION);
+--  END IF;
+--
+--  RETURN (vAG_ID);
+--END;
+
+-- 2012-04-18 moer not be supported in the first step
+---- =========================================================================
+----
+---- PROCEDURE:    L_getTypArt2ProductId
+----
+---- DESCRIPTION:  determines the Mat.Typ based on the given ProductId
+----
+---- EXCEPTIONS:   gloERR4ERP.raiseERPError
+----
+---- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+----
+---- =========================================================================
+--PROCEDURE L_getTypArt2ProductId(
+--  pi_ProductId  IN  VARCHAR2
+-- ,po_Typ        OUT Mat.Typ%TYPE
+-- ,po_MatArt     OUT Mat.MatArt%TYPE
+--)
+--IS
+--  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_getTypArt2ProductId';
+--BEGIN
+--  CASE pi_ProductId
+--    WHEN 'HEAT'   THEN po_Typ    := entMatPES.TYP_SCHMELZE;  -- Heat
+--                       po_MatArt := NULL;
+--    WHEN 'SLAB'   THEN po_Typ    := entMatPES.TYP_BRAMME; -- Slab
+--                       po_MatArt := NULL;
+--    WHEN 'STRIP'  THEN po_Typ    := entMatPES.TYP_BLECH; -- Strip, handled as Motherplate
+--                       po_MatArt := 'ST';
+--    WHEN 'HRCOIL' THEN po_Typ    := entMatPES.TYP_RING;  -- Coil
+--                       po_MatArt := NULL;
+--    WHEN 'MPLATE' THEN po_Typ    := entMatPES.TYP_BLECH; -- Motherplate
+--                       po_MatArt := 'MP';
+--    WHEN 'DPLATE' THEN po_Typ    := entMatPES.TYP_BLECH; -- Daughter plate
+--                       po_MatArt := 'DP';
+--    WHEN 'HPLATE' THEN po_Typ    := entMatPES.TYP_BLECH; -- Customer plate
+--                       po_MatArt := 'CP';
+--    ELSE NULL; -- checked outside
+--  END CASE;
+--END;
+
+-- 2012-04-18 moer not be supported in the first step
+---- =========================================================================
+----
+---- PROCEDURE:    L_handleInputMat
+----
+---- DESCRIPTION:  fills MAT entry with data from InputMat structure and adds
+----               some other data
+----
+---- EXCEPTIONS:   gloERR4ERP.raiseERPError
+----
+---- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+----
+---- =========================================================================
+--PROCEDURE L_handleInputMat(
+--  pi_InputMatTlg         IN      tlgODxPOLPrj.TInputMat
+-- ,pi_CutPlan             IN      kmpPlanMatPES.typCutPlan
+-- ,pio_BezeichnungMaster  IN OUT  Mat.Bezeichnung%TYPE
+-- ,pio_PlanMatNoMaster    IN OUT  Mat.PlanMatNo%TYPE
+-- ,pio_tMat               IN OUT  typTabMat
+-- ,po_InputMat               OUT  Mat%ROWTYPE
+--)
+--IS
+--  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleInputMat';
+--
+--  vMatState   VARCHAR2(20) := pi_InputMatTlg.MatState;
+--  vFAU        FAU%ROWTYPE;
+--  vCnt        INTEGER;
+--  vRaise      BOOLEAN;
+--  vMatPrjRec  gloDefPrj.typMatPrjRec;
+--  vEK         gloDefPrj.typEreigniskontextPrj;
+--BEGIN
+--  BEGIN
+--    entMatPES.selByName (pi_InputMatTlg.MatId, po_InputMat);
+--
+--    -- save PlanMatNo from first input material as PlanMatNoMaster
+--    IF (pio_PlanMatNoMaster IS NULL)
+--    THEN
+--      pio_BezeichnungMaster := po_InputMat.Bezeichnung;
+--      pio_PlanMatNoMaster   := po_InputMat.PlanMatNo;
+--    END IF;
+--
+--    -- material must not be allocated to an order
+--    IF (po_InputMat.FA_NR IS NOT NULL) AND
+--       (po_InputMat.FA_NR != pi_CutPlan.vPOIdCut)
+--    THEN
+--      vRaise := TRUE;
+--
+--      -- CW 2012-01-16 special case to be considered: Material is allocated
+--      --               to a rework PO which does not return to another PO.
+--      --               In this case this is OK (see also L_handleMat in
+--      --               kmpPlanMatPES (version from std_patch).
+--      tabFAU.sel (po_InputMat.FA_NR, vFAU);
+--
+--      IF (vFAU.FA_TYP = entPOLDefPrj.FA_TYP_NACHARBEIT_PRODFAU)
+--      THEN
+--        SELECT COUNT(*) INTO vCnt FROM FAUZ
+--         WHERE FA_NR = vFAU.FA_Nr;
+--
+--        IF (vCnt = 0) -- no FAUZ
+--        THEN
+--          vRaise := FALSE; -- it's OK in this case
+--        END IF;
+--      END IF;
+--
+--      -- Gro 2012-02-03 special case: Material is allocated to dummy order
+--      --                from manual plate combination. Needs to be de-allocated
+--      --                before we can proceed
+--      IF SUBSTR(vFAU.Fa_Nr,1,6) = 'DUMMY_'
+--      AND vFau.Fa_Typ != entPOLDefPrj.FA_TYP_NACHARBEIT_PRODFAU
+--      THEN
+--        vRaise := FALSE;
+----        -- remove from FAU
+--        po_InputMat.Fa_Nr := NULL;
+--        po_InputMat.Ag_Id := NULL;
+--        tabMat.upd(po_InputMat);
+--      END IF;
+--
+--      IF (vRaise)
+--      THEN
+--        gloErr4GLO.RaiseOperationNotApplicable(
+--          pi_Operation => LOCATION,
+--          pi_Reason    => 'Material '||po_InputMat.Bezeichnung||' (ME_ID='||
+--                          po_InputMat.ME_ID||') belongs already to PO Step'||
+--                          po_InputMat.FA_Nr||'/'||po_InputMat.AG_ID);
+--      END IF;
+--    END IF;
+--
+--    -- CW 2012-02-14: L2 RHF request not having the reAl slabId.
+--    -- it's not clear why this was necessary in the past.
+----    -- current PlanMatNo must be overwritten. Otherwise RHF gets problems
+----    po_InputMat.PlanMatNo := pi_InputMatTlg.MatId;
+----    tabMat.upd (po_InputMat);
+--
+--    -- override MatState from telegram based on the reality
+--    IF (po_InputMat.P_Status = entMatPES.P_STATUS_PLANNEDOUTPUT)
+--    THEN
+--      vMatState := 'VIRTUAL';
+--    ELSE
+--      vMatState := 'REAL';
+--    END IF;
+--  EXCEPTION
+--    WHEN GloErr4PES.MAT2BezeichnungNotExist THEN
+--      -- init mat entry, get ME_ID and store ME_ID for later usage
+--      tabMat.init (po_InputMat);
+--      po_InputMat.ME_ID     := entMat.getME_ID;
+--      po_InputMat.PlanMatNo := REPLACE (pi_InputMatTlg.MatId, pio_BezeichnungMaster, pio_PlanMatNoMaster);
+--      vMatState := 'VIRTUAL'; -- if material exists then replace MatState from telegram
+--  END;
+--
+--  --pi_InputMatTlg.ChangeIndicator  -- ignored for the moment. will always CRE
+--  --pi_InputMatTlg.CutPlanId        -- ignored, not needed, only in telegram
+--  IF (pi_InputMatTlg.MatState != vMatState)
+--  THEN
+--    gloLogPrj.warn ('MatState mismatch: pi_InputMatTlg.MatState='||pi_InputMatTlg.MatState||
+--      ',vMatState='||vMatState, LOCATION);
+--
+----  gloErr4GLO.RaiseOperationNotApplicable(
+----    pi_Operation => LOCATION,
+----    pi_Reason    => 'MatState mismatch: pi_InputMatTlg.MatState='||pi_InputMatTlg.MatState||
+----                    ',vMatState='||vMatState');
+--  END IF;
+--
+--  CASE vMatState
+--    WHEN 'VIRTUAL' THEN po_InputMat.P_Status := entMatPES.P_STATUS_PLANNEDOUTPUT;
+--    WHEN 'REAL'    THEN po_InputMat.P_Status := entMatPES.P_STATUS_PRODUKTION;
+--    ELSE NULL; -- cannot happen, checked in telegram verifier
+--  END CASE;
+--
+--  po_InputMat.Bezeichnung := pi_InputMatTlg.MatId;
+--  po_InputMat.Laenge      := pi_InputMatTlg.vLength;
+--  po_InputMat.Breite      := NVL(pi_InputMatTlg.Width, pi_InputMatTlg.OuterDiameter);
+--  po_InputMat.Dicke       := pi_InputMatTlg.Gauge;
+--  po_InputMat.Gew         := pi_InputMatTlg.Weight;
+--  po_InputMat.InnenDM     := pi_InputMatTlg.InnerDiameter;
+--  po_InputMat.Anz_Stuecke := 1;
+--
+--  L_getTypArt2ProductId(
+--    pi_ProductId => pi_InputMatTlg.ProductId,
+--    po_Typ       => po_InputMat.Typ
+--   ,po_MatArt    => po_InputMat.MatArt);
+--
+--  --vInputMatTlg.CountInputMatChar -- ignored for the moment
+--  --vInputMatTlg.InputMatCharList  -- ignored for the moment
+--  pio_tMat (po_InputMat.Bezeichnung) := po_InputMat;
+--END;
+--
+
+-- 2012-04-18 moer not be supported in the first step
+---- =========================================================================
+----
+---- PROCEDURE:    L_handleOutputMat
+----
+---- DESCRIPTION:  fills MAT entry with data from OutputMat structure and adds
+----               some other data
+----
+---- EXCEPTIONS:   gloERR4ERP.raiseERPError
+----
+---- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+----
+---- =========================================================================
+--PROCEDURE L_handleOutputMat(
+--  pi_OutputMatTlg       IN      tlgODxPOLPrj.TOutputMat
+-- ,pi_BezeichnungMaster  IN OUT  Mat.Bezeichnung%TYPE
+-- ,pi_PlanMatNoMaster    IN      Mat.PlanMatNo%TYPE
+-- ,pio_tMat              IN OUT  typTabMat
+-- ,po_OutputMat             OUT  Mat%ROWTYPE
+--)
+--IS
+--  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleOutputMat';
+--
+--  vMatState  VARCHAR2(20) := pi_OutputMatTlg.MatState;
+--BEGIN
+--  BEGIN
+--    entMatPES.selByName (pi_OutputMatTlg.MatId, po_OutputMat);
+--
+--    -- material must not be allocated to an order
+--    IF (po_OutputMat.FA_NR IS NOT NULL) AND
+--       (po_OutputMat.FA_Nr != pi_OutputMatTlg.POIdNextPO)
+--    THEN
+--      gloErr4GLO.RaiseOperationNotApplicable(
+--        pi_Operation => LOCATION,
+--        pi_Reason    => 'Material '||po_OutputMat.Bezeichnung||' (ME_ID='||
+--                        po_OutputMat.ME_ID||') belongs already to PO Step'||
+--                        po_OutputMat.FA_Nr||'/'||po_OutputMat.AG_ID);
+--    END IF;
+--
+--    -- CW 2012-02-14: L2 RHF request not having the reAl slabId.
+--    -- it's not clear why this was necessary in the past.
+----    -- current PlanMatNo must be overwritten. Otherwise RHF gets problems
+----    po_OutputMat.PlanMatNo := pi_OutputMatTlg.MatId;
+----    tabMat.upd (po_OutputMat);
+--
+--    -- output material must only exist in state PA (may be created before in
+--    -- another cutplan). Otherwise something is really wrong
+--    IF (po_OutputMat.P_Status != entMatPES.P_STATUS_PLANNEDOUTPUT)
+--    THEN
+--      gloErr4GLO.RaiseOperationNotApplicable(
+--        pi_Operation => LOCATION,
+--        pi_Reason    => 'Material '||po_OutputMat.Bezeichnung||' (ME_ID='||
+--                        po_OutputMat.ME_ID||') already exists and has P_Status '||
+--                        po_OutputMat.P_Status);
+--    END IF;
+--
+--    vMatState := 'VIRTUAL'; -- override MatState from telegram
+--  EXCEPTION
+--    WHEN GloErr4PES.MAT2BezeichnungNotExist THEN
+--      -- init mat entry, get ME_ID and store ME_ID for later usage
+--      tabMat.init (po_OutputMat);
+--      po_OutputMat.ME_ID     := entMat.getME_ID;
+--      po_OutputMat.PlanMatNo := REPLACE (pi_OutputMatTlg.MatId, pi_BezeichnungMaster, pi_PlanMatNoMaster);
+--
+--      vMatState := 'VIRTUAL'; -- override MatState from telegram
+--  END;
+--
+--  --pi_OutputMatTlg.ChangeIndicator  -- ignored for the moment. will always CRE
+--  --pi_OutputMatTlg.CutPlanId        -- ignored, not needed, only in telegram
+--
+--  CASE vMatState
+--    WHEN 'VIRTUAL' THEN po_OutputMat.P_Status := entMatPES.P_STATUS_PLANNEDOUTPUT;
+--    WHEN 'REAL'    THEN
+--      gloErr4GLO.RaiseOperationNotApplicable(
+--        pi_Operation => LOCATION,
+--        pi_Reason    => 'Output material with pi_OutputMatTlg.MatId='||
+--                        pi_OutputMatTlg.MatId||' must not already exist');
+--    ELSE NULL; -- cannot happen, checked in telegram verifier
+--  END CASE;
+--
+--  po_OutputMat.Bezeichnung := pi_OutputMatTlg.MatId;
+--  po_OutputMat.Laenge      := pi_OutputMatTlg.vLength;
+--  po_OutputMat.Breite      := NVL(pi_OutputMatTlg.Width, pi_OutputMatTlg.OuterDiameter);
+--  po_OutputMat.Dicke       := pi_OutputMatTlg.Gauge;
+--  po_OutputMat.Gew         := pi_OutputMatTlg.Weight;
+--  po_OutputMat.InnenDM     := pi_OutputMatTlg.InnerDiameter;
+--  po_OutputMat.Anz_Stuecke := 1;
+--
+--  L_getTypArt2ProductId(
+--    pi_ProductId => pi_OutputMatTlg.ProductId,
+--    po_Typ       => po_OutputMat.Typ
+--   ,po_MatArt    => po_OutputMat.MatArt);
+--
+--  IF (pi_OutputMatTlg.POIdNextPO IS NOT NULL)
+--  THEN
+--    po_OutputMat.FA_Nr := pi_OutputMatTlg.POIdNextPO;
+--    po_OutputMat.AG_ID := L_getAG_ID2ERPVorgangsNr(
+--      pi_FA_Nr         => pi_OutputMatTlg.POIdNextPO
+--     ,pi_ERPVorgangsNr => pi_OutputMatTlg.POStepIdNextPO
+--     ,pi_LogText       => 'NextPO');
+--  ELSE
+--    -- head/tail-drop, will not have a next POStep
+--    po_OutputMat.FA_Nr := kmpPlanMatPES.FA_NR_HEADTAILDROP;
+--    po_OutputMat.AG_ID := NULL;
+--  END IF;
+--
+--  --vOutputMatTlg.CountOutputMatChar -- ignored for the moment
+--  --vOutputMatTlg.OutputMatCharList  -- ignored for the moment
+--  pio_tMat (po_OutputMat.Bezeichnung) := po_OutputMat;
+--END;
+
+-- =========================================================================
+--
+-- FUNCTION:     L_getMat2Bezeichnung
+--
+-- DESCRIPTION:  reads MAT from DB. If not exist in DB, searches in given tMat
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+--               moer 2013-06-13  COM-ERPSIBB-291 use entMAT instead of entMATPES
+--
+-- =========================================================================
+FUNCTION L_getMat2Bezeichnung(
+  pi_Bezeichnung  IN  Mat.Bezeichnung%TYPE
+ ,pi_tMat         IN  typTabMat
+ ,pi_MatKind      IN  VARCHAR2 -- logging only
+)
+RETURN Mat%ROWTYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_getMat2Bezeichnung';
+
+  vMat  Mat%ROWTYPE;
+BEGIN
+  -- try to get input material from DB. If not exist, then take it from vtMat
+  BEGIN
+    entMat.selByName (pi_Bezeichnung,  vMat);
+  EXCEPTION
+    WHEN gloERR4GLO.RowNotExist THEN
+      NULL;
+      IF (pi_tMat.EXISTS (pi_Bezeichnung))
+      THEN
+        vMat := pi_tMat (pi_Bezeichnung);
+      ELSE
+        gloErr4GLO.RaiseOperationNotApplicable(
+          pi_Operation => LOCATION,
+          pi_Reason    => pi_MatKind||' material '||pi_Bezeichnung||
+            ' exists neighter in the DB nor in the telegram structure');
+      END IF;
+  END;
+
+  RETURN (vMat);
+END;
+
+-- 2012-04-18 moer not be supported in the first step
+---- =========================================================================
+----
+---- PROCEDURE:    L_handleMatTransform
+----
+---- DESCRIPTION:  fills MATZ entry with data from OutputMat structure and adds
+----               some other data
+----
+---- EXCEPTIONS:   gloERR4ERP.raiseERPError
+----
+---- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+----
+---- =========================================================================
+--PROCEDURE L_handleMatTransform(
+--  pi_tMatTransformTlg  IN      tlgODxPOLPrj.TMatTransformArr
+-- ,pi_tMat              IN      typTabMat
+-- ,pi_FA_Nr             IN      FAG.FA_Nr%TYPE
+-- ,pi_ERPVorgangsNr     IN      FAG.ERPVorgangsNr%TYPE
+-- ,pio_CutPlan          IN OUT  kmpPlanMatPES.typCutPlan
+--)
+--IS
+--  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleMatTransform';
+--
+--  vMatTransformTlg  tlgODxPOLPrj.TMatTransform;
+--
+--  vInputMat         Mat%ROWTYPE;
+--  vOutputMat        Mat%ROWTYPE;
+--
+--  vMatZ             MatZ%ROWTYPE;
+--  vMatZCoord        MatZCoord%ROWTYPE;
+--BEGIN
+--  FOR k IN 1..pi_tMatTransformTlg.COUNT
+--  LOOP
+--    vMatTransformTlg := pi_tMatTransformTlg(k);
+--
+--    --vMatTransformTlg.ChangeIndicator  -- ignored for the moment. will always CRE
+--    --vMatTransformTlg.CutPlanId        -- ignored, not needed, only in telegram
+--
+--    -- get input and output material from DB or pi_tMat, exception when not exists
+--    vInputMat  := L_getMat2Bezeichnung(vMatTransformTlg.InputMatId,  pi_tMat, 'Input');
+--    vOutputMat := L_getMat2Bezeichnung(vMatTransformTlg.OutputMatId, pi_tMat, 'Output');
+--
+--    -- try to get MatZ entry from DB. If not exist, init and fill PK columns with ME_ID's
+--    -- from input and output mat record.
+--    tabMatZ.sel (vInputMat.ME_ID, vOutputMat.ME_ID, vMatZ, pi_Raise => FALSE);
+--
+--    IF (vMatZ.ME_ID_Quelle IS NULL) -- entry not found
+--    THEN
+--      tabMatz.init (vMatZ);
+--      vMatZ.ME_ID_Quelle := vInputMat.ME_ID;
+--      vMatZ.ME_ID_Ziel   := vOutputMat.ME_ID;
+--    END IF;
+--
+--    -- fill remaining MATZ attributes
+--    vMatZ.CutPlanId            := pio_CutPlan.vCutPlanId;
+--    vMatZ.Anz_Stuecke_Ziel     := 1; -- here always 1 because no welding process exists
+--    vMatZ.Gew_Ziel             := vOutputMat.Gew;
+--    vMatZ.POIdCut              := pi_FA_Nr;
+--    vMatZ.POStepIdCut          := L_getAG_ID2ERPVorgangsNr(pi_FA_Nr, pi_ERPVorgangsNr, 'Cut');
+--    -- special FA_NR for HEADTAILDROP should not be stored in POIdTgt!
+--    vMatZ.POIdTgt              := CASE (vOutputMat.FA_Nr)
+--                                    WHEN kmpPlanMatPES.FA_NR_HEADTAILDROP THEN NULL
+--                                    ELSE vOutputMat.FA_Nr
+--                                  END;
+--    vMatZ.POStepIdTgt          := vOutputMat.AG_ID;
+--
+--    -- for some projects there is always exact one entry for MatZCoord
+--    vMatZCoord.ME_IDSrc        := vMatZ.ME_ID_Quelle;
+--    vMatZCoord.ME_IDTgt        := vMatZ.ME_ID_Ziel;
+--    vMatZCoord.InputMatStartX  := vMatTransformTlg.InputMatStartX;
+--    vMatZCoord.InputMatEndX    := vMatTransformTlg.InputMatEndX;
+--    vMatZCoord.InputMatStartY  := vMatTransformTlg.InputMatStartY;
+--    vMatZCoord.InputMatEndY    := vMatTransformTlg.InputMatEndY;
+--    vMatZCoord.OutputMatStartX := vMatTransformTlg.OutputMatStartX;
+--    vMatZCoord.OutputMatEndX   := vMatTransformTlg.OutputMatEndX;
+--    vMatZCoord.OutputMatStartY := vMatTransformTlg.OutputMatStartY;
+--    vMatZCoord.OutputMatEndY   := vMatTransformTlg.OutputMatEndY;
+--
+--    pio_CutPlan.vtMatZRec(k).vMatZ                 := vMatZ;
+--    pio_CutPlan.vtMatZRec(k).vtMatZCoord(1)        := vMatZCoord;
+--    pio_CutPlan.vtMatZRec(k).vKeepMatZCoordEntries := FALSE;
+--  END LOOP;
+--END;
+
+---- =========================================================================
+----
+---- PROCEDURE:   L_bookCutPlanOD2POL
+----
+---- DESCRIPTION: book into DB according to business process for telegram
+----              ProdOrderOD2POL
+----
+---- HISTORY:     moer 2012-04-18  created COM-ERPSIBB-205
+---- =========================================================================
+--PROCEDURE L_bookCutPlanOD2POL(
+--  pi_tCUTPLAN  IN     kmpERPDefPrj.typTabCUTPLAN
+-- ,pio_EK       IN OUT gloDefPrj.typEreigniskontextPrj
+--)
+--IS
+--  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_bookCutPlanOD2POL';
+--
+--  vCutPlanTlg            tlgODxPOLPrj.TCutPlan;
+--  vInputMatTlg           tlgODxPOLPrj.TInputMat;
+--  vOutputMatTlg          tlgODxPOLPrj.TOutputMat;
+--  vMatTransformTlg       tlgODxPOLPrj.TMatTransform;
+--
+--  vCutPlan               kmpPlanMatPES.typCutPlan;
+--  vInputMat              Mat%ROWTYPE;
+--  vOutputMat             Mat%ROWTYPE;
+--
+--  vMatPrjRec             gloDefPrj.typMatPrjRec;
+--  vFAG                   FAG%ROWTYPE;
+--
+--  vtMat                  typTabMat;
+--  vBezeichnungMaster     Mat.Bezeichnung%TYPE;
+--  vPlanMatNoMaster       Mat.PlanMatNo%TYPE;
+--BEGIN
+--  -- handle cutting plan
+--  FOR i IN 1..pi_tCUTPLAN.COUNT
+--  LOOP
+--    vCutPlanTlg := pi_tCUTPLAN(i);
+--    glolog.info ('vCutPlanTlg.CutPlanId='||vCutPlanTlg.CutPlanId, LOCATION);
+--
+--    vCutPlan            := NULL;
+--    vCutPlan.vCutPlanId := vCutPlanTlg.CutPlanId;
+--    vCutPlan.vPOIdCut   := vCutPlanTlg.POIdCut;
+--
+--    -- handle input material list
+--    glolog.info ('vCutPlanTlg.InputMatList.COUNT='||vCutPlanTlg.InputMatList.COUNT, LOCATION);
+--    FOR k IN 1..vCutPlanTlg.InputMatList.COUNT
+--    LOOP
+--      glolog.info ('vCutPlanTlg.InputMatList.EXISTS('||k||')='||glo.to_varchar(vCutPlanTlg.InputMatList.EXISTS(k)), LOCATION);
+--      L_handleInputMat (
+--        pi_InputMatTlg        => vCutPlanTlg.InputMatList(k)
+--       ,pi_CutPlan            => vCutPlan
+--       ,pio_BezeichnungMaster => vBezeichnungMaster
+--       ,pio_PlanMatNoMaster   => vPlanMatNoMaster
+--       ,pio_tMat              => vtMat
+--       ,po_InputMat           => vInputMat);
+--
+--      vCutPlan.vtInputMat(k) := vInputMat;
+--    END LOOP;
+--
+--    -- handle output material list
+--    glolog.info ('vCutPlanTlg.OutputMatList.COUNT='||vCutPlanTlg.OutputMatList.COUNT, LOCATION);
+--    FOR k IN 1..vCutPlanTlg.OutputMatList.COUNT
+--    LOOP
+--      glolog.info ('vCutPlanTlg.OutputMatList.EXISTS('||k||')='||glo.to_varchar(vCutPlanTlg.OutputMatList.EXISTS(k)), LOCATION);
+--      L_handleOutputMat (
+--        pi_OutputMatTlg      => vCutPlanTlg.OutputMatList(k)
+--       ,pi_BezeichnungMaster => vBezeichnungMaster
+--       ,pi_PlanMatNoMaster   => vPlanMatNoMaster
+--       ,pio_tMat             => vtMat
+--       ,po_OutputMat         => vOutputMat);
+--
+--       vCutPlan.vtOutputMat(k) := vOutputMat;
+--    END LOOP;
+--
+--    -- handle material transform list
+--    glolog.info ('vCutPlanTlg.MatTransformList.COUNT='||vCutPlanTlg.MatTransformList.COUNT, LOCATION);
+--    L_handleMatTransform (
+--      pi_tMatTransformTlg => vCutPlanTlg.MatTransformList
+--     ,pi_tMat             => vtMat
+--     ,pi_FA_Nr            => vCutPlanTlg.POIdCut
+--     ,pi_ERPVorgangsNr    => vCutPlanTlg.POStepIdCut
+--     ,pio_CutPlan         => vCutPlan);
+--
+--    -- book cutting plan
+--    kmpPlanMatPES.createOrUpdateCutPlan (vCutPlan, pio_EK);
+--
+--    -- sepcial handling of pysically existing slabs which are no allocated to the POStep CAST_CC
+--    FOR k IN 1..vCutPlanTlg.InputMatList.COUNT
+--    LOOP
+--      -- ensure having latest state of the material
+--      tabMat.sel (vCutPlan.vtInputMat(k).ME_ID, vMatPrjRec.vMat);
+--
+--      -- for the moment OD only considers physical existing slabs
+--      IF (vMatPrjRec.vMat.Typ       = entMatPES.TYP_BRAMME)             AND
+--         (vMatPrjRec.vMat.P_Status != entMatPES.P_STATUS_PLANNEDOUTPUT) AND
+--         (vMatPrjRec.vMat.FA_Nr IS NOT NULL)                            AND
+--         (vMatPrjRec.vMat.AG_ID IS NOT NULL)
+--      THEN
+--        tabFAG.sel (vMatPrjRec.vMat.FA_Nr, vMatPrjRec.vMat.AG_ID, vFAG);
+--
+--        -- only consider if slab is currently allocated to POStep CAST_CC
+--        IF (vFAG.AGTyp = entFagPESprj.AGTYP_CAST_CC)
+--        THEN
+--          -- determine next step
+--          entFAGPES.getNextAG (
+--            pi_FA_NR => vMatPrjRec.vMat.FA_Nr,
+--            pi_AG_ID => vMatPrjRec.vMat.AG_ID,
+--            po_FA_NR => pio_EK.FA_Nr,
+--            po_AG_ID => pio_EK.AG_ID,
+--            pi_ME_ID => vMatPrjRec.vMat.ME_ID);
+--
+--          -- and reallocate if found
+--          IF (pio_EK.FA_Nr IS NOT NULL) AND
+--             (pio_EK.AG_ID IS NOT NULL)
+--          THEN
+--            kmpPES.MatAnbinden (vMatPrjRec, pio_EK);
+--          END IF; -- no next step
+--        END IF;   -- not at POStep CAST_CC
+--      END IF;     -- no slab or not allocated
+--    END LOOP;
+--    -- check if we need to update PGZ or PGZA
+--    kmpOPLPrj.checkReplaceManPCombOrders(vCutPlan.vPOIdCut);
+--
+--    entMatInfoPESPrj.updMatInfo (
+--      pi_Me_Id                => vMatPrjRec.vMat.ME_Id,
+--      pi_getPOStepCurrInfo    => glo.FLAG_YES,
+--      pi_getPOStepNextInfo    => glo.FLAG_YES,
+--      pi_getPOStepNextSeqInfo => glo.FLAG_YES,
+--      pi_getHoldConditionInfo => glo.FLAG_YES,
+--      pi_getPODateInfo        => glo.FLAG_YES,
+--      pi_getUTInfo            => glo.FLAG_YES);
+--  END LOOP;
+--END;
+
+-- 2012-04-18 moer not be supported in the first step
+---- =========================================================================
+----
+---- PROCEDURE:    L_sendForPOConfPOL2OD
+----
+---- DESCRIPTION:  sends confirmation to OD after receiving a ProdOrderOD2POL
+----               telegram.
+----
+---- EXCEPTIONS:   none
+----
+---- HISTORY:      cw 28.04.2011  created
+----
+----==========================================================================
+--PROCEDURE L_sendForPOConfPOL2OD(
+--  pi_POChain  IN     entPOLDef.typPOChain
+-- ,pio_EK      IN OUT gloDefPrj.typEreigniskontextPrj
+--)
+--IS
+--  PRAGMA AUTONOMOUS_TRANSACTION;
+--
+--  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_sendForPOConfPOL2OD';
+--
+--  vPOChain  entPOLDef.typPOChain := pi_POChain;
+--BEGIN
+--  gloLog.detail ('pi_POChain.vFAURec_L.COUNT:'||pi_POChain.vFAURec_L.COUNT, LOCATION);
+--
+--  -- set all PO in the structure to "not processed"
+--  FOR vFAURecIndex IN 1..vPOChain.vFAURec_L.COUNT
+--  LOOP
+--    vPOChain.vFAURec_L(vFAURecIndex).vFlagPOOK := glo.FLAG_NO;
+--  END LOOP;
+--
+--  kmpERPCallCheckPrj.sendForPOConfPOL2OD (vPOChain, pio_EK);
+--  COMMIT;
+--END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookProdOrderOD2POL
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--             ProdOrderOD2POL
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+--               moer 2012-04-18  L_bookCutPlanOD2POL will not be supported
+--                                  in the first step
+--                                  UpdateAll functionallity not used
+--               xp   2013-12-02  DM code adapte to VamaMES
+--               xp   2013-12-07  calculate FAU.yieldfactor
+--               xp   2013-12-09  if article,create planned PO.
+--
+-- =========================================================================
+PROCEDURE bookProdOrderOD2POL(
+   pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+  ,pi_HandleType                 IN VARCHAR2
+  ,pi_tFAU                       IN tabFAU.typTabRow
+  ,pi_tFAUMERKMAL                IN tabFAUMERKMAL.typTabRow
+  ,pi_tFAG                       IN tabFAG.typTabRow
+  ,pi_tFAGMERKMAL                IN tabFAGMERKMAL.typTabRow
+  ,pi_tFAGVP                     IN tabFAGVP.typTabRow
+  ,pi_tFAGVPMERKMAL              IN tabFAGVPMERKMAL.typTabRow
+  ,pi_tPPar                      IN tabPPAR.typTabRow
+  ,pi_tFAUAnalysis               IN tabFAUANALYSIS.typTabRow
+-- ,pi_tCUTPLAN                  IN kmpERPDefPrj.typTabCUTPLAN  -- 2012-04-18
+  ,pi_tERP_FAUZ_V                IN kmpERPDefPrj.typTabERP_FAUZ_V
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookProdOrderOD2POL';
+
+  vEK                    gloDefPrj.typEreigniskontextPrj;
+  vEK_SL                 gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo               gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vPOChain               entPOLDef.typPOChain;
+
+  vCutPlanTlg            tlgODxPOLPrj.TCutPlan;
+  vInputMatTlg           tlgODxPOLPrj.TInputMat;
+  vOutputMatTlg          tlgODxPOLPrj.TOutputMat;
+  vMatTransformTlg       tlgODxPOLPrj.TMatTransform;
+
+--  vCutPlan               kmpPlanMatPES.typCutPlan;
+  vInputMat              Mat%ROWTYPE;
+  vOutputMat             Mat%ROWTYPE;
+  vMatZ                  MatZ%ROWTYPE;
+  vMatZCoord             MatZCoord%ROWTYPE;
+
+  TYPE typTabMat         IS TABLE OF MAT%ROWTYPE INDEX BY MAT.BEZEICHNUNG%TYPE;
+  vtMat                  typTabMat;
+
+  vtFAU                  tabFAU.typTabRow   := pi_tFAU;
+  vtFAG                  tabFAG.typTabRow   := pi_tFAG;
+  vtFAGVP                tabFAGVP.typTabRow := pi_tFAGVP;
+
+  vCnt                   NUMBER;
+
+  vtFAUZ                 tabFAUZ.typTabRow;
+  vtEreignisAttr         gloDef.typEreignisAttr_L;
+  vChangeIndicator       VARCHAR2(20) := vtFAU(1).Ersteller;
+  vFlags4POL             kmpERPPOL.typFlags4POL;
+  vYF                    FAU.YIELDFACTOR%TYPE;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+  --xp   2013-12-07
+
+
+  FOR i IN 1..vtFAU.COUNT LOOP
+  vYF := 1;
+    FOR j IN 1..vtFAGVP.COUNT LOOP
+      IF vtFAGVP(j).FA_NR = vtFAU(i).FA_NR THEN
+        vYF := vYF * vtFAGVP(j).AUSBRINGEN;
+      END IF;
+    END LOOP;
+    vtFAU(i).YIELDFACTOR := vYF;
+
+    -- set real AU_NR,vtFAU(i).AU_NR is currently carries ERPSOI.
+    vtFAU(i).AU_NR := vtFAU(i).ODSOID||vtFAU(i).AU_NR;
+  END LOOP;
+  --xp end
+
+
+
+  -- 2012-04-18 moer no special handling for Updating data in any case
+  -- kmpPOVerifyPrj.vgtUPX.DELETE;
+
+  -- 2012-04-18 moer no special handling for Updating data in any case
+--  -- special handling for support of minor updates send by OD using ChangeIndocator UPX
+--  FOR i IN 1..vtFAU.COUNT
+--  LOOP
+--    IF (vtFAU(i).Ersteller = kmpERPDefPrj.HANDLETYPE_UPDATEX)
+--    THEN
+--      vtFAU(i).Ersteller := kmpERPDefPrj.HANDLETYPE_UPDATE;
+--      kmpPOVerifyPrj.vgtUPX('FAU:'||tabFAU.toString(vtFAU(i))) := glo.FLAG_YES;
+--    END IF;
+--  END LOOP;
+--
+--  FOR i IN 1..vtFAG.COUNT
+--  LOOP
+--    IF (vtFAG(i).Ersteller = kmpERPDefPrj.HANDLETYPE_UPDATEX)
+--    THEN
+--      vtFAG(i).Ersteller := kmpERPDefPrj.HANDLETYPE_UPDATE;
+--      kmpPOVerifyPrj.vgtUPX('FAG:'||tabFAG.toString(vtFAG(i))) := glo.FLAG_YES;
+--    END IF;
+--  END LOOP;
+--
+--  FOR i IN 1..vtFAGVP.COUNT
+--  LOOP
+--    IF (vtFAGVP(i).Ersteller = kmpERPDefPrj.HANDLETYPE_UPDATEX)
+--    THEN
+--      vtFAGVP(i).Ersteller := kmpERPDefPrj.HANDLETYPE_UPDATE;
+--      kmpPOVerifyPrj.vgtUPX('FAGVP:'||tabFAGVP.toString(vtFAGVP(i))) := glo.FLAG_YES;
+--    END IF;
+--  END LOOP;
+
+  vEK.Ausloeser   := vTlgInfo.TlgType;
+  vEK.Subsystem   := vTlgInfo.Sender;
+  vEK.SubSystemId := vTlgInfo.Id;
+
+-- 2012-04-18 moer
+--  IF (pi_tCUTPLAN.COUNT > 0) THEN
+--    IF (pi_tCUTPLAN(1).InputMatList.COUNT > 0) THEN
+--      vTlgInfo.Attr3 := pi_tCUTPLAN(1).InputMatList(1).MatId;
+--    ELSE
+--      vTlgInfo.Attr3 := NULL;
+--    END IF;
+--
+--    vTlgInfo.Attr1 := 'multiple PO';
+--    vTlgInfo.Attr2 := 'CPO (NEW)';
+--  ELSE
+    vTlgInfo.Attr1 := 'PO=<'||vtFAU(1).FA_Nr||'>';
+    vTlgInfo.Attr2 := 'ChgIndicator=<'||vChangeIndicator||'>';
+    vTlgInfo.Attr3 := NULL;
+--  END IF;
+
+  gloTlg.setTlgInfo (vTlgInfo);
+
+  -- with OD interface, no EXPAND handling necessary
+  -- -----------------------------------------------
+  vFlags4POL                := kmpERPPOL.vgDefaultFlags4POL;
+  vFlags4POL.FlagWithExpand := FALSE;
+
+  -- project specific handling of business process
+  kmpERPPOL.bookPObyPOL(pi_ControlId        => pi_ControlId
+                       ,pi_tFAU             => vtFAU
+                       ,pi_tFAG             => vtFAG
+                       ,pi_tFAGVP           => vtFAGVP
+                       ,pi_Mode             => kmpERPPOL.MODE_NOCHAIN
+                       ,pi_Flags4POL        => vFlags4POL
+--                     ,pi_tERP_COMP        => pi_tERP_COMP
+                       ,pi_tFAUMERKMAL      => pi_tFAUMERKMAL
+--                     ,pi_tERP_FAGCONFIRM  => pi_tERP_FAGCONFIRM
+                       ,pi_tFAGMERKMAL      => pi_tFAGMERKMAL
+--                     ,pi_tFAGR            => pi_tFAGR
+                       ,pi_tFAGVPMERKMAL    => pi_tFAGVPMERKMAL
+                       ,pi_tERP_FAUZ_V      => pi_tERP_FAUZ_V
+                       ,pi_tPPar            => pi_tPPar
+                       ,pi_tFAUAnalysis     => pi_tFAUAnalysis
+                       ,pi_EK               => vEK
+                       ,pi_tEreignisAttr    => vtEreignisAttr
+                       ,po_POChain          => vPOChain);
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+  -- 2012-04-18 moer: not supported features in the first step
+  -- -- book cutplan if given
+  -- L_bookCutPlanOD2POL (pi_tCUTPLAN, vEK);
+
+  -- send positive confirmation to OD
+  kmpODCallCheckPrj.sendForPOConfPOL2OD(
+    pi_POChain => vPOChain
+   ,pio_EK     => vEK);
+
+
+-----------------------------------------------
+  --xp 2013-12-02
+  -- additional processing of orders
+  FOR i in 1 .. vtFAU.count LOOP
+
+    vEK .fa_nr := vtFAU(i).fa_nr;
+
+    -- add all DemandItemCharacteristics belonging to this FAU into the PPAR table
+    -- ivo 13-10-30
+--    kmpPoGenPrj.copyDemandItemCharsToPPARs (vtFAU(i), vEK);
+--
+--    -- copy chemistry
+--    -- Send directly by OD: kmpPoGenPrj.copyCTSDataToFAU (vtFAU(i).fa_nr, vEK);                    TODO
+--    kmpPoGenPrj.copyITSDataToFAG (vtFAU(i).fa_nr, vEK);
+
+    -- PO is article
+    IF vtFAU(i).auftragsart = AUFTRAGSART_ARTICLE THEN
+
+      -- copy to FAU_ST
+      kmpPoGenPrj.createFAU_STfromPO (vtFAU(i).fa_nr);
+
+      --xp   2013-12-09
+      FOR vTAUP IN (SELECT * FROM TAUP WHERE AU_NR = vtFAU(i).AU_NR
+--                                       AND UPOS_NR = vtFAU(i).UPOS_NR
+                                         AND TAPVERSION = (SELECT MAX(TAPVERSION) FROM TAUP WHERE AU_NR = vtFAU(i).AU_NR AND UPOS_NR = vtFAU(i).UPOS_NR)
+                                         ORDER BY UPOS_NR) LOOP
+
+        vEK_SL := vEK;
+        kmpPoGenPrj.createPOFromFAU_ST (pi_FAU_ST_ID      => vtFAU(i).au_nr
+                                       ,pi_FAU_ST_VERSION => 1
+                                       ,pi_AGEW_SOLL      => vTAUP.GEWICHT_SOLL
+                                       ,pi_OUTNOPCSTGT    => vTAUP.OUTNOPCSTGT
+                                       ,pi_TERMIN_FL_SOLL => vTAUP.TERMIN_SOLL
+                                       ,pi_AU_NR          => vTAUP.AU_NR
+                                       ,pi_TAPVERSION     => 1
+                                       ,pi_UPOS_NR        => vTAUP.UPOS_NR
+                                       ,pio_EK            => vEK_SL);
+      END LOOP;
+
+      -- delete PO
+      kmpPOL.deleteFAUPhysically (pio_EK => vEK, pi_Force => true);
+
+    -- normal PO
+--    ELSE       xp disabled
+--      -- send status to SAP
+--      kmpSAPCallCheckPrj.sendForSOISequenced(vtFAU(i).au_nr, vtFAU(i).tapversion);
+    END IF;
+
+    --informing SAP
+--    kmpERPxODPrj.informSAP (pi_AU_NR       => vtFAU(i).au_nr
+--                           ,pi_UPOS_NR     => vtFAU(i).upos_nr
+--                           ,pi_TAPVERSION  => vtFAU(i).tapversion
+--                           ,pi_Mode        => entL4Prj.MODE_ACTIVATE
+--                           ,pio_EK         => vEK);
+  END LOOP;
+  --xp end
+-----------------------------------------------
+
+
+  -- set it again to avoid changes inside the call
+  gloTlg.setTlgInfo (vTlgInfo);
+
+END bookProdOrderOD2POL; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    bookRequestPOCloseOD2POL
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               RequestPOCloseOD2POL
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+--
+-- =========================================================================
+PROCEDURE bookRequestPOCloseOD2POL(
+   pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+  ,pi_HandleType                 IN VARCHAR2
+  ,pi_tFAU                       IN tabFAU.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookRequestPOCloseOD2POL';
+
+  vPOChain  entPOLDef.typPOChain;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vTlgInfo  gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+
+  vFAURec   entPOLDef.typFAURec;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+  -- only 3 columns in FAU are filled by the telegram:
+  -- ERP_FA_NR (POId), DTERPEMPFANGEN (CloseDateTime) and BEMERKUNG (CloseText)
+  FOR i IN 1..pi_tFAU.COUNT
+  LOOP
+    vEK.Ausloeser   := vTlgInfo.TlgType;
+    vEK.Subsystem   := vTlgInfo.Sender;
+    vEK.SubSystemId := vTlgInfo.Id;
+    vEK.FA_Nr       := pi_tFAU(i).ERPFA_Nr;
+    vEK.DTBeginn    := pi_tFAU(i).DTERPEmpfangen;
+    vEK.Bemerkung   := pi_tFAU(i).Bemerkung;
+
+    vTlgInfo.Attr1 := 'ERPFA_NR=<'||pi_tFAU(i).ERPFA_Nr||'>';
+    vTlgInfo.Attr2 := SUBSTR('Bemerkung=<'||pi_tFAU(i).Bemerkung||'>',1,64);
+    vTlgInfo.Attr3 := NULL;
+    gloTlg.setTlgInfo (vTlgInfo);
+
+    -- temporarely disabled until process with CSIS is clear
+    --kmpPOL.closePO(pi_tFAU(i).ERPFA_Nr, vEK);
+
+    -- COM-ERPSIBB-206: project special in with project
+    -- set remark in FAU
+    -- UPDATE FAU
+    --    SET Bemerkung = pi_tFAU(i).Bemerkung,
+    --        HOLDSCHEDULE = glo.FLAG_YES
+    --  WHERE FA_NR = pi_tFAU(i).ERPFA_Nr;
+
+    -- fill dummy POChain for later confirmation telegram
+    tabFAU.sel (pi_tFAU(i).ERPFA_Nr, vFAURec.vFAUPrjRec.vFAU);
+
+    vFAURec.vFlagPOOK       := glo.FLAG_YES;
+    vFAURec.vErrorText      := NULL;
+    vFAURec.vProcessingFlag := 'X'; -- special for close
+
+    vPOChain.vFAURec_L(vPOChain.vFAURec_L.COUNT+1) := vFAURec;
+  END LOOP;
+
+  -- send positive confirmation to OD
+  kmpODCallCheckPrj.sendForPOConfPOL2OD(
+    pi_POChain => vPOChain
+   ,pio_EK     => vEK);
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookRequestPOCloseOD2POL; -- ===========================================
+
+-- =========================================================================
+--
+-- FUNCTION:     getTempAG_ID
+--
+-- DESCRIPTION:
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+--
+-- =========================================================================
+FUNCTION getTempAG_ID(
+   pi_ODT_POLineOperation   IN  ODT_POLineOperation%ROWTYPE,
+   pi_tFAG                  IN  tabFAG.typTabRow
+)
+RETURN FAG.AG_ID%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getTempAG_ID';
+BEGIN
+  gloLogPrj.traceIn('pi_ODT_POLineOperation.POId=<'||pi_ODT_POLineOperation.POId||
+    '>, pi_ODT_POLineOperation.POStepId=<'||pi_ODT_POLineOperation.POStepId||
+    '>, pi_tFAG.COUNT=<'||pi_tFAG.COUNT||'>', LOCATION);
+
+  FOR i IN 1..pi_tFAG.COUNT
+  LOOP
+    gloLogPrj.trace('pi_tFAG(i).FA_NR=<'||pi_tFAG(i).FA_NR||
+      '>, pi_tFAG(i).ERPVorgangsNr=<'||pi_tFAG(i).ERPVorgangsNr||'>', LOCATION);
+
+    IF (pi_tFAG(i).FA_NR         = pi_ODT_POLineOperation.POId) AND
+       (pi_tFAG(i).ERPVorgangsNr = pi_ODT_POLineOperation.POStepId)
+    THEN
+      gloLogPrj.traceOut('pi_tFAG('||TO_CHAR(i)||').AG_ID=<'||
+        pi_tFAG(i).AG_ID||'>', LOCATION);
+      RETURN (pi_tFAG(i).AG_ID);
+    END IF;
+  END LOOP;
+
+  RETURN (NULL);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:     copyCutPlan
+--
+-- DESCRIPTION:
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      moer 2012-04-18  created COM-ERPSIBB-205
+--               moer 2012-04-18 CutPlan will not be supported
+--                                  in the first step
+--
+-- =========================================================================
+PROCEDURE copyCutPlan(
+   pi_ODT_CUTPLAN         IN     ODT_CUTPLAN%ROWTYPE
+  ,pi_tODT_INPUTMAT       IN     tabODT_INPUTMAT.typTabRow
+  ,pi_tODT_INPUTMATCHAR   IN     tabODT_INPUTMATCHAR.typTabRow
+  ,pi_tODT_OUTPUTMAT      IN     tabODT_OUTPUTMAT.typTabRow
+  ,pi_tODT_OUTPUTMATCHAR  IN     tabODT_OUTPUTMATCHAR.typTabRow
+  ,pi_tODT_MATTRANSFORM   IN     tabODT_MATTRANSFORM.typTabRow
+ -- ,pio_tCUTPLAN           IN OUT NOCOPY kmpERPDefPrj.typTabCUTPLAN -- 2012-04-18
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'copyCutPlan';
+
+  vCutPlan       tlgODxPOLPrj.TCutPlan;
+  vInputMat      tlgODxPOLPrj.TInputMat;
+  vOutputMat     tlgODxPOLPrj.TOutputMat;
+  vMatTransform  tlgODxPOLPrj.TMatTransform;
+BEGIN
+  NULL;
+
+--  vCutPlan.COUNTINPUTMAT     := pi_ODT_CUTPLAN.COUNTINPUTMAT;
+--  vCutPlan.COUNTMATTRANSFORM := pi_ODT_CUTPLAN.COUNTMATTRANSFORM;
+--  vCutPlan.COUNTOUTPUTMAT    := pi_ODT_CUTPLAN.COUNTOUTPUTMAT;
+--  vCutPlan.CUTPLANID         := pi_ODT_CUTPLAN.CUTPLANID;
+--  vCutPlan.POIDCUT           := pi_ODT_CUTPLAN.POIDCUT;
+--  vCutPlan.POSTEPIDCUT       := pi_ODT_CUTPLAN.POSTEPIDCUT;
+--
+--  FOR i IN 1..pi_tODT_INPUTMAT.COUNT
+--  LOOP
+--    IF (pi_tODT_INPUTMAT(i).CutPlanId = vCutPlan.CUTPLANID)
+--    THEN
+--      vInputMat := NULL;
+--      vInputMat.CHANGEINDICATOR   := pi_tODT_INPUTMAT(i).CHANGEINDICATOR;
+--      vInputMat.COUNTINPUTMATCHAR := pi_tODT_INPUTMAT(i).COUNTINPUTMATCHAR;
+--      vInputMat.CUTPLANID         := pi_tODT_INPUTMAT(i).CUTPLANID;
+--      vInputMat.PRODUCTID         := pi_tODT_INPUTMAT(i).PRODUCTID;
+--      vInputMat.GAUGE             := pi_tODT_INPUTMAT(i).GAUGE;
+--      vInputMat.INNERDIAMETER     := pi_tODT_INPUTMAT(i).INNERDIAMETER;
+--      vInputMat.vLENGTH            := pi_tODT_INPUTMAT(i).vLENGTH;
+--      vInputMat.MATID             := pi_tODT_INPUTMAT(i).MATID;
+--      vInputMat.MATSTATE          := pi_tODT_INPUTMAT(i).MATSTATE;
+--      vInputMat.OUTERDIAMETER     := pi_tODT_INPUTMAT(i).OUTERDIAMETER;
+--      vInputMat.WEIGHT            := pi_tODT_INPUTMAT(i).WEIGHT;
+--      vInputMat.WIDTH             := pi_tODT_INPUTMAT(i).WIDTH;
+--
+--      vCutPlan.InputMatList(vCutPlan.InputMatList.COUNT+1) := vInputMat;
+--    END IF;
+--  END LOOP;
+--
+--  FOR i IN 1..pi_tODT_INPUTMATCHAR.COUNT
+--  LOOP
+--    NULL; -- ignored for the moment
+--  END LOOP;
+--
+--  FOR i IN 1..pi_tODT_OUTPUTMAT.COUNT
+--  LOOP
+--    IF (pi_tODT_OUTPUTMAT(i).CutPlanId = vCutPlan.CUTPLANID)
+--    THEN
+--      vOutputMat := NULL;
+--      vOutputMat.CHANGEINDICATOR    := pi_tODT_OUTPUTMAT(i).CHANGEINDICATOR;
+--      vOutputMat.COUNTOUTPUTMATCHAR := pi_tODT_OUTPUTMAT(i).COUNTOUTPUTMATCHAR;
+--      vOutputMat.CUTPLANID          := pi_tODT_OUTPUTMAT(i).CUTPLANID;
+--      vOutputMat.PRODUCTID          := pi_tODT_OUTPUTMAT(i).PRODUCTID;
+--      vOutputMat.GAUGE              := pi_tODT_OUTPUTMAT(i).GAUGE;
+--      vOutputMat.INNERDIAMETER      := pi_tODT_OUTPUTMAT(i).INNERDIAMETER;
+--      vOutputMat.vLENGTH             := pi_tODT_OUTPUTMAT(i).vLENGTH;
+--      vOutputMat.MATID              := pi_tODT_OUTPUTMAT(i).MATID;
+--      vOutputMat.MATSTATE           := pi_tODT_OUTPUTMAT(i).MATSTATE;
+--      vOutputMat.OUTERDIAMETER      := pi_tODT_OUTPUTMAT(i).OUTERDIAMETER;
+--      vOutputMat.POIDNEXTPO         := pi_tODT_OUTPUTMAT(i).POIDNEXTPO;
+--      vOutputMat.POSTEPIDNEXTPO     := pi_tODT_OUTPUTMAT(i).POSTEPIDNEXTPO;
+--      vOutputMat.WEIGHT             := pi_tODT_OUTPUTMAT(i).WEIGHT;
+--      vOutputMat.WIDTH              := pi_tODT_OUTPUTMAT(i).WIDTH;
+--
+--      vCutPlan.OutputMatList(vCutPlan.OutputMatList.COUNT+1) := vOutputMat;
+--    END IF;
+--  END LOOP;
+--
+--  FOR i IN 1..pi_tODT_OUTPUTMATCHAR.COUNT
+--  LOOP
+--    NULL; -- ignored for the moment
+--  END LOOP;
+--
+--  FOR i IN 1..pi_tODT_MATTRANSFORM.COUNT
+--  LOOP
+--    IF (pi_tODT_MATTRANSFORM(i).CutPlanId = vCutPlan.CUTPLANID)
+--    THEN
+--      vMatTransform.CHANGEINDICATOR := pi_tODT_MATTRANSFORM(i).CHANGEINDICATOR;
+--      vMatTransform.CUTPLANID       := pi_tODT_MATTRANSFORM(i).CUTPLANID;
+--      vMatTransform.INPUTMATENDX    := pi_tODT_MATTRANSFORM(i).INPUTMATENDX;
+--      vMatTransform.INPUTMATENDY    := pi_tODT_MATTRANSFORM(i).INPUTMATENDY;
+--      vMatTransform.INPUTMATID      := pi_tODT_MATTRANSFORM(i).INPUTMATID;
+--      vMatTransform.INPUTMATSTARTX  := pi_tODT_MATTRANSFORM(i).INPUTMATSTARTX;
+--      vMatTransform.INPUTMATSTARTY  := pi_tODT_MATTRANSFORM(i).INPUTMATSTARTY;
+--      vMatTransform.OUTPUTMATENDX   := pi_tODT_MATTRANSFORM(i).OUTPUTMATENDX;
+--      vMatTransform.OUTPUTMATENDY   := pi_tODT_MATTRANSFORM(i).OUTPUTMATENDY;
+--      vMatTransform.OUTPUTMATID     := pi_tODT_MATTRANSFORM(i).OUTPUTMATID;
+--      vMatTransform.OUTPUTMATSTARTX := pi_tODT_MATTRANSFORM(i).OUTPUTMATSTARTX;
+--      vMatTransform.OUTPUTMATSTARTY := pi_tODT_MATTRANSFORM(i).OUTPUTMATSTARTY;
+--
+--      vCutPlan.MatTransformList(vCutPlan.MatTransformList.COUNT+1) := vMatTransform;
+--    END IF;
+--  END LOOP;
+--
+--  pio_tCUTPLAN(pio_tCUTPLAN.COUNT+1) := vCutPlan;
+END;
+-- =========================================================================
+--
+-- PROCEDURE:    bookErrInfoOD2POL
+--
+-- DESCRIPTION:  handle incoming ErrInfoOD2POL from OD
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      moer 2012-09-02  created
+--
+-- =========================================================================
+PROCEDURE bookErrInfoOD2POL(
+  pi_ControlID                  IN ERP_CONTROL.CONTROLID%TYPE
+ ,pi_HandleType                 IN VARCHAR2
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'bookErrInfoOD2POL';
+
+  vTlgInfo            gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vEK                 gloDefPrj.typEreigniskontextPrj;
+  vEC                 ERP_CONTROL%ROWTYPE;
+  vODT_ODHeader       ODT_ODHeader%ROWTYPE;
+  vODT_ErrInfoOD2POL  ODT_ErrInfoOD2POL%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS')||
+    ' - ControlId=<'||pi_ControlID||'>', LOCATION);
+
+  tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- fill event context for booking
+  vEK             := NULL;
+  vEK.Ausloeser   := vTlgInfo.TlgType;
+  vEK.Subsystem   := vTlgInfo.Sender;
+  vEK.SubSystemId := vTlgInfo.Id;
+  vEK.Bemerkung   := 'MsgId='|| vEC.MsgId ||' '|| vEC.Action;
+
+  -- read getting information from indermediate tables (search for last entry)
+  FOR viHeader IN (SELECT * FROM ODT_ODHEADER
+                     WHERE CONTROLID = vEC.ControlId
+                     ORDER BY SIBBID DESC)
+  LOOP
+    vODT_ODHeader := viHeader;
+    EXIT;
+  END LOOP;
+
+  vTlgInfo.Attr1 := 'CtrlId=<'||vEC.ControlId||'>';
+  vTlgInfo.Attr2 := 'POId=<'  ||vODT_ErrInfoOD2POL.POId ||'>/'||
+                    'SOId=<'  ||vODT_ErrInfoOD2POL.SOId ||'>/'||
+                    'SOIId=<' ||vODT_ErrInfoOD2POL.SOIId||'>';
+  vTlgInfo.Attr3 := 'Severity=<'||vODT_ErrInfoOD2POL.SEVERITY||'>';
+  gloTlg.setTlgInfo (vTlgInfo);
+
+  -- prepare response
+  kmpODErrorPrj.handleErrorInfoFromOD(pi_ControlId     => pi_ControlID
+                                     ,pio_EventContext => vEK);
+
+  gloLogPrj.traceOut(TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS'), LOCATION);
+
+END bookErrInfoOD2POL; -- ================================================
+-- =========================================================================
+END kmpODRcvPrj;
+/
+
+

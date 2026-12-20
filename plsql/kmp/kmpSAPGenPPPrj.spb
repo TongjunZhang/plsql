@@ -1,0 +1,1067 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-27 21:34:25 +0800 #$ $Revision: 1235 $
+kmpSAPGenPPPrj  AS
+-- =========================================================================
+--              Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:     kmpSAPGenPPPrj
+--
+-- DESCRIPTION: package to handle business functionality
+--              to telegrams from SAP
+--
+-- HISTORY:     VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- =========================================================================
+-- @NOWRAP
+
+-- Local constants
+-- ---------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpSAPGenPPPrj.';
+
+
+-- Procedures overview
+-- -------------------
+--  PROCEDURE insForDummyCreateSnd
+--  PROCEDURE addToDummyCreateSnd
+--  PROCEDURE insForPOConfCancelSnd
+--  PROCEDURE addToPOConfCancelSnd
+--  PROCEDURE insForPOConfSnd
+--  PROCEDURE addToPOConfSnd
+--  PROCEDURE insForPOCreateSnd
+--  PROCEDURE addToPOCreateSnd
+--  PROCEDURE insForPOTechCompleteSnd
+--  PROCEDURE addToPOTechCompleteSnd
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_DummyCreateSnd
+--
+-- DESCRIPTION:  for message DummyCreateSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_DummyCreateSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_DUMMYCREATESND        IN OUT tabSAPT_DUMMYCREATESND.typTabRow
+  ,pio_tSAPT_Z_GOODSCONSUM         IN OUT tabSAPT_Z_GOODSCONSUM.typTabRow
+  ,pio_tSAPT_Z_GOODSRECEIPT        IN OUT tabSAPT_Z_GOODSRECEIPT.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_DummyCreateSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_DummyCreateSnd.COUNT <'||
+  --                pio_tSAPT_DummyCreateSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_DummyCreateSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_DummyCreateSnd(1) := NULL;
+    pio_tSAPT_DummyCreateSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_DummyCreateSnd.ins(pio_tSAPT_DummyCreateSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_DummyCreateSnd.COUNT
+    LOOP
+      pio_tSAPT_DummyCreateSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_DummyCreateSnd.ins(pio_tSAPT_DummyCreateSnd(vi));
+    END LOOP ; -- SAPT_DummyCreateSnd
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_GOODSCONSUM.COUNT <'||
+  --                pio_tSAPT_Z_GOODSCONSUM.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_GOODSCONSUM.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_GOODSCONSUM(1) := NULL;
+    pio_tSAPT_Z_GOODSCONSUM(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_GOODSCONSUM.ins(pio_tSAPT_Z_GOODSCONSUM(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_GOODSCONSUM.COUNT
+    LOOP
+      pio_tSAPT_Z_GOODSCONSUM(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_GOODSCONSUM.ins(pio_tSAPT_Z_GOODSCONSUM(vi));
+    END LOOP ; -- SAPT_Z_GOODSCONSUM
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_GOODSRECEIPT.COUNT <'||
+  --                pio_tSAPT_Z_GOODSRECEIPT.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_GOODSRECEIPT.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_GOODSRECEIPT(1) := NULL;
+    pio_tSAPT_Z_GOODSRECEIPT(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_GOODSRECEIPT.ins(pio_tSAPT_Z_GOODSRECEIPT(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_GOODSRECEIPT.COUNT
+    LOOP
+      pio_tSAPT_Z_GOODSRECEIPT(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_GOODSRECEIPT.ins(pio_tSAPT_Z_GOODSRECEIPT(vi));
+    END LOOP ; -- SAPT_Z_GOODSRECEIPT
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_DummyCreateSnd; -- ===========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_POConfCancelSnd
+--
+-- DESCRIPTION:  for message POConfCancelSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_POConfCancelSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_POCONFCANCELSND       IN OUT tabSAPT_POCONFCANCELSND.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_POConfCancelSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_POConfCancelSnd.COUNT <'||
+  --                pio_tSAPT_POConfCancelSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_POConfCancelSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_POConfCancelSnd(1) := NULL;
+    pio_tSAPT_POConfCancelSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_POConfCancelSnd.ins(pio_tSAPT_POConfCancelSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_POConfCancelSnd.COUNT
+    LOOP
+      pio_tSAPT_POConfCancelSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_POConfCancelSnd.ins(pio_tSAPT_POConfCancelSnd(vi));
+    END LOOP ; -- SAPT_POConfCancelSnd
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_POConfCancelSnd; -- ==========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_POConfSnd
+--
+-- DESCRIPTION:  for message POConfSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_POConfSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_POCONFSND             IN OUT tabSAPT_POCONFSND.typTabRow
+  ,pio_tSAPT_Z_PP_TIMETICKET       IN OUT tabSAPT_Z_PP_TIMETICKET.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_POConfSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_POConfSnd.COUNT <'||
+  --                pio_tSAPT_POConfSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_POConfSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_POConfSnd(1) := NULL;
+    pio_tSAPT_POConfSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_POConfSnd.ins(pio_tSAPT_POConfSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_POConfSnd.COUNT
+    LOOP
+      pio_tSAPT_POConfSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_POConfSnd.ins(pio_tSAPT_POConfSnd(vi));
+    END LOOP ; -- SAPT_POConfSnd
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_PP_TIMETICKET.COUNT <'||
+  --                pio_tSAPT_Z_PP_TIMETICKET.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_PP_TIMETICKET.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_PP_TIMETICKET(1) := NULL;
+    pio_tSAPT_Z_PP_TIMETICKET(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_PP_TIMETICKET.ins(pio_tSAPT_Z_PP_TIMETICKET(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_PP_TIMETICKET.COUNT
+    LOOP
+      pio_tSAPT_Z_PP_TIMETICKET(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_PP_TIMETICKET.ins(pio_tSAPT_Z_PP_TIMETICKET(vi));
+    END LOOP ; -- SAPT_Z_PP_TIMETICKET
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_POConfSnd; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_POCreateSnd
+--
+-- DESCRIPTION:  for message POCreateSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_POCreateSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_POCREATESND           IN OUT tabSAPT_POCREATESND.typTabRow
+  ,pio_tSAPT_Z_COMPONENT           IN OUT tabSAPT_Z_COMPONENT.typTabRow
+  ,pio_tSAPT_Z_COMPONENT_CHAR      IN OUT tabSAPT_Z_COMPONENT_CHAR.typTabRow
+  ,pio_tSAPT_Z_OPERATION           IN OUT tabSAPT_Z_OPERATION.typTabRow
+  ,pio_tSAPT_Z_OPERATION_CHAR      IN OUT tabSAPT_Z_OPERATION_CHAR.typTabRow
+  ,pio_tSAPT_Z_ORDER_HEADER_CHAR   IN OUT tabSAPT_Z_ORDER_HEADER_CHAR.typTabRow
+  ,pio_tSAPT_Z_PP_ORDER_CREATE     IN OUT tabSAPT_Z_PP_ORDER_CREATE.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_POCreateSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_POCreateSnd.COUNT <'||
+  --                pio_tSAPT_POCreateSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_POCreateSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_POCreateSnd(1) := NULL;
+    pio_tSAPT_POCreateSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_POCreateSnd.ins(pio_tSAPT_POCreateSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_POCreateSnd.COUNT
+    LOOP
+      pio_tSAPT_POCreateSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_POCreateSnd.ins(pio_tSAPT_POCreateSnd(vi));
+    END LOOP ; -- SAPT_POCreateSnd
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_COMPONENT.COUNT <'||
+  --                pio_tSAPT_Z_COMPONENT.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_COMPONENT.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_COMPONENT(1) := NULL;
+    pio_tSAPT_Z_COMPONENT(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_COMPONENT.ins(pio_tSAPT_Z_COMPONENT(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_COMPONENT.COUNT
+    LOOP
+      pio_tSAPT_Z_COMPONENT(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_COMPONENT.ins(pio_tSAPT_Z_COMPONENT(vi));
+    END LOOP ; -- SAPT_Z_COMPONENT
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_COMPONENT_CHAR.COUNT <'||
+  --                pio_tSAPT_Z_COMPONENT_CHAR.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_COMPONENT_CHAR.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_COMPONENT_CHAR(1) := NULL;
+    pio_tSAPT_Z_COMPONENT_CHAR(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_COMPONENT_CHAR.ins(pio_tSAPT_Z_COMPONENT_CHAR(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_COMPONENT_CHAR.COUNT
+    LOOP
+      pio_tSAPT_Z_COMPONENT_CHAR(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_COMPONENT_CHAR.ins(pio_tSAPT_Z_COMPONENT_CHAR(vi));
+    END LOOP ; -- SAPT_Z_COMPONENT_CHAR
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_OPERATION.COUNT <'||
+  --                pio_tSAPT_Z_OPERATION.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_OPERATION.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_OPERATION(1) := NULL;
+    pio_tSAPT_Z_OPERATION(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_OPERATION.ins(pio_tSAPT_Z_OPERATION(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_OPERATION.COUNT
+    LOOP
+      pio_tSAPT_Z_OPERATION(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_OPERATION.ins(pio_tSAPT_Z_OPERATION(vi));
+    END LOOP ; -- SAPT_Z_OPERATION
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_OPERATION_CHAR.COUNT <'||
+  --                pio_tSAPT_Z_OPERATION_CHAR.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_OPERATION_CHAR.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_OPERATION_CHAR(1) := NULL;
+    pio_tSAPT_Z_OPERATION_CHAR(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_OPERATION_CHAR.ins(pio_tSAPT_Z_OPERATION_CHAR(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_OPERATION_CHAR.COUNT
+    LOOP
+      pio_tSAPT_Z_OPERATION_CHAR(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_OPERATION_CHAR.ins(pio_tSAPT_Z_OPERATION_CHAR(vi));
+    END LOOP ; -- SAPT_Z_OPERATION_CHAR
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT <'||
+  --                pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_ORDER_HEADER_CHAR(1) := NULL;
+    pio_tSAPT_Z_ORDER_HEADER_CHAR(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_ORDER_HEADER_CHAR.ins(pio_tSAPT_Z_ORDER_HEADER_CHAR(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_ORDER_HEADER_CHAR.COUNT
+    LOOP
+      pio_tSAPT_Z_ORDER_HEADER_CHAR(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_ORDER_HEADER_CHAR.ins(pio_tSAPT_Z_ORDER_HEADER_CHAR(vi));
+    END LOOP ; -- SAPT_Z_ORDER_HEADER_CHAR
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_Z_PP_ORDER_CREATE.COUNT <'||
+  --                pio_tSAPT_Z_PP_ORDER_CREATE.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_Z_PP_ORDER_CREATE.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_Z_PP_ORDER_CREATE(1) := NULL;
+    pio_tSAPT_Z_PP_ORDER_CREATE(1).CONTROLID := pi_ControlId;
+    tabSAPT_Z_PP_ORDER_CREATE.ins(pio_tSAPT_Z_PP_ORDER_CREATE(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_Z_PP_ORDER_CREATE.COUNT
+    LOOP
+      pio_tSAPT_Z_PP_ORDER_CREATE(vi).CONTROLID := pi_ControlID;
+      tabSAPT_Z_PP_ORDER_CREATE.ins(pio_tSAPT_Z_PP_ORDER_CREATE(vi));
+    END LOOP ; -- SAPT_Z_PP_ORDER_CREATE
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_POCreateSnd; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_insSAPT_POTechCompleteSnd
+--
+-- DESCRIPTION:  for message POTechCompleteSnd insert into SAPT_tables
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       none
+--
+-- =========================================================================
+PROCEDURE L_insSAPT_POTechCompleteSnd(
+   pi_ControlID                    IN     ERP_CONTROL.ControlId%TYPE
+  ,pio_tSAPT_BAPI_ORDER_KEY        IN OUT tabSAPT_BAPI_ORDER_KEY.typTabRow
+  ,pio_tSAPT_POTECHCOMPLETESND     IN OUT tabSAPT_POTECHCOMPLETESND.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_insSAPT_POTechCompleteSnd';
+
+BEGIN
+  gloLogPrj.traceIN('CtrlId <'||pi_ControlId||'>', LOCATION);
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_BAPI_ORDER_KEY.COUNT <'||
+  --                pio_tSAPT_BAPI_ORDER_KEY.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_BAPI_ORDER_KEY.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_BAPI_ORDER_KEY(1) := NULL;
+    pio_tSAPT_BAPI_ORDER_KEY(1).CONTROLID := pi_ControlId;
+    tabSAPT_BAPI_ORDER_KEY.ins(pio_tSAPT_BAPI_ORDER_KEY(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_BAPI_ORDER_KEY.COUNT
+    LOOP
+      pio_tSAPT_BAPI_ORDER_KEY(vi).CONTROLID := pi_ControlID;
+      tabSAPT_BAPI_ORDER_KEY.ins(pio_tSAPT_BAPI_ORDER_KEY(vi));
+    END LOOP ; -- SAPT_BAPI_ORDER_KEY
+  END IF;
+
+  -- -----------------------------------------------------------------------
+
+  -- gloLogPrj.dbg('pio_tSAPT_POTechCompleteSnd.COUNT <'||
+  --                pio_tSAPT_POTechCompleteSnd.COUNT   ||'>', LOCATION);
+
+  IF pio_tSAPT_POTechCompleteSnd.COUNT = 0
+  THEN -- insert single entry
+    pio_tSAPT_POTechCompleteSnd(1) := NULL;
+    pio_tSAPT_POTechCompleteSnd(1).CONTROLID := pi_ControlId;
+    tabSAPT_POTechCompleteSnd.ins(pio_tSAPT_POTechCompleteSnd(1));
+  ELSE
+    FOR vi IN 1 .. pio_tSAPT_POTechCompleteSnd.COUNT
+    LOOP
+      pio_tSAPT_POTechCompleteSnd(vi).CONTROLID := pi_ControlID;
+      tabSAPT_POTechCompleteSnd.ins(pio_tSAPT_POTechCompleteSnd(vi));
+    END LOOP ; -- SAPT_POTechCompleteSnd
+  END IF;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END L_insSAPT_POTechCompleteSnd; -- ========================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForDummyCreateSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram DummyCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForDummyCreateSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForDummyCreateSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_DummyCreateSnd                   tabSAPT_DummyCreateSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+  vtSAPT_Z_GOODSCONSUM                    tabSAPT_Z_GOODSCONSUM.typTabRow;
+  vtSAPT_Z_GOODSRECEIPT                   tabSAPT_Z_GOODSRECEIPT.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchDummyCreateSnd(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_DUMMYCREATESND      => vtSAPT_DUMMYCREATESND
+                ,pio_tSAPT_Z_GOODSCONSUM       => vtSAPT_Z_GOODSCONSUM
+                ,pio_tSAPT_Z_GOODSRECEIPT      => vtSAPT_Z_GOODSRECEIPT
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_DummyCreateSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_DUMMYCREATESND      => vtSAPT_DUMMYCREATESND
+                ,pio_tSAPT_Z_GOODSCONSUM       => vtSAPT_Z_GOODSCONSUM
+                ,pio_tSAPT_Z_GOODSRECEIPT      => vtSAPT_Z_GOODSRECEIPT
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForDummyCreateSnd; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToDummyCreateSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram DummyCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToDummyCreateSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToDummyCreateSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_DummyCreateSnd           SAPT_DummyCreateSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+  -- vSAPT_Z_GOODSCONSUM            SAPT_Z_GOODSCONSUM%ROWTYPE;
+  -- vSAPT_Z_GOODSRECEIPT           SAPT_Z_GOODSRECEIPT%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToDummyCreateSnd; -- ================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForPOConfCancelSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram POConfCancelSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForPOConfCancelSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForPOConfCancelSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_POConfCancelSnd                  tabSAPT_POConfCancelSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchPOConfCancelSnd(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_POCONFCANCELSND     => vtSAPT_POCONFCANCELSND
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_POConfCancelSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_POCONFCANCELSND     => vtSAPT_POCONFCANCELSND
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForPOConfCancelSnd; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToPOConfCancelSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram POConfCancelSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToPOConfCancelSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToPOConfCancelSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_POConfCancelSnd          SAPT_POConfCancelSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToPOConfCancelSnd; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForPOConfSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram POConfSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForPOConfSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForPOConfSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_POConfSnd                        tabSAPT_POConfSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+  vtSAPT_Z_PP_TIMETICKET                  tabSAPT_Z_PP_TIMETICKET.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchPOConfSnd(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_POCONFSND           => vtSAPT_POCONFSND
+                ,pio_tSAPT_Z_PP_TIMETICKET     => vtSAPT_Z_PP_TIMETICKET
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_POConfSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_POCONFSND           => vtSAPT_POCONFSND
+                ,pio_tSAPT_Z_PP_TIMETICKET     => vtSAPT_Z_PP_TIMETICKET
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForPOConfSnd; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToPOConfSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram POConfSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToPOConfSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToPOConfSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_POConfSnd                SAPT_POConfSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+  -- vSAPT_Z_PP_TIMETICKET          SAPT_Z_PP_TIMETICKET%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToPOConfSnd; -- =====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForPOCreateSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram POCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForPOCreateSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForPOCreateSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_POCreateSnd                      tabSAPT_POCreateSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+  vtSAPT_Z_COMPONENT                      tabSAPT_Z_COMPONENT.typTabRow;
+  vtSAPT_Z_COMPONENT_CHAR                 tabSAPT_Z_COMPONENT_CHAR.typTabRow;
+  vtSAPT_Z_OPERATION                      tabSAPT_Z_OPERATION.typTabRow;
+  vtSAPT_Z_OPERATION_CHAR                 tabSAPT_Z_OPERATION_CHAR.typTabRow;
+  vtSAPT_Z_ORDER_HEADER_CHAR              tabSAPT_Z_ORDER_HEADER_CHAR.typTabRow;
+  vtSAPT_Z_PP_ORDER_CREATE                tabSAPT_Z_PP_ORDER_CREATE.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+  vtFAG                                   tabFAG.typTabRow;
+  vtFAU                                   tabFAU.typTabRow;
+  vtSAP_BOM_DETAIL_VD                     kmpERPDefPrj.typTabSAP_BOM_DETAIL_VD;
+  vTAP                                    TAP%ROWTYPE;
+  vVLAUFTRAGSART                          VLAUFTRAGSART%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- clu 2013-11-27
+    tabFAU.sel(vEC.FA_NR, vtFAU(1));
+    tabVLAUFTRAGSART.sel(vtFAU(1).AUFTRAGSART, vVLAUFTRAGSART);
+    tabTAP.sel(vtFAU(1).AU_NR,vtFAU(1).TAPVERSION, vTAP);
+    SELECT * BULK COLLECT INTO vtFAG
+      FROM FAG
+     WHERE FAG.FA_NR = vEC.FA_NR;
+
+    -- get PO COMPONENT
+    SELECT * BULK COLLECT INTO vtSAP_BOM_DETAIL_VD
+      FROM SAP_BOM_DETAIL_VD
+     WHERE FA_NR = vtFAG(1).FA_NR
+     ORDER BY AG_ID;
+    FOR vi IN 1..vtFAG.COUNT
+    LOOP
+      -- generate ERPFA_NR
+      vtFAG(vi).ERPFA_NR  := '9V' || LPAD(to_char(ERPFA_NR_SQ.nextval),10,'0');
+      tabFAG.upd(vtFAG(vi));
+      vtFAU(vi).AU_NR := vTAP.ORDERID;
+      vtFAU(vi).UPOS_NR := vTAP.ORDERITEMID;
+      vtFAU(vi).AUFTRAGSART := vVLAUFTRAGSART.AUFTRAGSART;
+      -- get PO header char
+      kmpSAPCharPrj.setForPoHdChar(
+                pi_FAG  =>  vtFAG(vi)
+                ,pio_tSAPT_Z_ORDER_HEADER_CHAR => vtSAPT_Z_ORDER_HEADER_CHAR
+                );
+      -- get PO Operator char
+      kmpSAPCharPrj.setForPoOPChar(
+                pi_FAG  =>  vtFAG(vi)
+                ,pio_tSAPT_Z_OPERATION_CHAR => vtSAPT_Z_OPERATION_CHAR
+                );
+
+      vtSAP_BOM_DETAIL_VD(vtSAP_BOM_DETAIL_VD.COUNT+1).ERPFA_NR := vtFAG(vi).ERPFA_NR;
+      vtSAP_BOM_DETAIL_VD(vtSAP_BOM_DETAIL_VD.COUNT+1).RES_ID   := vtFAG(vi).INPRODUCTID;
+      vtSAP_BOM_DETAIL_VD(vtSAP_BOM_DETAIL_VD.COUNT+1).MENGE    := vtFAG(vi).INWEIGHTTGT;
+      vtSAP_BOM_DETAIL_VD(vtSAP_BOM_DETAIL_VD.COUNT+1).EINHEIT  := 'KG';
+    END LOOP;
+
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchPOCreateSnd(
+                 pi_Action                     => pi_Action
+                ,pi_tFAG                       => vtFAG
+                ,pi_tFAU                       => vtFAU
+                ,pi_tSAP_BOM_DETAIL_VD         => vtSAP_BOM_DETAIL_VD
+                ,pio_tSAPT_POCREATESND         => vtSAPT_POCREATESND
+                ,pio_tSAPT_Z_COMPONENT         => vtSAPT_Z_COMPONENT
+                ,pio_tSAPT_Z_COMPONENT_CHAR    => vtSAPT_Z_COMPONENT_CHAR
+                ,pio_tSAPT_Z_OPERATION         => vtSAPT_Z_OPERATION
+                ,pio_tSAPT_Z_OPERATION_CHAR    => vtSAPT_Z_OPERATION_CHAR
+                ,pio_tSAPT_Z_ORDER_HEADER_CHAR => vtSAPT_Z_ORDER_HEADER_CHAR
+                ,pio_tSAPT_Z_PP_ORDER_CREATE   => vtSAPT_Z_PP_ORDER_CREATE
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_POCreateSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_POCREATESND         => vtSAPT_POCREATESND
+                ,pio_tSAPT_Z_COMPONENT         => vtSAPT_Z_COMPONENT
+                ,pio_tSAPT_Z_COMPONENT_CHAR    => vtSAPT_Z_COMPONENT_CHAR
+                ,pio_tSAPT_Z_OPERATION         => vtSAPT_Z_OPERATION
+                ,pio_tSAPT_Z_OPERATION_CHAR    => vtSAPT_Z_OPERATION_CHAR
+                ,pio_tSAPT_Z_ORDER_HEADER_CHAR => vtSAPT_Z_ORDER_HEADER_CHAR
+                ,pio_tSAPT_Z_PP_ORDER_CREATE   => vtSAPT_Z_PP_ORDER_CREATE
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForPOCreateSnd; -- ==================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToPOCreateSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram POCreateSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToPOCreateSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToPOCreateSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_POCreateSnd              SAPT_POCreateSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+  -- vSAPT_Z_COMPONENT              SAPT_Z_COMPONENT%ROWTYPE;
+  -- vSAPT_Z_COMPONENT_CHAR         SAPT_Z_COMPONENT_CHAR%ROWTYPE;
+  -- vSAPT_Z_OPERATION              SAPT_Z_OPERATION%ROWTYPE;
+  -- vSAPT_Z_OPERATION_CHAR         SAPT_Z_OPERATION_CHAR%ROWTYPE;
+  -- vSAPT_Z_ORDER_HEADER_CHAR      SAPT_Z_ORDER_HEADER_CHAR%ROWTYPE;
+  -- vSAPT_Z_PP_ORDER_CREATE        SAPT_Z_PP_ORDER_CREATE%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToPOCreateSnd; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    insForPOTechCompleteSnd
+--
+-- DESCRIPTION:  insert to SAPT_tables for telegram POTechCompleteSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE insForPOTechCompleteSnd(
+  pi_ControlID  IN  ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN  DDSAP_ACTION.ACTION%TYPE
+ ,pi_MesgBuf    IN  gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'insForPOTechCompleteSnd';
+  vEC                           ERP_CONTROL%ROWTYPE;
+  vSAPT_SAPHeader               SAPT_SAPHeader%ROWTYPE;
+
+  -- list types defined with DDSAP_CFGTlg2Tbl
+  vtSAPT_BAPI_ORDER_KEY                   tabSAPT_BAPI_ORDER_KEY.typTabRow;
+  vtSAPT_POTechCompleteSnd                tabSAPT_POTechCompleteSnd.typTabRow;
+  vtSAPT_SAPHEADER                        tabSAPT_SAPHEADER.typTabRow;
+
+  -- list types defined with DDSAP_CFGDEF not like SAPT_
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- check if insert is already done with callcheck package
+  IF NOT entSAPHeaderPrj.existHeader4ControlId(pi_ControlId)
+  THEN -- first call for insert
+    tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+    -- retrieve input data for mapping to telegram tables
+    --  <<< SIBB-CUSTOMIZE >>>
+
+    -- TODO project specific handling of business process
+    -- delete these lines if no project specific handling is required
+
+    -- write from PSImetals tables to telegram tables
+    kmpSAPxMES_OUTPrj.dispatchPOTechCompleteSnd(
+                 pi_Action                     => pi_Action
+                ,pio_tSAPT_BAPI_ORDER_KEY      => vtSAPT_BAPI_ORDER_KEY
+                ,pio_tSAPT_POTECHCOMPLETESND   => vtSAPT_POTECHCOMPLETESND
+      );
+
+    -- do inserts to telegram tables into DB
+    L_insSAPT_POTechCompleteSnd(
+                 pi_ControlID                  => pi_ControlID
+                ,pio_tSAPT_BAPI_ORDER_KEY      => vtSAPT_BAPI_ORDER_KEY
+                ,pio_tSAPT_POTECHCOMPLETESND   => vtSAPT_POTECHCOMPLETESND
+      );
+
+    -- TO DO fill Header values as required for action
+    --       otherwise delete this comment!
+    entSAPHeaderPrj.ins(pi_ControlId, vSAPT_SAPHeader);
+
+  END IF; -- exist SAPHeader
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END insForPOTechCompleteSnd; -- ============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    addToPOTechCompleteSnd
+--
+-- DESCRIPTION:  add to SAPT_tables for telegram POTechCompleteSnd
+--
+-- HISTORY:      VAMAMES 2013-11-27 19:48 generated pre-code -- <<< SIBB-CUSTOMIZE >>>
+--
+-- @param        generated
+--
+-- @throws       gloERR4ERP.raiseERPError
+--
+-- =========================================================================
+PROCEDURE addToPOTechCompleteSnd(
+  pi_ControlID  IN     ERP_CONTROL.CONTROLID%TYPE
+ ,pi_Action     IN     DDSAP_ACTION.ACTION%TYPE
+ ,pio_MesgBuf   IN OUT gloIpcSAPPrj.typMesgBuf_GEN_TLG_SAP
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'addToPOTechCompleteSnd';
+  vEC    ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('ControlId <'|| pi_ControlId ||
+                    '> Action <' || pi_Action   ||'>', LOCATION);
+
+  -- tabERP_CONTROL.sel(pi_ControlId, vEC);
+
+  -- TODO project specific handling of business process
+  --      e.g. set header TglId from sequence or sysdate to header DTsend
+
+
+  -- SAPT_tables used with this telegram
+  -- -------------------------------------------
+  -- vSAPT_BAPI_ORDER_KEY           SAPT_BAPI_ORDER_KEY%ROWTYPE;
+  -- vSAPT_POTechCompleteSnd        SAPT_POTechCompleteSnd%ROWTYPE;
+  -- vSAPT_SAPHEADER                SAPT_SAPHEADER%ROWTYPE;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+
+END addToPOTechCompleteSnd; -- =============================================
+
+-- =========================================================================
+END kmpSAPGenPPPrj;
+/

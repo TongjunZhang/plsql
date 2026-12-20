@@ -1,0 +1,515 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+gloIpcPRJ AS
+-- ===========================================================================
+--
+-- Copyright (C) 2008 PSI BT
+--
+-- PACKAGE:     gloIpcPRJ
+--
+-- DESCRIPTION: Project specific constants and services for the inter process
+-- communication
+--
+-- For each receiver process the following will be defined:
+--
+--  - Structure: typMesgBuf_<PROZESSNAME>
+--       Sum of all parameters of messages which the process ist able to receive
+--       process.
+--
+-- - Procedure: sendMesg_<PROZESSNAME>
+--     Method for sending a message to this process.
+--
+-- - Procedure: konvMesgBuf_<PROZESSNAME>
+--     Method to convert the message buffer of a received message into the
+--     process specific structure.
+--
+-- For each message type there is a constant:
+--                 IPC_MESGCODE_<NachrichtenKurzBezeichnung>
+--
+-- ATTENTION: You may collect processes having similar tasks (e.g. interface
+--  processes). You may also collect identical messages for different processes
+--  in one message.
+--
+-- HISTORY:
+--
+-- ===========================================================================
+
+
+-- ===========================================================================
+--
+-- PROCEDURE:    sendMesg_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Sends a message to a process <PRJ>_<PROCESS>
+--
+-- ===========================================================================
+PROCEDURE sendMesg_PLTCM (
+  pi_MesgCode           IN      gloIpc.typMesgCode,
+  pi_MesgBuf            IN      typMesgBuf_GEN_PLTCM,
+  pi_Prio               IN      INTEGER DEFAULT IPC_DEFAULT_PRIO)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+  gloIpc.resetBuffer (vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BUNDLEID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.REIHEBEZ, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.PLATZBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TMBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Context, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckState, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.Info, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Line, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EquipmentId, vMesgBuf);
+
+  gloIpc.sendMesg (gloPRJ.VAMA_PLTCM_GEN, pi_MesgCode, vMesgBuf, pi_Prio);
+END;
+
+
+-- ===========================================================================
+--
+-- PROCEDURE:    sendMesg_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Sends a message to a process <PRJ>_<PROCESS>
+--
+-- ===========================================================================
+PROCEDURE sendMesg_RSMS (
+  pi_MesgCode           IN      gloIpc.typMesgCode,
+  pi_MesgBuf            IN      typMesgBuf_GEN_RSMS,
+  pi_Prio               IN      INTEGER DEFAULT IPC_DEFAULT_PRIO)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+  gloIpc.resetBuffer (vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Receiver, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.EQUIPMENTTYPE, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.Context, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckState, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.Info, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Line, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EquipmentId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EquipmentNAME, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EquipmentState, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.StandNo, vMesgBuf);
+
+  gloIpc.sendMesg (gloPRJ.VAMA_RSMS_GEN, pi_MesgCode, vMesgBuf, pi_Prio);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    sendMesg_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Sends a message to a process <PRJ>_<PROCESS>
+--
+-- ===========================================================================
+PROCEDURE sendMesg_CAL (
+  pi_MesgCode           IN      gloIpc.typMesgCode,
+  pi_MesgBuf            IN      typMesgBuf_GEN_CAL,
+  pi_Prio               IN      INTEGER DEFAULT IPC_DEFAULT_PRIO)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+  gloIpc.resetBuffer (vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BUNDLEID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.REIHEBEZ, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.PLATZBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TMBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Context, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckState, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.Info, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Line, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EquipmentId, vMesgBuf);
+
+  gloIpc.sendMesg (gloPRJ.VAMA_CAL_GEN, pi_MesgCode, vMesgBuf, pi_Prio);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    sendMesg_PCKGL
+--
+-- DESCRIPTION: Sends a message to a process sendMesg_PCKGL
+--
+-- ===========================================================================
+PROCEDURE sendMesg_PCKGL (
+  pi_MesgCode           IN      gloIpc.typMesgCode,
+  pi_MesgBuf            IN      typMesgBuf_GEN_PCKGL,
+  pi_Prio               IN      INTEGER DEFAULT IPC_DEFAULT_PRIO)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+  gloIpc.resetBuffer (vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Line, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.REIHEBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.PLATZBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EventCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TelegramSeqNo, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckState, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Info, vMesgBuf);
+  gloIpc.sendMesg (gloPRJ.VAMA_PCKGL_GEN, pi_MesgCode, vMesgBuf, pi_Prio);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    sendMesg_RCL
+--
+-- DESCRIPTION: Sends a message to a process sendMesg_PCKGL
+--
+-- ===========================================================================
+PROCEDURE sendMesg_RCL (
+  pi_MesgCode           IN      gloIpc.typMesgCode,
+  pi_MesgBuf            IN      typMesgBuf_GEN_RCL,
+  pi_Prio               IN      INTEGER DEFAULT IPC_DEFAULT_PRIO)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+  gloIpc.resetBuffer (vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Line, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.REIHEBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.PLATZBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EventCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TelegramSeqNo, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckState, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Info, vMesgBuf);
+  gloIpc.sendMesg (gloPRJ.VAMA_RCL_GEN, pi_MesgCode, vMesgBuf, pi_Prio);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    sendMesg_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Sends a message to a process <PRJ>_<PROCESS>
+--
+-- ===========================================================================
+PROCEDURE sendMesg_CGL (
+  pi_MesgCode           IN      gloIpc.typMesgCode,
+  pi_MesgBuf            IN      typMesgBuf_GEN_CGL,
+  pi_Prio               IN      INTEGER DEFAULT IPC_DEFAULT_PRIO)
+IS
+  vMesgBuf      gloIpc.typMesgBuf;
+BEGIN
+  gloIpc.resetBuffer (vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.BUNDLEID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.REIHEBEZ, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.PLATZBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.TMBEZ, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Context, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.AckState, vMesgBuf);
+
+  gloIpc.packMesg (pi_MesgBuf.Info, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.Line, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.packMesg (pi_MesgBuf.EquipmentId, vMesgBuf);
+
+  gloIpc.sendMesg (gloPRJ.VAMA_CGL_GEN, pi_MesgCode, vMesgBuf, pi_Prio);
+END;
+-- ===========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Converts the message buffer (Prozess <PRJ>_<PROCESS>)
+--
+-- Extracts the elements of the message buffer and stores them in the
+-- appropriate structure.
+--
+-- ===========================================================================
+PROCEDURE konvMesgBuf_PLTCM (
+  pi_MesgBuf            IN      gloIpc.typMesgBuf,
+  po_MesgBuf            OUT     typMesgBuf_GEN_PLTCM)
+IS
+  vMesgBuf      gloIpc.typMesgbuf;
+BEGIN
+  -- Message-Buffer kopieren, damit der uebergebene Buffer nicht
+  -- veraendert wird (s. gloIpc.unpackMesg)
+  vMesgBuf := pi_MesgBuf;
+
+  gloIpc.unpackMesg (po_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BUNDLEID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.REIHEBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PLATZBEZ, vMesgBuf);
+
+  gloIpc.unpackMesg (po_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TMBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Context, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckState, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Info, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Line, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EquipmentId, vMesgBuf);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Converts the message buffer (Prozess <PRJ>_<PROCESS>)
+--
+-- Extracts the elements of the message buffer and stores them in the
+-- appropriate structure.
+--
+-- ===========================================================================
+PROCEDURE konvMesgBuf_RSMS (
+  pi_MesgBuf            IN      gloIpc.typMesgBuf,
+  po_MesgBuf            OUT     typMesgBuf_GEN_RSMS)
+IS
+  vMesgBuf      gloIpc.typMesgbuf;
+BEGIN
+  -- Message-Buffer kopieren, damit der uebergebene Buffer nicht
+  -- veraendert wird (s. gloIpc.unpackMesg)
+  vMesgBuf := pi_MesgBuf;
+
+  gloIpc.unpackMesg (po_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EQUIPMENTTYPE, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Context, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckState, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Info, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EquipmentId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EquipmentNAME, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EquipmentState, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.StandNo, vMesgBuf);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Converts the message buffer (Prozess <PRJ>_<PROCESS>)
+--
+-- Extracts the elements of the message buffer and stores them in the
+-- appropriate structure.
+--
+-- ===========================================================================
+PROCEDURE konvMesgBuf_CAL (
+  pi_MesgBuf            IN      gloIpc.typMesgBuf,
+  po_MesgBuf            OUT     typMesgBuf_GEN_CAL)
+IS
+  vMesgBuf      gloIpc.typMesgbuf;
+BEGIN
+  -- Message-Buffer kopieren, damit der uebergebene Buffer nicht
+  -- veraendert wird (s. gloIpc.unpackMesg)
+  vMesgBuf := pi_MesgBuf;
+
+  gloIpc.unpackMesg (po_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BUNDLEID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.REIHEBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PLATZBEZ, vMesgBuf);
+
+  gloIpc.unpackMesg (po_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TMBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Context, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckState, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Info, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Line, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EquipmentId, vMesgBuf);
+END;
+
+
+-- ===========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_PCKGL
+--
+-- DESCRIPTION: Converts the message buffer (konvMesgBuf_PCKGL)
+--
+-- Extracts the elements of the message buffer and stores them in the
+-- appropriate structure.
+--
+-- ===========================================================================
+PROCEDURE konvMesgBuf_PCKGL (
+  pi_MesgBuf            IN      gloIpc.typMesgBuf,
+  po_MesgBuf            OUT     typMesgBuf_GEN_PCKGL)
+IS
+  vMesgBuf      gloIpc.typMesgbuf;
+BEGIN
+  -- Message-Buffer kopieren, damit der uebergebene Buffer nicht
+  -- veraendert wird (s. gloIpc.unpackMesg)
+  vMesgBuf := pi_MesgBuf;
+  gloIpc.unpackMesg (po_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Line, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.REIHEBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PLATZBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EventCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TelegramSeqNo, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckState, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Info, vMesgBuf);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_PCKGL
+--
+-- DESCRIPTION: Converts the message buffer (konvMesgBuf_PCKGL)
+--
+-- Extracts the elements of the message buffer and stores them in the
+-- appropriate structure.
+--
+-- ===========================================================================
+PROCEDURE konvMesgBuf_RCL (
+  pi_MesgBuf            IN      gloIpc.typMesgBuf,
+  po_MesgBuf            OUT     typMesgBuf_GEN_RCL)
+IS
+  vMesgBuf      gloIpc.typMesgbuf;
+BEGIN
+  -- Message-Buffer kopieren, damit der uebergebene Buffer nicht
+  -- veraendert wird (s. gloIpc.unpackMesg)
+  vMesgBuf := pi_MesgBuf;
+  gloIpc.unpackMesg (po_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Line, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.REIHEBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PLATZBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EventCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TelegramSeqNo, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckState, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Info, vMesgBuf);
+END;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    konvMesgBuf_<PRJ>_<PROCESS>
+--
+-- DESCRIPTION: Converts the message buffer (Prozess <PRJ>_<PROCESS>)
+--
+-- Extracts the elements of the message buffer and stores them in the
+-- appropriate structure.
+--
+-- ===========================================================================
+PROCEDURE konvMesgBuf_CGL (
+  pi_MesgBuf            IN      gloIpc.typMesgBuf,
+  po_MesgBuf            OUT     typMesgBuf_GEN_CGL)
+IS
+  vMesgBuf      gloIpc.typMesgbuf;
+BEGIN
+  -- Message-Buffer kopieren, damit der uebergebene Buffer nicht
+  -- veraendert wird (s. gloIpc.unpackMesg)
+  vMesgBuf := pi_MesgBuf;
+
+  gloIpc.unpackMesg (po_MesgBuf.MsgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TlgId, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Receiver, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.ME_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BEZEICHNUNG, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.BUNDLEID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.FELDBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.REIHEBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PLATZBEZ, vMesgBuf);
+
+  gloIpc.unpackMesg (po_MesgBuf.LAGENR, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.TMBEZ, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Context, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckFlag, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoCode, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.InfoText, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.AckState, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Info, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.Line, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.PG_ID, vMesgBuf);
+  gloIpc.unpackMesg (po_MesgBuf.EquipmentId, vMesgBuf);
+END;
+
+END gloIpcPRJ;
+/

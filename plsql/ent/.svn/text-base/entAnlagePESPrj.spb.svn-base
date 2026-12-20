@@ -1,0 +1,180 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+entAnlagePESPrj AS
+-- ===========================================================================
+--               Copyright (C) 2004 PSI-BT
+--
+-- PACKAGE BODY: entAnlagePESPrj
+--
+-- HISTORIE:     gschulenburg 2009-08-05
+--
+-- ===========================================================================
+-- Lokale Konstanten
+-- -----------------
+PACKNAME CONSTANT gloLog.typLocation := 'entAnlagePESprj.';
+
+-- Lokale Typen
+-- ------------
+
+-- Lokale Variablen
+-- ----------------
+-- ===========================================================================
+--
+-- FUNCTION:     L_cscope_dyn
+--
+-- BESCHREIBUNG: Baut aus SVA-Eintraegen einen Scope zusammen
+--
+-- DESCRIPTION: Uses SVA-entries to create a scope.
+--
+-- HISTORIE:     Slw  04.06.03 Ersterstellung
+--               mme  27.06.06 Verschoben aus jetzt geloeschtem kmpToolsPESprj
+--               gs   05.08.09 issue 736: Verschoben aus kmpUtilsPES
+--                             Moved here from the delete kmpUtilsPES
+--
+-- ===========================================================================
+/* project specific:
+FUNCTION L_cscope_dyn
+  (pi_schl_name  SVA.schl_name%TYPE,
+   pi_Anlage     SVA.Anlage%TYPE,
+   pi_schl_teil  SVA.schl_teil%TYPE := NULL)
+RETURN VARCHAR2
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'L_cscope_dyn';
+  vscope         varchar2(40);
+  vscope_default varchar2(40) := '1';
+  vscope_trenner varchar2(40) := '/';
+  vSchl_Name sva.schl_name%TYPE := 'AGGT_KEY';
+  vSchl_Wert sva.schl_wert%TYPE := NULL;
+  bweiter  boolean;
+  cursor cSVA is
+  select schl_wert, schl_bemerkung
+    from sva
+   where schl_name = vSchl_Name AND (
+           anlage = pi_Anlage AND
+           vSchl_Wert IS NULL
+         OR
+           schl_wert = vSchl_Wert AND
+           vSchl_Wert IS NOT NULL)
+   order by schl_name asc,
+            schl_wert asc,
+            schl_teil asc
+         ;
+BEGIN
+  -- Schleife ueber die SVA zur Ermittlung des SCOPE
+  bweiter := TRUE;
+  while bweiter  loop
+    bweiter := FALSE;
+    -- Ermitteln des uebergeordneten SVA-Eintrages zur SCHL_BEMERKUNG
+    for rSVA in cSVA  loop
+      gloLogPrj.detail('Schl_Wert: '||rSVA.schl_wert||' SCHL_Bemerkung: '||rSVA.schl_bemerkung,LOCATION);
+      if rSVA.schl_bemerkung is not null  then
+        -- Schleife geht weiter
+        bweiter := TRUE;
+        vscope:= vscope_trenner||rSVA.schl_wert||vscope;
+        vSchl_Wert := rSVA.schl_bemerkung;
+      else
+        -- Schleife ist zu Ende
+        vscope := vscope_trenner||rSVA.schl_wert||vscope;
+        vscope := vscope_default||vscope||vscope_trenner;
+      end if;
+    end loop;  -- rSVA
+  end loop;  -- bweiter
+  --
+  return vscope ;
+  --
+-- gs 01.04.04 ;-) ist aber ernst gemeint !
+-- sprechende Exception schmei?n, wenn scope zu lang ist
+-- dann stimmt was in SVA nicht (zu tief geschachtelt oder Werte zu lang)
+EXCEPTION
+  WHEN VALUE_ERROR THEN
+    GloErr4PES.RaiseSCOPEVALUEERROR(pi_SCOPE => vscope);
+END;
+*/ --end  project specific:
+
+-- ===========================================================================
+--
+-- FUNCTION:     cscope
+--
+-- BESCHREIBUNG: Bildet den zur Anlage passenden Scope entsprechend
+--               den zugehoerigen Eintraegen in SVA
+--
+-- DESCRIPTION:  Creates a fitting operating scope of a production line
+--               according to the entries in the SVA.
+--
+-- HISTORIE:     Slw  04.06.03 Ersterstellung
+--               mme  27.06.06 Verschoben aus jetzt geloeschtem kmpToolsPESprj
+--                    Moved to kmpUtilsPES from the delete kmpToolsPESprj
+--               gs   05.08.09 issue 736: Verschoben aus kmpUtilsPES
+--                             Moved here from the delete kmpUtilsPES
+-- ===========================================================================
+FUNCTION cscope
+  (pi_Anlage Anlage.Anlage%TYPE)
+RETURN VARCHAR2
+IS
+  vscope          varchar2(40);
+  -- project specific definition: !
+  --vSchl_Name sva.schl_name%TYPE := 'AGGT_KEY';
+BEGIN
+     -- Initialisieren
+--     vscope := L_cscope_dyn(vSchl_Name,pi_Anlage);
+     --
+     -- Wenn nichts gefunden, mit Default fuer sonstige Anlagen besetzen
+     if vscope is null  then
+       vscope := gloPES.DEFAULT_SCOPE; -- falls nicht zu ermitteln
+     end if;
+     return vscope ;
+END;
+--
+-- ===========================================================================
+--
+-- FUNCTION:     GetMESAnlage2L2
+--
+-- BESCHREIBUNG:
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:
+--
+--
+-- ===========================================================================
+FUNCTION GetMESAnlage2L2(pi_AnlageL2 ANLAGEMAPPING2L2.ANLAGEL2%TYPE)
+ RETURN ANLAGEMAPPING2L2.ANLAGEMES%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'GetMESAnlage2L2';
+  vResult    ANLAGEMAPPING2L2.ANLAGEMES%TYPE;
+BEGIN
+
+  SELECT ANLAGEMES INTO vResult
+    FROM  ANLAGEMAPPING2L2
+    WHERE    ANLAGEL2=  pi_AnlageL2;
+  RETURN  vResult;
+END;
+-- ===========================================================================
+--
+-- FUNCTION:     GetL2Anlage2MES
+--
+-- BESCHREIBUNG:
+--
+-- DESCRIPTION:
+--
+-- HISTORIE:
+--
+--
+-- ===========================================================================
+FUNCTION GetL2Anlage2MES(pi_AnlageMES ANLAGEMAPPING2L2.ANLAGEMES%TYPE)
+ RETURN ANLAGEMAPPING2L2.ANLAGEL2%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'GetL2Anlage2MES';
+  vResult    ANLAGEMAPPING2L2.ANLAGEL2%TYPE;
+BEGIN
+
+  SELECT ANLAGEL2  INTO vResult
+    FROM  ANLAGEMAPPING2L2
+    WHERE    ANLAGEMES=  pi_AnlageMES;
+  RETURN  vResult;
+END;
+-- ===========================================================================
+END entAnlagePESPrj;
+
+
+/

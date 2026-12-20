@@ -1,0 +1,346 @@
+CREATE OR REPLACE PACKAGE BODY kmpRSMSArbPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpRSMSArbPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+
+-- local constants
+PACK_NAME CONSTANT VARCHAR2(32) := 'kmpRSMSArbPrj.';
+
+
+
+
+
+
+PROCEDURE UpdateParameter(
+  pi_EquipmentId       IN OUT  EQUIPMENT.EQUIPMENTID%TYPE,
+  pi_Optparams         IN      TYPTEQUIPDYNPAR
+) IS
+  LOCATION             CONSTANT GLOLOG.TYPLOCATION := PACKNAME||'UpdateParameter';
+  VIDX                 NUMBER;
+  VROW                 EQUIPMENTPARAMS%ROWTYPE;
+BEGIN
+  IF PI_OPTPARAMS IS NOT NULL THEN
+    FOR VIDX IN 1..PI_OPTPARAMS.COUNT LOOP
+      BEGIN
+        SELECT * INTO VROW FROM EQUIPMENTPARAMS
+          WHERE EQUIPMENTID = PI_EQUIPMENTID
+            AND PARAM_NAME = PI_OPTPARAMS(VIDX).NAME; 
+        IF VROW.PARAM_TYPE = 'C' THEN 
+          VROW.VALUE_CHAR := PI_OPTPARAMS(VIDX).VALUE;
+        ELSIF VROW.PARAM_TYPE = 'N' THEN 
+          VROW.VALUE_NUM := GLOTXT.STRINGTONUMBER(PI_OPTPARAMS(VIDX).VALUE);
+        END IF; 
+        TABEQUIPMENTPARAMS.UPD(VROW);
+      EXCEPTION
+        WHEN NO_DATA_FOUND THEN
+          NULL; 
+      END;
+    END LOOP;
+  END IF;
+END UpdateParameter;
+
+
+
+PROCEDURE L_copyTlg2TlgPLTCM(
+  pi_TlgRSMS          IN         TlgMESxRSMS.TRollDataRSMS2MES,
+  pio_TlgPLTCM         IN  OUT    TlgMESxPLTCM.TRolDatMES2PLTCM
+) IS
+
+BEGIN
+  
+  pio_TlgPLTCM.Line := pi_TlgRSMS.LineId;
+  pio_TlgPLTCM.STAND_NO :=pi_TlgRSMS.STAND_NO;
+  pio_TlgPLTCM.RollType :=pi_TlgRSMS.RollType;
+  pio_TlgPLTCM.NumRep   :=2;
+  
+  FOR i IN 1..pio_TlgPLTCM.RollData.COUNT LOOP
+  
+    pio_TlgPLTCM.RollData(i).Roll_ID := pi_TlgRSMS.RollSetList(i).RollID;
+    pio_TlgPLTCM.RollData(i).ROLL_DIAMETER := pi_TlgRSMS.RollSetList(i).ROLL_DIAMETER;
+	pio_TlgPLTCM.RollData(i).ROUGHNESS := pi_TlgRSMS.RollSetList(i).ROUGHNESS;
+	pio_TlgPLTCM.RollData(i).CROWN := pi_TlgRSMS.RollSetList(i).CROWN;
+	pio_TlgPLTCM.RollData(i).HARDNESS := pi_TlgRSMS.RollSetList(i).HARDNESS;
+	pio_TlgPLTCM.RollData(i).SHIM := pi_TlgRSMS.RollSetList(i).SHIM;
+    pio_TlgPLTCM.RollData(i).shapeX1 := pi_TlgRSMS.RollSetList(i).A1;
+    pio_TlgPLTCM.RollData(i).shapeX2 := pi_TlgRSMS.RollSetList(i).A2;
+    pio_TlgPLTCM.RollData(i).shapeX3 := pi_TlgRSMS.RollSetList(i).A3;
+    pio_TlgPLTCM.RollData(i).shapeX4 := pi_TlgRSMS.RollSetList(i).A4;
+    pio_TlgPLTCM.RollData(i).shapeX5 := pi_TlgRSMS.RollSetList(i).A5;
+    pio_TlgPLTCM.RollData(i).ROLL_PROPERTY_CLASS := pi_TlgRSMS.RollSetList(i).ROLL_PROPERTY_CLASS;
+    pio_TlgPLTCM.RollData(i).ROLLED_LENGTH := pi_TlgRSMS.RollSetList(i).ROLLED_LENGTH;
+    pio_TlgPLTCM.RollData(i).ROLLED_TONS := pi_TlgRSMS.RollSetList(i).ROLLED_TONS; 
+  END LOOP;
+    
+END; 
+ 
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgRollDataRSMS2MES
+--
+-- DESCRIPTION: Request process data
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgRollDataRSMS2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg              TlgMESxRSMS.TRollDataRSMS2MES;
+  vTlgData          gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo          gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vAnlage           ANLAGE%ROWTYPE;
+  vStandNum         NUMBER;
+  vRollType         VARCHAR2(3);
+  vRollCount        INTEGER :=0;
+  vEquipment        Equipment%ROWTYPE;
+  vEquipmentName    Equipment.EQUIPMENTNAME%TYPE;
+  vEquipmentROW     Equipment%ROWTYPE;
+  vEquipmentId      Equipment.EquipmentId%TYPE;
+  vParamsData       TYPTEQUIPDYNPAR; 
+  vTlgPLTCM         TlgMESxPLTCM.TRolDatMES2PLTCM;
+ -- vTlgData          gloTlg.typTlgData;
+  --vTlgRSMS          TlgMESxRSMS.TAckRoCMES2PLTCM;
+
+
+BEGIN
+  gloLogPrj.TraceIn('Enter  process RollDataRSMS2MES ...',LOCATION);
+  TlgMESxRSMS.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  
+  tabAnlage.sel(vTlg.LineId,vAnlage);
+  
+  vStandNum:=vTlg.STAND_NO;
+  
+  --UPDATE ROLL DATA IN MES,IF NOT EXIST THEN CREATE;
+  
+  FOR i IN 1..vTlg.CountRoll LOOP
+  
+    vEquipmentName := RollSetList(i).RollID;
+	SELECT COUNT(*) INTO vRollCount 
+	  WHERE EQUIPMENTNAME = vEquipmentName 
+	  AND   EQUIPMENTTYPE = vTlg.RollType;
+	  
+	IF vRollCount = 0
+	  --CREATE NEW ROLL;
+	  --insert in equipment 
+	    vEquipmentROW.EQUIPMENTID    := NULL;
+        vEquipmentROW.EQUIPMENTTYPE  := vTlg.RollType;
+        vEquipmentROW.EQUIPMENTNAME  := vTlg.RollSetList(i).RollID;
+        vEquipmentROW.STATUSCODE     := ENTEQUIPMENT.STATUSCODE_NEW;
+        vEquipmentROW.TOURNO         := 0;
+        vEquipmentROW.USECOUNT       := 0;
+        vEquipmentROW.USETIME        := 0;
+        vEquipmentROW.UNIT           := NULL;
+        vEquipmentROW.AMOUNT         := 0;
+        vEquipmentROW.AMOUNTTOUR     := 0;
+        vEquipmentROW.AMOUNTTOTAL    := 0;
+        vEquipmentROW.UNIT2          := NULL;
+        vEquipmentROW.AMOUNT2        := 0;
+        vEquipmentROW.AMOUNT2TOUR    := 0;
+        vEquipmentROW.AMOUNT2TOTAL   := 0;
+        vEquipmentROW.USECOUNTTOTAL  := 0;
+        vEquipmentROW.USETIMETOTAL   := 0;
+        vEquipmentROW.PROXYMEID      := NULL;
+        vEquipmentROW.MATREF         := NULL;
+        vEquipmentROW.LASTEVENTCODE  := NULL;
+        vEquipmentROW.LASTEVENTTIME  := NULL;
+        vEquipmentROW.EQUIPMENTIDREF := NULL;
+        vEquipmentROW.INSTALLTIME    := NULL;   
+        TABEQUIPMENT.INS(vEquipmentROW); 
+	END IF;
+	SELECT EquipmentId INTO vEquipmentId 
+	  WHERE EQUIPMENTNAME = vEquipmentName 
+	  AND   EQUIPMENTTYPE = vTlg.RollType;
+	vParamsData          := TYPTEQUIPDYNPAR(); 
+	
+	vParamsData(1).NAME  :='RollPosition';
+	vParamsData(1).VALUE :=vTlg.RollSetList(i).RollPosition;
+	vParamsData(2).NAME  :='ROLL_DIAMETER';
+	vParamsData(2).VALUE :=vTlg.RollSetList(i).ROLL_DIAMETER;
+	vParamsData(3).NAME  :='ROUGHNESS';
+	vParamsData(3).VALUE :=vTlg.RollSetList(i).ROUGHNESS;
+	vParamsData(4).NAME  :='CROWN';
+	vParamsData(4).VALUE :=vTlg.RollSetList(i).CROWN;
+	vParamsData(5).NAME  :='HARDNESS';
+	vParamsData(5).VALUE :=vTlg.RollSetList(i).HARDNESS;
+	vParamsData(6).NAME  :='SHIM';
+	vParamsData(6).VALUE :=vTlg.RollSetList(i).SHIM;
+	vParamsData(7).NAME  :='A1';
+	vParamsData(7).VALUE :=vTlg.RollSetList(i).A1;
+    vParamsData(8).NAME  :='A2';
+	vParamsData(8).VALUE :=vTlg.RollSetList(i).A2;
+    vParamsData(9).NAME  :='A3';
+	vParamsData(9).VALUE :=vTlg.RollSetList(i).A3;
+    vParamsData(10).NAME  :='A4';
+	vParamsData(10).VALUE :=vTlg.RollSetList(i).A4;
+    vParamsData(11).NAME  :='A5';
+	vParamsData(11).VALUE :=vTlg.RollSetList(i).A5;
+    vParamsData(12).NAME  :='ROLL_PROPERTY_CLASS';
+	vParamsData(12).VALUE :=vTlg.RollSetList(i).ROLL_PROPERTY_CLASS;
+    vParamsData(13).NAME  :='ROLLED_LENGTH';
+	vParamsData(13).VALUE :=vTlg.RollSetList(i).ROLLED_LENGTH;
+    vParamsData(14).NAME  :='ROLLED_TONS';
+	vParamsData(14).VALUE :=vTlg.RollSetList(i).ROLLED_TONS;
+    vParamsData(15).NAME  :='Status';
+	vParamsData(15).VALUE :=vTlg.RollSetList(i).Status;
+	 
+	--UPDATE ROLLPARAM
+	UpdateParameter(vEquipmentId,vParamsData);
+	 
+  END LOOP
+   
+  -- send roll data to according  L2
+  
+  IF vTlg.LineId IN ('PLTCM1') THEN
+    
+    L_copyTlg2TlgPLTCM(vTlg,vTlgPLTCM);
+	
+    kmpPLTCMGenPrj.SendRolDatMES2PLTCM(vTlgPLTCM);
+   
+  END IF;
+  
+  
+
+   
+  --Store or update roll information in Equipment
+  
+  
+  --call send other interfaces to transfer the roll data;
+  
+  gloLogPrj.TraceOut('Out process RollDataRSMS2MES ...',LOCATION);
+
+  
+  
+  
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgHeaderTlg
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgHeaderTlg(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg TlgMESxRSMS.THeaderTlg;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxRSMS.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  
+   
+  
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPingRSMS2MES
+--
+-- DESCRIPTION: state of processing
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPingRSMS2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData, 
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg TlgMESxRSMS.TPingRSMS2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxRSMS.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPingAckRSMS2MES
+--
+-- DESCRIPTION: Production report
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgPingAckRSMS2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg TlgMESxRSMS.TPingAckRSMS2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxRSMS.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgGeneralAckRSMS2MES
+--
+-- DESCRIPTION: Delay report
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE processTlgGeneralAckRSMS2MES(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+  vTlg TlgMESxRSMS.TGeneralAckRSMS2MES;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  TlgMESxRSMS.load(vTlgData, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode IN INTEGER,
+  pi_ErrMesg IN VARCHAR2,
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_Data IN gloTlg.typTlgData,
+  pi_DTCreated IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACK_NAME||'ErrorHandler';
+BEGIN
+  gloLogPRJ.err('Fehler <'||pi_SQLCode||'> bei Verarb. von TlgType <' || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Fehlermeldung: '|| pi_ErrMesg ||'>.', LOCATION);
+END;
+
+END;
+/
+show errors

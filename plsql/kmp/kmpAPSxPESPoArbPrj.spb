@@ -1,0 +1,2787 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: Lchang $ $Date:: 2013-12-05 16:03:33 +0800 #$ $Revision: 1317 $
+kmpAPSxPESPoArbPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2010 PSImetals
+--
+-- PACKAGE:     kmpAPSxPESPoArbPrj
+--
+-- DESCRIPTION: Takeover of PO related changes from planning.
+--
+-- HISTORY:     hau 03-25-2009 created
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+PACKNAME  CONSTANT gloLog.typLocation := 'kmpAPSxPESPoArbPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+AGTYP_RTS CONSTANT FAG.AGTYP%TYPE :='RTS';
+SOTYP_ZSA CONSTANT FAG.AGTYP%TYPE :='ZSA';
+
+-- ===========================================================================
+--
+-- PROCEDURE:    copy2FAUPrj
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record
+--
+-- HISTORIE:     hau 08.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2FAUPrj(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pio_FAUPrj        IN OUT gloDefPrj.typFAUPrjRec
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2FAUPrj';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/'||pi_APSAttrValue||'/', LOCATION);
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUN','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+--
+-- TODO: generate this code
+    -- regular attribute, use format information
+    IF vColName = 'FA_NR'  THEN
+      pio_FAUPrj.vFAU.FA_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'AGGR_TYP'  THEN
+      pio_FAUPrj.vFAU.AGGR_TYP  := pi_APSAttrValue;
+    ELSIF vColName = 'F_STATUS'  THEN
+      pio_FAUPrj.vFAU.F_STATUS  := pi_APSAttrValue;
+    ELSIF vColName = 'TERMIN_FL_SOLL'  THEN
+      pio_FAUPrj.vFAU.TERMIN_FL_SOLL  := to_date(pi_APSAttrValue
+                                       , kmpAPSDef.FORMAT_TIMESTAMP);
+    ELSIF vColName = 'EGEW_SOLL'  THEN
+      pio_FAUPrj.vFAU.EGEW_SOLL  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AGEW_SOLL'  THEN
+      pio_FAUPrj.vFAU.AGEW_SOLL  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'EGEW_IST'  THEN
+      pio_FAUPrj.vFAU.EGEW_IST  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AGEW_IST'  THEN
+      pio_FAUPrj.vFAU.AGEW_IST  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'PRIO'  THEN
+      pio_FAUPrj.vFAU.PRIO  := pi_APSAttrValue;
+    ELSIF vColName = 'AU_NR'  THEN
+      pio_FAUPrj.vFAU.AU_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'UPOS_NR'  THEN
+      pio_FAUPrj.vFAU.UPOS_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'FA_TYP'  THEN
+      pio_FAUPrj.vFAU.FA_TYP  := pi_APSAttrValue;
+    ELSIF vColName = 'DYN_KZ'  THEN
+      pio_FAUPrj.vFAU.DYN_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'FAU_ST_ID'  THEN
+      pio_FAUPrj.vFAU.FAU_ST_ID  := pi_APSAttrValue;
+    ELSIF vColName = 'FAU_ST_VERSION'  THEN
+      pio_FAUPrj.vFAU.FAU_ST_VERSION  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AKTION_ID'  THEN
+      pio_FAUPrj.vFAU.AKTION_ID  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AGGREGATION'  THEN
+      pio_FAUPrj.vFAU.AGGREGATION  := pi_APSAttrValue;
+    ELSIF vColName = 'INAGGREGATION'  THEN
+      pio_FAUPrj.vFAU.INAGGREGATION  := pi_APSAttrValue;
+    ELSIF vColName = 'TAPVERSION'  THEN
+      pio_FAUPrj.vFAU.TAPVERSION  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'SCOPE'  THEN
+      pio_FAUPrj.vFAU.SCOPE  := pi_APSAttrValue;
+    ELSIF vColName = 'SYS_KZ'  THEN
+      pio_FAUPrj.vFAU.SYS_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'VERSION'  THEN
+      pio_FAUPrj.vFAU.VERSION  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'UPDATEZAEHLER'  THEN
+      pio_FAUPrj.vFAU.UPDATEZAEHLER  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSE
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in table', LOCATION);
+    END IF;
+  END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+  -- eigentlich: generiertes Package aufrufen ......
+END copy2FAUPrj;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    copy2FAGPrj_L
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record list
+--
+-- HISTORIE:     hau 08.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2FAGPrj_L(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pi_Ind            IN     number ,
+  pio_FAGPrj_L      IN OUT gloDefPrj.typFagPrjRec_L
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2FAGPrj_L';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/'||pi_APSAttrValue||'/', LOCATION);
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUN','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+--
+-- TODO: generate this code
+    -- regular attribute, use format information
+    IF vColName = 'FA_NR'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.FA_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'AG_ID'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.AG_ID  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AG_LFDNR'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.AG_LFDNR  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'F_STATUS'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.F_STATUS  := pi_APSAttrValue;
+    ELSIF vColName = 'TERMIN_SOLL'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.TERMIN_SOLL  := to_date(pi_APSAttrValue
+                                                , kmpAPSDef.FORMAT_TIMESTAMP);
+    ELSIF vColName = 'TERMIN_VON'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.TERMIN_VON  := to_date(pi_APSAttrValue
+                                                , kmpAPSDef.FORMAT_TIMESTAMP);
+    ELSIF vColName = 'TERMIN_BIS'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.TERMIN_BIS  := to_date(pi_APSAttrValue
+                                                , kmpAPSDef.FORMAT_TIMESTAMP);
+    ELSIF vColName = 'TERMIN_EINPLANUNG'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.TERMIN_EINPLANUNG  := to_date(pi_APSAttrValue
+                                                , kmpAPSDef.FORMAT_TIMESTAMP);
+    ELSIF vColName = 'FLAG_TERM'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.FLAG_TERM  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'PRIO'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.PRIO  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'DYN_KZ'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.DYN_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'PLAN_KZ'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.PLAN_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'AGGT_ENDE_KZ'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.AGGT_ENDE_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'SP_STATUS'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.SP_STATUS  := pi_APSAttrValue;
+    ELSIF vColName = 'AGGR_INDEX_ID'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.AGGR_INDEX_ID  := pi_APSAttrValue;
+    ELSIF vColName = 'AGGR_INDEX_FOLGE'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.AGGR_INDEX_FOLGE  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AGTYP'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.AGTYP  := pi_APSAttrValue;
+    ELSIF vColName = 'SCOPE'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.SCOPE  := pi_APSAttrValue;
+    ELSIF vColName = 'SYS_KZ'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.SYS_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'VERSION'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.VERSION  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'UPDATEZAEHLER'  THEN
+      pio_FAGPrj_L(pi_Ind).vFAG.UPDATEZAEHLER  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+  -- eigentlich: generiertes Package aufrufen ......
+    ELSE
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in table', LOCATION);
+    END IF;
+  END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+  -- eigentlich: generiertes Package aufrufen ......
+END copy2FAGPrj_L;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    copy2FAGVPPrj_L
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record list
+--
+-- HISTORIE:     hau 08.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2FAGVPPrj_L(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pi_Ind            IN     number ,
+  pio_FAGVPPrj_L    IN OUT gloDefPrj.typFagVpPrjRec_L
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2FAGVPPrj_L';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/'||pi_APSAttrValue||'/', LOCATION);
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUN','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+--
+-- TODO: generate this code
+    -- regular attribute, use format information
+    IF vColName = 'FA_NR'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.FA_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'AG_ID'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.AG_ID  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'PRIO'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.PRIO  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'ANLAGE'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.ANLAGE  := pi_APSAttrValue;
+    ELSIF vColName = 'PZB'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.PZB  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'LZB'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.LZB  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'PZB_ART'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.PZB_ART  := pi_APSAttrValue;
+    ELSIF vColName = 'LZB_ART'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.LZB_ART  := pi_APSAttrValue;
+    ELSIF vColName = 'KAMPAGNENTYP'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.KAMPAGNENTYP  := pi_APSAttrValue;
+    ELSIF vColName = 'SORTENTYP'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.SORTENTYP  := pi_APSAttrValue;
+    ELSIF vColName = 'AUSBRINGEN'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.AUSBRINGEN  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'TYP'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.TYP  := pi_APSAttrValue;
+    ELSIF vColName = 'SCOPE'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.SCOPE  := pi_APSAttrValue;
+    ELSIF vColName = 'SYS_KZ'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.SYS_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'VERSION'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.VERSION  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'UPDATEZAEHLER'  THEN
+      pio_FAGVPPrj_L(pi_Ind).vFAGVP.UPDATEZAEHLER  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+  -- eigentlich: generiertes Package aufrufen ......
+    ELSE
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in table', LOCATION);
+    END IF;
+  END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+  -- eigentlich: generiertes Package aufrufen ......
+END copy2FAGVPPrj_L;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    copy2FAGRPrj_L
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record list
+--
+-- HISTORIE:     hau 08.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2FAGRPrj_L(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pi_Ind            IN     number ,
+  pio_FAGRPrj_L     IN OUT gloDefPrj.typFagRPrjRec_L
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2FAGRPrj_L';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/'||pi_APSAttrValue||'/', LOCATION);
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUN','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+--
+-- TODO: generate this code
+    -- regular attribute, use format information
+    IF vColName = 'FA_NR'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.FA_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'AG_ID'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.AG_ID  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'PRIO'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.PRIO  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'LFD_NR'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.LFD_NR  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'RES_ID'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.RES_ID  := pi_APSAttrValue;
+    ELSIF vColName = 'MENGE'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.MENGE  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'SCOPE'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.SCOPE  := pi_APSAttrValue;
+    ELSIF vColName = 'SYS_KZ'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.SYS_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'VERSION'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.VERSION  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'UPDATEZAEHLER'  THEN
+      pio_FAGRPrj_L(pi_Ind).vFAGR.UPDATEZAEHLER  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+  -- eigentlich: generiertes Package aufrufen ......
+    ELSE
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in table', LOCATION);
+    END IF;
+  END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+  -- eigentlich: generiertes Package aufrufen ......
+END copy2FAGRPrj_L;
+
+-- ===========================================================================
+--
+-- PROCEDURE:    copy2FAUZPrj_L
+--
+-- BESCHREIBUNG: copy from attribute to PL/SQL record list
+--
+-- HISTORIE:     hau 08.07.2008 Ersterstellung
+--
+-- ===========================================================================
+PROCEDURE copy2FAUZPrj_L(
+  pi_APSAttrId      IN     ddOnl_Attr.APSAttrId%TYPE,
+  pi_APSAttrValue   IN     varchar2 ,
+  pi_Ind            IN     number ,
+  pio_FAUZPrj_L     IN OUT gloDefPrj.typFauZPrjRec_L
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'copy2FAUZPrj_L';
+  vColName             ddOnl_Attr.colname%TYPE;
+  vDataType            ddOnl_Attr.datatype%TYPE;
+  vDataLenAbs          ddOnl_Attr.datalenabs%TYPE;
+  vDataLenNum          ddOnl_Attr.datalennum%TYPE;
+  vDataLenPrecision    ddOnl_Attr.datalenprecision%TYPE;
+BEGIN
+  gloLogPrj.trace('->   pi_APSAttrId/Value'||'/'||pi_APSAttrId
+    ||'/'||pi_APSAttrValue||'/', LOCATION);
+-- TODO: soll das Lesen hier fehlertolerant auf unbekannte Spaltennamen reagieren?
+  SELECT ddOnl_Attr.colname, ddOnl_Attr.datatype
+       , ddOnl_Attr.dataLenAbs, ddOnl_Attr.dataLenNum, ddOnl_Attr.dataLenPrecision
+    INTO vColName, vDataType, vDataLenAbs, vDataLenNum, vDataLenPrecision
+    FROM ddonl_attr, ddonl_obj
+   WHERE ddOnl_Attr.objname = ddonl_obj.objname
+     AND ddonl_obj.objtype = 'TABLE'  -- occurs only once in ddonl_obj
+     AND ddOnl_Attr.apsattrid = to_number (pi_APSAttrId);
+  --
+  IF UPPER(vColName) IN ('VERSION','ERSTELLDATUN','ERSTELLER','AENDDATUM','AENDERER')  THEN
+    -- not used: standard attributes like version, creation- or change-data
+    gloLogPrj.trace('->   column is not taken from tlg for insert/update: '
+      ||'/'||vColName||'/', LOCATION);
+    NULL;
+  ELSE
+--
+-- TODO: generate this code
+    -- regular attribute, use format information
+    IF vColName = 'FA_NR'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.FA_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'LFD_NR'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.LFD_NR  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'FA_NR_REF'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.FA_NR_REF  := pi_APSAttrValue;
+    ELSIF vColName = 'AG_ID_REF'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.AG_ID_REF  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'GEW'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.GEW  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'ANZ'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.ANZ  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'PREV_FA_NR'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.PREV_FA_NR  := pi_APSAttrValue;
+    ELSIF vColName = 'PREV_AG_ID'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.PREV_AG_ID  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'PREV_FA_NR_REF'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.PREV_FA_NR_REF  := pi_APSAttrValue;
+    ELSIF vColName = 'PREV_AG_ID_REF'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.PREV_AG_ID_REF  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AKTION_ID'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.AKTION_ID  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'AG_ID'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.AG_ID  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'SCOPE'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.SCOPE  := pi_APSAttrValue;
+    ELSIF vColName = 'SYS_KZ'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.SYS_KZ  := pi_APSAttrValue;
+    ELSIF vColName = 'VERSION'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.VERSION  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+    ELSIF vColName = 'UPDATEZAEHLER'  THEN
+      pio_FAUZPrj_L(pi_Ind).vFAUZ.UPDATEZAEHLER  := kmpAPSxPES.APS_to_number(pi_APSAttrValue);
+  -- eigentlich: generiertes Package aufrufen ......
+    ELSE
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in table', LOCATION);
+    END IF;
+  END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      gloLogPrj.trace('->  pi_APSAttrId/-Value '||'/'||pi_APSAttrId
+        ||'/'||pi_APSAttrValue||' without reference in ddonl_attr', LOCATION);
+  -- eigentlich: generiertes Package aufrufen ......
+END copy2FAUZPrj_L;
+
+--
+-- ===========================================================================
+--
+-- PROCEDURE:    updateObject
+--
+-- BESCHREIBUNG: updates an
+--
+-- HISTORIE:     hau 26.06.08
+--
+-- ===========================================================================
+PROCEDURE updateObject(
+  pi_SessionId IN  PLS_INTEGER,
+  pio_Tlg      IN OUT tlgAPSxPES.TChangedObj
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'addFAUs';
+  vCntFau  PLS_INTEGER;
+  vCntVal  PLS_INTEGER;
+  vFau     fau%ROWTYPE;
+BEGIN
+  gloLogPrj.trace('->',LOCATION);
+  --TODO: check the clientid, requestid etc
+  FOR rec IN (SELECT DISTINCT fa_nr, sqlKz FROM ApsChangedObject
+               WHERE sessionid = pi_SessionId
+                 AND objectid ='FAU')
+  LOOP
+
+    vCntFau := NVL(vCntFau,0)+1;
+    --
+    IF rec.sqlKz = 'D' THEN
+      gloLogPrj.trace('deleted fau found: '||rec.fa_nr ,LOCATION);
+      pio_Tlg.Po(vCntFau).PoId := rec.fa_nr;
+    ELSE
+      gloLogPrj.trace('changed fau found: '||rec.fa_nr ,LOCATION);
+      tabFau.sel(rec.fa_nr, vFau);
+      pio_Tlg.Po(vCntFau).PoId := vFau.fa_nr;
+      --
+      -- get relevant attributes for APS from data dictionary
+      --
+      FOR rec2 IN (SELECT * FROM ddonl_attr
+                   WHERE objname ='FAU'
+                     AND apsattrid IS NOT NULL ORDER BY apsattrid)
+      LOOP
+        vCntVal := NVL(vCntVal,0)+1;
+        --
+        pio_Tlg.Po(vCntFau).Attribute(vCntVal).AttributeName  := rec2.colname;
+        pio_Tlg.Po(vCntFau).Attribute(vCntVal).AttributeId    := rec2.apsattrid;
+        pio_Tlg.Po(vCntFau).Attribute(vCntVal).AttributeValue :=
+          kmpReflection.getValueAsString(rec2.colname, rec2.datatype, vFau);
+
+      END LOOP;
+      pio_Tlg.Po(vCntFau).CntAttribute := vCntVal;
+      vCntVal := 0;
+    END IF;
+    --
+  END LOOP;
+  pio_Tlg.CntPo := vCntFau;
+  vCntFau := 0;
+  gloLogPrj.trace('<-',LOCATION);
+END updateObject;
+
+
+-- ===========================================================================
+-- PROCEDURE:   FauStat
+--
+-- DESCRIPTION: changing f_status of production order
+--
+-- HISTORY:     Hau 16.07.2008
+--              Hau 25.03.2009 call POL- instead of AE-handler
+--
+-- ===========================================================================
+PROCEDURE FauStat(
+  pi_F_Status   IN      FAU.F_Status%TYPE,
+  pio_FauPrjRec IN OUT  gloDefPrj.typFauPrjRec,
+  pio_EK        IN OUT  gloDefPrj.typEreigniskontextPrj,
+  pio_AE        IN OUT  AUFTRAGSEREIGNIS%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'FauStat';
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAU';
+
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('-> F_status_new/_old='||pi_F_status
+    ||'/'||pio_FauPrjRec.vFau.F_status,LOCATION);
+  --
+  -- call POL- instead of AE-handler,  25.03.2009, Hau
+  IF pi_F_status = entPOLDefPrj.F_STATUS_TECHNCLOSED
+     AND  pio_FauPrjRec.vFau.F_status <> entPOLDefPrj.F_STATUS_TECHNCLOSED  THEN
+    -- technical close of production order
+    -- CW 2009-07-06 use specific procedure instead of general state change
+    --entPOLState.setFAU_Status( pio_AE.FA_NR, pi_F_status);
+    kmpPOL.closePO( pio_FauPrjRec.vFau.FA_NR, pio_EK, vEAttr_L);
+
+  ELSIF pi_F_status <> entPOLDefPrj.F_STATUS_TECHNCLOSED
+     AND  pio_FauPrjRec.vFau.F_status = entPOLDefPrj.F_STATUS_TECHNCLOSED  THEN
+    -- reopen of production order
+    -- CW 2009-07-06 use specific procedure instead of general state change
+    --entPOLState.setFAU_Status( pio_AE.FA_NR, pi_F_status);
+    kmpPOL.reopenPO( pio_FauPrjRec.vFau.FA_Nr, pio_EK, vEAttr_L);
+  ELSE
+    -- set status of production order
+    entPOLState.setFAU_Status( pio_FauPrjRec.vFau.FA_Nr, pi_F_status, pio_EK, vEAttr_L);
+  END IF;
+  --
+END FauStat;
+
+-- ===========================================================================
+-- PROCEDURE:   FauPrio
+--
+-- DESCRIPTION: changing prio of production order
+--
+-- HISTORY:     Hau 03.12.2008
+--
+-- ===========================================================================
+PROCEDURE FauPrio(
+  pi_Prio       IN      FAU.Prio%TYPE,
+  pi_Version    IN      FAU.Version%TYPE,
+  pio_FauPrjRec IN OUT  gloDefPrj.typFauPrjRec,
+  pio_EK        IN OUT  gloDefPrj.typEreigniskontextPrj,
+  pio_AE        IN OUT  AUFTRAGSEREIGNIS%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'FauPrio';
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAU';
+  vVersion        NUMBER;
+
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('-> Prio_new/_old='||pi_Prio||'/'||pio_FauPrjRec.vFau.Prio
+    ,LOCATION);
+  --
+  -- check current version
+  -- version is not checked for prio changes, 04.12.2008, Hau
+  --vVersion := pio_FauPrjRec.vFau.Version;
+  --kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+  --             , pi_VERSIONOLD => pi_Version
+  --             , pi_KEY => pio_FauPrjRec.vFau.Fa_Nr
+  --             , pi_TableName => vTableName);
+  --
+  -- production order event context
+  pio_AE.AUSLOESER   := NVL(pio_EK.Ausloeser
+                          , entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+  pio_EK.AUSLOESER   := NVL(pio_EK.Ausloeser
+                          , entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+  pio_AE.EREIGNISID  := NULL;
+  pio_AE.AETYP       := entPOLDef.AETYP_STATUSSETZEN;
+  pio_AE.BEREICH     := pio_FauPrjRec.vFau.BEREICH;
+  pio_EK.BEREICH     := pio_FauPrjRec.vFau.BEREICH;
+  pio_AE.FA_NR       := pio_FauPrjRec.vFAU.FA_NR;
+  pio_EK.FA_NR       := pio_FauPrjRec.vFAU.FA_NR;
+  pio_AE.SUBSYSTEM   := gloDefPES.SUBSYSTEM_APS;
+  pio_EK.SUBSYSTEM   := gloDefPES.SUBSYSTEM_APS;
+  pio_AE.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+  pio_EK.SUBSYSTEMID := pio_AE.SUBSYSTEMID;
+  pio_AE.AKTIONSKZ   := gloDefPES.AKTIONSKZ_NEW;
+  --pio_EK.AKTIONSKZ   := gloDefPES.AKTIONSKZ_NEW;
+  -- set project specifically
+  pio_AE.BEMERKUNG := 'Changed by APS';
+  pio_EK.BEMERKUNG := 'Changed by APS';
+--TODO: call the according 'Change-Prio' routine of the POL-handler
+  -- set new prio of production order
+  pio_FauPrjRec.vFau.prio := pi_Prio;
+  -- version is not set for prio changes, 04.12.2008, Hau
+  entFau.upd(pio_FauPrjRec);
+  --
+END FauPrio;
+
+-- ===========================================================================
+-- PROCEDURE:   L_UpdateDeliveryDate
+--
+-- DESCRIPTION: changing DeliveryDate of production order
+--
+-- HISTORY:     lchang 03.12.2013
+--
+-- ===========================================================================
+
+PROCEDURE L_UpdateDeliveryDate(
+  pio_FAUPrj   IN OUT     gloDefPrj.typFAUPrjRec,
+  pio_EK       IN OUT     gloDefPrj.typEreigniskontextPrj,
+  pi_EAttr_L   IN         gloDef.typEreignisAttr_L
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'L_UpdateDeliveryDate';
+
+  vTERMIN_BIS            FAG.TERMIN_BIS%TYPE;
+BEGIN
+
+    SELECT TERMIN_BIS INTO vTERMIN_BIS FROM FAG
+      WHERE FA_NR=pio_FAUPrj.vFau.FA_NR
+      AND AGTYP=AGTYP_RTS;
+
+    pio_FAUPrj.vFau.DELIVERY_DATE := vTERMIN_BIS;
+
+     kmpPOL.updateFAU(pi_FAUPrj   => pio_FAUPrj,
+                       pio_EK      => pio_EK,
+                       pi_EAttr_L  => pi_EAttr_L );
+   --KmpSapGenPrj.callSend(pio_FAUPrj.vFAU.FA_NR);
+
+END;
+-- ===========================================================================
+-- PROCEDURE:   processTlgObjChange
+--
+-- DESCRIPTION: Changing attributes of different objects
+--
+-- HISTORY:     Hau 23.06.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgObjChange(
+  pi_TlgType IN gloTlg.typTlgType,
+  pi_TlgData IN gloTlg.typTlgData,
+  pi_Date in DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgObjChange';
+  vTlg tlgAPSxPES.TObjChange;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vFau            fau%ROWTYPE;
+  vFag            fag%ROWTYPE;
+  vFagVp          fagvp%ROWTYPE;
+  vFauZ           fauz%ROWTYPE;
+  vFagR           fagr%ROWTYPE;
+  vMat            mat%ROWTYPE;
+  vMatZ           matz%ROWTYPE;
+  vPg             pg%ROWTYPE;
+  vPgz            pgz%ROWTYPE;
+  vPgzA           pgza%ROWTYPE;
+  vVersion        NUMBER;
+  vTableName      VARCHAR2(64);
+  vWhereCond      VARCHAR2(1000);
+  vMsgIdAnswer    PLS_INTEGER;
+
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- F A U
+  -- loop over FAUs
+  FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPo,'0')) LOOP
+    vTableName := 'FAU';
+    gloLogPrj.trace('-> Object '||vTableName||' FANr/Version'||'/'
+      ||vTlg.Po(vIdx).PoId ||'/'||vTlg.Po(vIdx).Version||'/', LOCATION);
+    -- initialize update statement for current item
+    kmpAPSxPES.initStmt;
+    -- read FAU to Tlg.FaNr
+    IF vTlg.Po(vIdx).PoId  IS NOT NULL  THEN
+      tabFAU.sel (vTlg.Po(vIdx).PoId, vFau);
+    ELSE
+      -- rollback if key is empty
+      GloErr4POL.RaiseFAUNotExist(vTlg.Po(vIdx).PoId);
+    END IF;
+    -- check current version
+    vVersion := vFau.Version;
+    kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                 , pi_VERSIONOLD => vTlg.Po(vIdx).Version
+                 , pi_KEY => vTlg.Po(vIdx).PoId
+                 , pi_TableName => vTableName);
+    -- increase version for update
+    vVersion := NVL(MOD(vVersion + 1,10000),1);
+    --
+    -- build list of columns for update statement, loop over attributes
+    FOR vIdy IN 1 .. to_number(NVL(vTlg.Po(vIdx).CntAttribute,'0')) LOOP
+      -- add to update statement, if no primary key attribute
+      IF vTlg.Po(vIdx).Attribute(vIdy).AttributeId
+         NOT IN (kmpAPSDef.FAU_FA_NR_ATTR_ID)  THEN
+        kmpAPSxPES.buildUpdateStmt(vTlg.Po(vIdx).Attribute(vIdy).AttributeId,
+                        vTlg.Po(vIdx).Attribute(vIdy).AttributeValue);
+      ELSE
+        gloLogPrj.trace('-> Object '||vTableName||' FaNr in attribute list not used'||'/'
+         ||vTlg.Po(vIdx).PoId ||' / '
+         ||vTlg.Po(vIdx).Attribute(vIdy).AttributeValue||'/', LOCATION);
+      END IF;
+    END LOOP; -- loop over attributes
+    --
+    -- complete statement (version, ..)
+    kmpAPSxPES.completeUpdateStmt(vVersion);
+    --
+    -- build where condition and execute statement
+    -- TODO: soll der Tabellenname aus ddonl_attr/ddonl_obj ermittelt werden?
+    vWhereCond := 'FA_NR = '||''''|| vTlg.Po(vIdx).PoId||'''' ;
+    kmpAPSxPES.execUpdateStmt  (vTableName, vWhereCond);
+  END LOOP; -- loop over FAUs
+  -- end F A U
+  --
+  -- F A G
+  -- loop over FAGs
+  FOR vIdx IN 1 ..to_number(NVL(vTlg.cntPoStep,'0')) LOOP
+    vTableName := 'FAG';
+    gloLogPrj.trace('-> Object '||vTableName||' FANr/AgId/Version'||'/'
+      ||vTlg.PoStep(vIdx).PoId ||'/'||vTlg.PoStep(vIdx).PoStepId ||'/'
+      ||vTlg.PoStep(vIdx).Version||'/', LOCATION);
+    -- initialize update statement for current item
+    kmpAPSxPES.initStmt;
+    -- read FAG to Tlg.FaNr/Tlg.AgId
+    IF vTlg.PoStep(vIdx).PoId  IS NOT NULL
+       OR  vTlg.PoStep(vIdx).PoStepID IS NOT NULL
+    THEN
+      tabFAG.sel (vTlg.PoStep(vIdx).PoId, vTlg.PoStep(vIdx).PoStepId, vFag);
+    ELSE
+      -- rollback if key is empty
+      GloErr4PES.RaiseFAGNotExist(vTlg.PoStep(vIdx).PoId, vTlg.PoStep(vIdx).PoStepId);
+    END IF;
+    -- check current version
+    vVersion := vFag.Version;
+    kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                 , pi_VERSIONOLD => vTlg.PoStep(vIdx).Version
+                 , pi_KEY => vTlg.PoStep(vIdx).PoId||'/'|| vTlg.PoStep(vIdx).PoStepId
+                 , pi_TableName => vTableName);
+    -- increase version for update
+    vVersion := NVL(MOD(vVersion + 1,10000),1);
+    --
+    -- build list of columns for update statement, loop over attributes
+    FOR vIdy IN 1 .. to_number(NVL(vTlg.PoStep(vIdx).CntAttribute,'0')) LOOP
+      -- add to update statement, if no primary key attribute
+      IF vTlg.PoStep(vIdx).Attribute(vIdy).AttributeId
+         NOT IN (kmpAPSDef.FAG_FA_NR_ATTR_ID
+               , kmpAPSDef.FAG_AG_ID_ATTR_ID)  THEN
+        kmpAPSxPES.buildUpdateStmt(vTlg.PoStep(vIdx).Attribute(vIdy).AttributeId,
+                        vTlg.PoStep(vIdx).Attribute(vIdy).AttributeValue);
+      ELSE
+        gloLogPrj.trace('-> Object '||vTableName||' FANr/AgId in attribute list not used'||'/'
+         ||vTlg.PoStep(vIdx).PoId ||' / '||vTlg.PoStep(vIdx).PoStepId ||' / '
+         ||vTlg.PoStep(vIdx).Attribute(vIdy).AttributeValue||'/', LOCATION);
+      END IF;
+    END LOOP; -- loop over attributes
+    --
+    -- complete statement (version, ..)
+    kmpAPSxPES.completeUpdateStmt(vVersion);
+    --
+    -- build where condition and execute statement
+    -- TODO: soll der Tabellenname aus ddonl_attr/ddonl_obj ermittelt werden?
+    vWhereCond := 'FA_NR = '||''''|| vTlg.PoStep(vIdx).PoId||''''
+      ||' AND AG_ID = '||''''|| vTlg.PoStep(vIdx).PoStepId||'''' ;
+    kmpAPSxPES.execUpdateStmt  (vTableName, vWhereCond);
+  END LOOP; -- loop over FAGs
+  -- end F A G
+
+  -- F A G V P
+  -- loop over FAGVPs
+  FOR vIdx IN 1 ..to_number(NVL(vTlg.cntPoStepInstruction,'0')) LOOP
+    vTableName := 'FAGVP';
+    gloLogPrj.trace('-> Object '||vTableName||' FANr/AgId/Prio/Version'||'/'
+      ||vTlg.PoStepInstruction(vIdx).PoId ||'/'||vTlg.PoStepInstruction(vIdx).PoStepId ||'/'
+      ||vTlg.PoStepInstruction(vIdx).Prio ||'/'||vTlg.PoStepInstruction(vIdx).Version||'/', LOCATION);
+    -- initialize update statement for current item
+    kmpAPSxPES.initStmt;
+    -- read FAGVP to Tlg.FaNr/Tlg.AgId
+    IF vTlg.PoStepInstruction(vIdx).PoId  IS NOT NULL
+       OR  vTlg.PoStepInstruction(vIdx).PoStepId IS NOT NULL
+       OR  vTlg.PoStepInstruction(vIdx).Prio IS NOT NULL  THEN
+      tabFAGVP.sel (vTlg.PoStepInstruction(vIdx).PoId, vTlg.PoStepInstruction(vIdx).PoStepId, vTlg.PoStepInstruction(vIdx).Prio, vFagVp);
+    ELSE
+      -- rollback if key is empty
+      -- TODO: neuen Fehler f：1r FAGVP not exists, mit parametern f：1r den PKey
+      GloErr4PES.raiseFagVpPrio0NotExist(vTlg.PoStepInstruction(vIdx).PoId||' / '||
+        vTlg.PoStepInstruction(vIdx).PoStepId||' / '||vTlg.PoStepInstruction(vIdx).Prio);
+    END IF;
+    -- check current version
+    vVersion := vFagVp.Version;
+    kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                 , pi_VERSIONOLD => vTlg.PoStepInstruction(vIdx).Version
+                 , pi_KEY => vTlg.PoStepInstruction(vIdx).PoId||'/'
+                   ||vTlg.PoStepInstruction(vIdx).PoStepId||'/'
+                   ||vTlg.PoStepInstruction(vIdx).Prio
+                 , pi_TableName => vTableName);
+    -- increase version for update
+    vVersion := NVL(MOD(vVersion + 1,10000),1);
+    --
+    -- build list of columns for update statement, loop over attributes
+    FOR vIdy IN 1 .. to_number(NVL(vTlg.PoStepInstruction(vIdx).CntAttribute,'0')) LOOP
+      -- add to update statement, if no primary key attribute
+      IF vTlg.PoStepInstruction(vIdx).Attribute(vIdy).AttributeId
+         NOT IN (kmpAPSDef.FAGVP_FA_NR_ATTR_ID
+               , kmpAPSDef.FAGVP_AG_ID_ATTR_ID
+               , kmpAPSDef.FAGVP_PRIO_ATTR_ID)  THEN
+        kmpAPSxPES.buildUpdateStmt(vTlg.PoStepInstruction(vIdx).Attribute(vIdy).AttributeId,
+                        vTlg.PoStepInstruction(vIdx).Attribute(vIdy).AttributeValue);
+      ELSE
+        gloLogPrj.trace('-> Object '||vTableName||' FANr/AgId/Prio in attribute list not used'||'/'
+         ||vTlg.PoStepInstruction(vIdx).PoId ||' / '
+         ||vTlg.PoStepInstruction(vIdx).PoStepId ||' / '
+         ||vTlg.PoStepInstruction(vIdx).Prio ||' / '
+         ||vTlg.PoStepInstruction(vIdx).Attribute(vIdy).AttributeValue||'/', LOCATION);
+      END IF;
+    END LOOP; -- loop over attributes
+    --
+    -- complete statement (version, ..)
+    kmpAPSxPES.completeUpdateStmt(vVersion);
+    --
+    -- build where condition and execute statement
+    -- TODO: soll der Tabellenname aus ddonl_attr/ddonl_obj ermittelt werden?
+    vWhereCond := 'FA_NR = '||''''|| vTlg.PoStepInstruction(vIdx).PoId||''''
+      ||' AND AG_ID = '||''''|| vTlg.PoStepInstruction(vIdx).PoStepId||''''
+      ||' AND PRIO = '||''''|| vTlg.PoStepInstruction(vIdx).Prio||'''' ;
+    kmpAPSxPES.execUpdateStmt  (vTableName, vWhereCond);
+  END LOOP; -- loop over FAGVPs
+  -- end F A G V P
+
+  -- F A U Z
+  -- loop over FAUZs
+  FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoNetting,'0')) LOOP
+    vTableName := 'FAUZ';
+    gloLogPrj.trace('-> Object '||vTableName||' FANr/LfdNr/Version'||'/'
+      ||vTlg.PoNetting(vIdx).PoId ||'/'||vTlg.PoNetting(vIdx).SerialNumber ||'/'
+      ||vTlg.PoNetting(vIdx).Version||'/', LOCATION);
+    -- initialize update statement for current item
+    kmpAPSxPES.initStmt;
+    -- read FAUZ to Tlg.FaNr/Tlg.LfdNr
+    IF vTlg.PoNetting(vIdx).PoId  IS NOT NULL
+       OR  vTlg.PoNetting(vIdx).SerialNumber IS NOT NULL
+    THEN
+      tabFAUZ.sel (vTlg.PoNetting(vIdx).PoId, vTlg.PoNetting(vIdx).SerialNumber, vFauZ);
+    ELSE
+      -- rollback if key is empty
+      -- TODO: NotExist fuer MATZ definieren
+      -- GloErr4PES.RaiseFAUZNotExist(vTlg.PoNetting(vIdx).PoId, Tlg.PoNetting(vIdx).SerialNumber);
+      gloErr4Glo.raiseRowNotExist (vTableName, vTlg.PoNetting(vIdx).PoId ||'/'||vTlg.PoNetting(vIdx).SerialNumber);
+    END IF;
+    -- check current version
+    vVersion := vFauZ.Version;
+    kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                 , pi_VERSIONOLD => vTlg.PoNetting(vIdx).Version
+                 , pi_KEY => vTlg.PoNetting(vIdx).PoId||'/'|| vTlg.PoNetting(vIdx).SerialNumber
+                 , pi_TableName => vTableName);
+    -- increase version for update
+    vVersion := NVL(MOD(vVersion + 1,10000),1);
+    --
+    -- build list of columns for update statement, loop over attributes
+    FOR vIdy IN 1 .. to_number(NVL(vTlg.PoNetting(vIdx).CntAttribute,'0')) LOOP
+      -- add to update statement, if no primary key attribute
+      IF vTlg.PoNetting(vIdx).Attribute(vIdy).AttributeId
+         NOT IN (kmpAPSDef.FAUZ_FA_NR_ATTR_ID
+               , kmpAPSDef.FAUZ_LFD_NR_ATTR_ID)
+      THEN
+        kmpAPSxPES.buildUpdateStmt(vTlg.PoNetting(vIdx).Attribute(vIdy).AttributeId,
+                        vTlg.PoNetting(vIdx).Attribute(vIdy).AttributeValue);
+      ELSE
+        gloLogPrj.trace('-> Object '||vTableName||' FANr/LfdNr in attribute list not used'||'/'
+         ||vTlg.PoNetting(vIdx).PoId ||' / '||vTlg.PoNetting(vIdx).SerialNumber ||' / '
+         ||vTlg.PoNetting(vIdx).Attribute(vIdy).AttributeValue||'/', LOCATION);
+      END IF;
+    END LOOP; -- loop over attributes
+    --
+    -- complete statement (version, ..)
+    kmpAPSxPES.completeUpdateStmt(vVersion);
+    --
+    -- build where condition and execute statement
+    -- TODO: soll der Tabellenname aus ddonl_attr/ddonl_obj ermittelt werden?
+    vWhereCond := 'FA_NR = '||''''|| vTlg.PoNetting(vIdx).PoId||''''
+      ||' AND LFD_NR = '||''''|| vTlg.PoNetting(vIdx).SerialNumber||'''' ;
+    kmpAPSxPES.execUpdateStmt  (vTableName, vWhereCond);
+  END LOOP; -- loop over FAUZs
+  -- end F A U Z
+
+  -- F A G R
+  -- loop over FAGRs
+  FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoStepR,'0')) LOOP
+    vTableName := 'FAGR';
+    gloLogPrj.trace('-> Object '||vTableName||' FANr/AgId/Prio/Version'||'/'
+      ||vTlg.PoStepR(vIdx).PoId ||'/'||vTlg.PoStepR(vIdx).PoStepId ||'/'
+      ||vTlg.PoStepR(vIdx).Prio ||'/'||vTlg.PoStepR(vIdx).SerialNumber ||'/'
+      ||vTlg.PoStepR(vIdx).Version||'/', LOCATION);
+    -- initialize update statement for current item
+    kmpAPSxPES.initStmt;
+    -- read FAGR to Tlg.FaNr/Tlg.AgId
+    IF vTlg.PoStepR(vIdx).PoId  IS NOT NULL
+       OR  vTlg.PoStepR(vIdx).PoStepId IS NOT NULL
+       OR  vTlg.PoStepR(vIdx).Prio IS NOT NULL
+       OR  vTlg.PoStepR(vIdx).SerialNumber IS NOT NULL  THEN
+      tabFAGR.sel (vTlg.PoStepR(vIdx).PoId, vTlg.PoStepR(vIdx).PoStepId, vTlg.PoStepR(vIdx).Prio, vTlg.PoStepR(vIdx).SerialNumber, vFagR);
+    ELSE
+      -- rollback if key is empty
+      -- TODO: neuen Fehler f：1r FAGR not exists, mit parametern f：1r den PKey
+      --GloErr4PES.raiseFagRNotExist(vTlg.PoStepR(vIdx).PoId||' / '||
+      --  vTlg.PoStepR(vIdx).PoStepId||' / '||vTlg.PoStepR(vIdx).Prio||' / '||vTlg.PoStepR(vIdx).SerialNumber);
+      gloErr4Glo.raiseRowNotExist (vTableName, vTlg.PoStepR(vIdx).PoId||' / '||
+        vTlg.PoStepR(vIdx).PoStepId||' / '||vTlg.PoStepR(vIdx).Prio||' / '||vTlg.PoStepR(vIdx).SerialNumber);
+    END IF;
+    -- check current version
+    vVersion := vFagR.Version;
+    kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                 , pi_VERSIONOLD => vTlg.PoStepR(vIdx).Version
+                 , pi_KEY => vTlg.PoStepR(vIdx).PoId||'/'|| vTlg.PoStepR(vIdx).PoStepId
+                     ||'/'|| vTlg.PoStepR(vIdx).Prio||'/'|| vTlg.PoStepR(vIdx).SerialNumber
+                 , pi_TableName => vTableName);
+    -- increase version for update
+    vVersion := NVL(MOD(vVersion + 1,10000),1);
+    --
+    -- build list of columns for update statement, loop over attributes
+    FOR vIdy IN 1 .. to_number(NVL(vTlg.PoStepR(vIdx).CntAttribute,'0')) LOOP
+      -- add to update statement, if no primary key attribute
+      IF vTlg.PoStepR(vIdx).Attribute(vIdy).AttributeId
+         NOT IN (kmpAPSDef.FAGR_FA_NR_ATTR_ID
+               , kmpAPSDef.FAGR_AG_ID_ATTR_ID
+               , kmpAPSDef.FAGR_PRIO_ID_ATTR_ID
+               , kmpAPSDef.FAGR_LFD_NR_ATTR_ID)  THEN
+        kmpAPSxPES.buildUpdateStmt(vTlg.PoStepR(vIdx).Attribute(vIdy).AttributeId,
+                        vTlg.PoStepR(vIdx).Attribute(vIdy).AttributeValue);
+      ELSE
+        gloLogPrj.trace('-> Object '||vTableName||' FANr/AgId/Prio/LfdNr in attribute list not used'||'/'
+         ||vTlg.PoStepR(vIdx).PoId ||' / '||vTlg.PoStepR(vIdx).PoStepId ||' / '
+         ||vTlg.PoStepR(vIdx).Prio ||' / '||vTlg.PoStepR(vIdx).SerialNumber ||' / '
+         ||vTlg.PoStepR(vIdx).Attribute(vIdy).AttributeValue||'/', LOCATION);
+      END IF;
+    END LOOP; -- loop over attributes
+    --
+    -- complete statement (version, ..)
+    kmpAPSxPES.completeUpdateStmt(vVersion);
+    --
+    -- build where condition and execute statement
+    -- TODO: soll der Tabellenname aus ddonl_attr/ddonl_obj ermittelt werden?
+    vWhereCond := 'FA_NR = '||''''|| vTlg.PoStepR(vIdx).PoId||''''
+      ||' AND AG_ID = '||''''|| vTlg.PoStepR(vIdx).PoStepId||''''
+      ||' AND PRIO = '||''''|| vTlg.PoStepR(vIdx).Prio||''''
+      ||' AND LFD_NR = '||''''|| vTlg.PoStepR(vIdx).SerialNumber||'''' ;
+    kmpAPSxPES.execUpdateStmt  (vTableName, vWhereCond);
+  END LOOP; -- loop over FAGRs
+  -- end F A G R
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgObjChange;
+--
+-- ===========================================================================
+-- PROCEDURE:   processTlgGetObjId
+--
+-- DESCRIPTION: get new object ids from database
+--                'CAMP-GET-ID'    Ermittlung eines neuen Kampagnen-Identen
+--                'FAG-GET-INDEX-ID' Index zur Indexaggregation ermitteln
+--                'FAU-GET-ID'     Ermittlung eines neuen FAU-Identen
+--                'FAU-N-GET-ID'   Ermittlung eines neuen FAU-Identen (Nacharbeit)
+--                'GET-SQ-AKTION'  naechster Wert aus Aktion_SQ
+--                'GROUP-GET-ID'   Ermittlung eines neuen Identen fuer Gruppen, Stapel, ..
+--                'MAT-GET-ID'     Ermittlung eines neuen MAT-Identen
+--                'MATP-GET-ID'    Ermittlung eines neuen Plan-MAT-Identen
+--                'PG-GET-ID'      Ermittlung eines neuen PG-Identen
+--                'TEXT-GET-ID'    Ermittlung eines neuen TEXT-Identen
+--
+--               get the first changable row of a line sequence
+--                'PG-GET-CHG-POS' Ermitteln der ersten veraenderbaren PGZ der PG
+--
+-- HISTORY:     Hau 24.06.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgGetObjId(
+  pi_TlgType  IN  gloTlg.typTlgType,
+  pi_TlgData  IN  gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION   CONSTANT gloLog.typLocation := PACKNAME||'processTlgGetObjId';
+  vTlg                tlgAPSxPES.TGetObjId;
+  vTlgData            gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo            gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead            tlgAPSxPES.TTypeHead;
+  vMsgBuf             tc_csvBuf2.TBuffer;
+  vMsgIdAnswer        PLS_INTEGER;
+  --
+  vFA_Nr              fau.fa_nr%TYPE;
+  vAggr_Index_Id      fag.aggr_index_id%TYPE;
+--  vMe_Id              mat.me_id%TYPE;
+--  vPg_Id              pg.pg_id%TYPE;
+--  vPg_Id_Chg          pgz.pg_id%TYPE;
+--  vLfd_Zeile_Chg      pgz.pg_id%TYPE;
+--  vLfd_Zeile_Sub_Chg  pgz.pg_id%TYPE;
+-- TODO: bring object PG_APS_V.CAMPAIGN_ID into PES-model
+--  vBKalen_Id          NUMBER;
+--  vBewNr              psidruauftrag.bewnr%TYPE;
+-- TODO: bring object TEXT into PES-model
+--  vText_Id            text.text_id%TYPE;
+-- TODO: define vAktionID
+--  vAktionID           NUMBER;  --??
+--  vGroupID            NUMBER; --??
+--  vSubGroupID         NUMBER; --??
+
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  FOR vIdx IN 1 ..to_number(NVL(vTlg.CntId,'0')) LOOP
+    gloLogprj.trace ('  objectName/objectId/cnt: '|| vTlg.ObjId(vIdx).ObjectName
+      ||' / '||vTlg.ObjId(vIdx).ObjectId||' / '|| vTlg.ObjId(vIdx).CntAttribute
+      ||' / ', LOCATION);
+    --
+    -- handle possible values in request GetObjId (see former 'App_Kz' from APS)
+    FOR vIdy IN 1 .. to_number(NVL(vTlg.ObjId(vIdx).CntAttribute,'0')) LOOP
+        gloLogprj.trace ('    requestType/attributeName/attributeId: '
+          || vTlg.ObjId(vIdx).RequestType||' / '
+          || vTlg.ObjId(vIdx).Attribute(vIdy).AttributeName||' / '
+          || vTlg.ObjId(vIdx).Attribute(vIdy).AttributeId||' / '
+          || vTlg.ObjId(vIdx).Attribute(vIdy).AttributeValue||' / ', LOCATION);
+        IF vTlg.ObjId(vIdx).RequestType = kmpAPSDef.FAU_GET_ID
+           AND vTlg.ObjId(vIdx).Attribute(vIdy).AttributeId = kmpAPSDef.FAU_FA_NR_ATTR_ID
+        THEN
+          -- 'FAU-GET-ID'     get next value for FAU identification (Fa_Nr)
+          vFA_Nr := entPOLprj.getNextFa_Nr (NULL);
+          vTlg.ObjId(vIdx).Attribute(vIdy).AttributeValue := vFA_Nr;
+        --
+        ELSIF vTlg.ObjId(vIdx).RequestType = kmpAPSDef.FAU_N_GET_ID
+           AND vTlg.ObjId(vIdx).Attribute(vIdy).AttributeId = kmpAPSDef.FAU_FA_NR_ATTR_ID
+        THEN
+          -- 'FAU-N-GET-ID'   get next value for FAU identification for rework
+          -- (Fa_Nr rework, same function like FAU_GET_ID)
+          -- TODO: prj-function for evaluating a fa_nr for rework
+          vFA_Nr := entPOLprj.getNextFa_Nr(NULL);
+          vTlg.ObjId(vIdx).Attribute(vIdy).AttributeValue := vFA_Nr;
+        --
+        -- TODO: prj-function for Aggr_Index_Id
+        ELSIF vTlg.ObjId(vIdx).RequestType = kmpAPSDef.FAG_GET_INDEX_ID
+           AND vTlg.ObjId(vIdx).Attribute(vIdy).AttributeId = kmpAPSDef.AGGR_INDEX_ID_ATTR_ID
+        THEN
+          -- 'FAG-GET-INDEX-ID' get next value for indexaggregation (Aggr_Index_Id)
+          SELECT FAG_INDEX_ID_SQ.NextVal INTO vAggr_Index_Id FROM DUAL;
+          vTlg.ObjId(vIdx).Attribute(vIdy).AttributeValue := vAggr_Index_Id;
+        --
+        ELSE
+--  TODO: Verhalten wenn ein Fehler bei einer Liste von Gets auftaucht??? Z. Zt. Abbruch!
+          GloErr4GLO.raiseInvalidParamValue (
+            pi_WERT => vTlg.ObjId(vIdx).RequestType,
+            pi_PARAMETERBEZ => 'RequestType') ;
+        END IF;
+        gloLogprj.trace ('    requestType/attributeName/attributeId: '
+          || vTlg.ObjId(vIdx).RequestType||' / '
+          || vTlg.ObjId(vIdx).Attribute(vIdy).AttributeName||' / '
+          || vTlg.ObjId(vIdx).Attribute(vIdy).AttributeId||' / '
+          || vTlg.ObjId(vIdx).Attribute(vIdy).AttributeValue||' / ', LOCATION);
+    END LOOP;  -- vTlg.ObjId(vIdx).CntAttribute
+  END LOOP;  -- vTlg.cntIdType
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APSObjId(kmpAPSDef.SESSIONID, vTlg, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgGetObjId;
+
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoChange
+--
+-- DESCRIPTION: changing a list of production orders (insert, update or delete)
+--
+-- HISTORY:     Hau 07.07.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPoChange(
+  pi_TlgType  IN  gloTlg.typTlgType,
+  pi_TlgData  IN  gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoChange';
+  vTlg tlgAPSxPES.TPoChange;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  vTableName      VARCHAR2(64);
+  vWhereCond      VARCHAR2(1000);
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vFauPrjRec      gloDefPrj.typFauPrjRec;
+  vFagPrjRec_L    gloDefPrj.typFagPrjRec_L;
+  vFagVpPrjRec_L  gloDefPrj.typFagVpPrjRec_L;
+  vFagRPrjRec_L   gloDefPrj.typFagRPrjRec_L;
+  vFauZPrjRec_L   gloDefPrj.typFauZPrjRec_L;
+  vAE             AUFTRAGSEREIGNIS%ROWTYPE;
+
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  --    dlgToolsPESprj.copyrEKprj2EKprj(pi_Ereigniskontext, vEK);
+  --    dlgToolsPES.copytEA2EreignisAttr_L(entDynMerkmalPES.Partner_BDE,
+  --      pi_Ereignisattribute, vEAttr_L);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPoPrj.PoChangePre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all affected production orders
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoChange,'0')) LOOP
+      gloLogprj.trace ('  Fau Idx: '||vIdx||' of '||vTlg.CntPoChange
+        ||':  changeType/faNr/version/cntFauData: '
+        || vTlg.PoChangeData(vIdx).ChangeType
+        ||' / '|| vTlg.PoChangeData(vIdx).PoData.Po.PoId
+        ||' / '|| vTlg.PoChangeData(vIdx).PoData.Po.Version
+        ||' / '|| vTlg.cntPoChange||' / ', LOCATION);
+      vTableName := 'FAU';
+
+      -- I N S E R T
+      IF vTlg.PoChangeData(vIdx).ChangeType = kmpAPSDef.FAU_INS  THEN
+        -- initialize
+        kmpAPSxPES.initStmt;
+        vFauPrjRec := NULL;
+        vFagPrjRec_L.DELETE;
+        vFagVpPrjRec_L.DELETE;
+        vFagRPrjRec_L.DELETE;
+        vFauZPrjRec_L.DELETE;
+        --
+        -- build list of columns for insert/update statement, loop over attributes of FAU
+        -- FAU
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.Po.CntAttribute,'0')) LOOP
+          gloLogprj.trace ('  FAU AttrIdx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.Po.CntAttribute
+            ||':  AttributeName/Id/value: '
+            || vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeName
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeValue
+            ||' / ', LOCATION);
+          IF vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId
+             NOT IN (kmpAPSDef.FAU_FA_NR_ATTR_ID)  THEN
+            copy2FauPrj(vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId
+                      , vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeValue
+                      , vFauPrjRec);
+          ELSE
+            gloLogPrj.trace('-> FAU: KeyColumn in attribute list is not used'||'/'
+              ||vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId||' / '
+              ||vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeName||' / '
+              ||vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeValue||'/'
+              , LOCATION);
+          END IF;
+        END LOOP;  -- Fau.CntAttribute
+        --
+        -- set identifikation and version
+        vFauPrjRec.vFau.Fa_Nr := vTlg.PoChangeData(vIdx).PoData.Po.PoId;
+        vFauPrjRec.vFau.Version := 1;
+        --
+        -- FAGs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoStepData,'0')) LOOP
+          gloLogprj.trace ('    FAG Idx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.CntPoStepData
+            ||':  faNr/agId: '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoId||' / '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoStepId||' / '
+            , LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAG AttrIdx: '||vIdz||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+
+            IF vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAG_FA_NR_ATTR_ID, kmpAPSDef.FAG_AG_ID_ATTR_ID)  THEN
+              copy2FAGPrj_L(vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFagPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAG: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAG Attrib
+          -- set identifikation
+          vFagPrjRec_L(vIdy).vFAG.FA_Nr := vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoId;
+          vFagPrjRec_L(vIdy).vFAG.AG_Id := vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoStepId;
+        END LOOP; -- FAGs
+        --
+        -- FAGVPs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoStepInstructionData,'0')) LOOP
+          gloLogprj.trace ('    FAGVP Idx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.CntPoStepInstructionData
+            ||':  faNr/agId: '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoId
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoStepId
+            ||' / ', LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAGVP AttrIdx: '||vIdz||' of '
+              ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+
+            IF vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAGVP_FA_NR_ATTR_ID
+                     , kmpAPSDef.FAGVP_AG_ID_ATTR_ID
+                     , kmpAPSDef.FAGVP_PRIO_ATTR_ID)  THEN
+              copy2FAGVPPrj_L(vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFagVpPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAGVP: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAGVP Attrib
+          -- set identifikation
+          vFagVpPrjRec_L(vIdy).vFagVp.FA_Nr
+            := vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoId;
+          vFagVpPrjRec_L(vIdy).vFagVp.AG_Id
+            := vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoStepId;
+          vFagVpPrjRec_L(vIdy).vFagVp.Prio
+            := vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Prio;
+        END LOOP; -- FAGVPs
+        --
+        -- FAGRs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoStepRData,'0')) LOOP
+          gloLogprj.trace ('    FAGR Idx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.cntPoStepRData
+            ||':  faNr/agId: '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).PoId
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).poStepId
+            ||' / ', LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAGR AttrIdx: '||vIdz||' of '
+              ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAGR_FA_NR_ATTR_ID
+                     , kmpAPSDef.FAGR_AG_ID_ATTR_ID
+                     , kmpAPSDef.FAGR_PRIO_ID_ATTR_ID
+                     , kmpAPSDef.FAGR_LFD_NR_ATTR_ID)  THEN
+              copy2FAGRPrj_L(vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFagRPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAGR: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAGR Attrib
+          -- set identifikation
+          vFagRPrjRec_L(vIdy).vFagR.FA_Nr
+            := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).PoId;
+          vFagRPrjRec_L(vIdy).vFagR.AG_Id
+            := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).PoStepId;
+          vFagRPrjRec_L(vIdy).vFagR.Prio
+            := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Prio;
+          vFagRPrjRec_L(vIdy).vFagR.Lfd_Nr
+            := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).SerialNumber;
+        END LOOP; -- FAGRs
+        --
+        -- FAUZ
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoNettingData,'0')) LOOP
+          gloLogprj.trace ('    FAUZ Idx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.CntPoNettingData
+            ||':  faNr/agId: '|| vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).PoId
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).SerialNumber
+            ||' / ', LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAUZ AttrIdx: '||vIdz||' of '
+              ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAUZ_FA_NR_ATTR_ID
+                     , kmpAPSDef.FAUZ_LFD_NR_ATTR_ID)  THEN
+              copy2FAUZPrj_L(vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFauZPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAUZ: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAUZ Attrib
+          -- set identifikation
+          vFauZPrjRec_L(vIdy).vFauZ.FA_Nr
+            := vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).PoId;
+          vFauZPrjRec_L(vIdy).vFauZ.Lfd_nr
+            := vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).SerialNumber;
+        END LOOP; -- FAUZs
+        --
+        -- production order event context
+        vEK.AUSLOESER := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+        vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+        vEK.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+        vEK.BEMERKUNG := 'Changed by APS';
+        --
+        vEK.BEREICH   := vFauPrjRec.vFau.BEREICH;
+        vEK.FA_NR     := vFauPrjRec.vFAU.FA_NR;
+        --
+        -- insert new production order
+        kmpPOL.createOrder(pi_FAUPrj         => vFauPrjRec,
+                           pi_FagPrj_L       => vFagPrjRec_L,
+                           pi_FagVpPrj_L     => vFagVpPrjRec_L,
+                           pio_EK            => vEK,
+                           pi_EAttr_L        => vEAttr_L );
+        --
+  -- TODO: change kmpPOL.createOrder to handle FagR and FauZ
+        -- insert FAGRs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.cntPoStepRData,'0')) LOOP
+          entFAGR.ins(vFagRPrjRec_L(vIdy));
+          -- gloLogPrj.detail('insert FagR: fa_nr='||vFagRPrjRec_L(vIdy).vFau.Fa_Nr, LOCATION);
+        END LOOP; -- insert FAGRs
+        --
+        -- insert FAUZ
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoNettingData,'0')) LOOP
+          entFAUZ.ins(vFauZPrjRec_L(vIdx));
+          --gloLogPrj.detail('insert FauZ: fa_nr='||vFauZPrjRec_L(vIdx).vFau.Fa_Nr, LOCATION);
+        END LOOP; -- insert FAUZ
+
+
+      -- U P D A T E
+      ELSIF vTlg.PoChangeData(vIdx).Changetype = kmpAPSDef.FAU_UPD  THEN
+        -- initialize
+        kmpAPSxPES.initStmt;
+        vFauPrjRec := NULL;
+        vFagPrjRec_L.DELETE;
+        vFagVpPrjRec_L.DELETE;
+        vFagRPrjRec_L.DELETE;
+        vFauZPrjRec_L.DELETE;
+        --
+        -- read FAU to Tlg.faNr
+        IF vTlg.PoChangeData(vIdx).PoData.Po.PoId  IS NOT NULL  THEN
+          entFau.sel (vTlg.PoChangeData(vIdx).PoData.Po.PoId, vFauPrjRec);
+        ELSE
+          -- rollback if key is empty
+          GloErr4POL.RaiseFAUNotExist(vTlg.PoChangeData(vIdx).PoData.Po.PoId);
+        END IF;
+        -- check current version
+        vVersion := vFauPrjRec.vFau.Version;
+        kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                     , pi_VERSIONOLD => vTlg.PoChangeData(vIdx).PoData.Po.Version
+                     , pi_KEY => vTlg.PoChangeData(vIdx).PoData.Po.PoId
+                     , pi_TableName => vTableName);
+        --
+        -- build list of columns for insert/update statement, loop over attributes of FAU
+        -- FAU
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.Po.CntAttribute,'0')) LOOP
+          gloLogprj.trace ('  FAU AttrIdx: '||vIdy||' of '
+          ||vTlg.PoChangeData(vIdx).PoData.Po.CntAttribute
+            ||':  AttributeName/Id/value: '
+            || vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeName
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeValue
+            ||' / ', LOCATION);
+          IF vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId
+             NOT IN (kmpAPSDef.FAU_FA_NR_ATTR_ID)  THEN
+            copy2FauPrj(vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId
+                      , vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeValue
+                      , vFauPrjRec);
+          ELSE
+            gloLogPrj.trace('-> FAU: KeyColumn in attribute list is not used'||'/'
+              ||vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeId||' / '
+              ||vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeName||' / '
+              ||vTlg.PoChangeData(vIdx).PoData.Po.Attribute(vIdy).AttributeValue
+              ||'/', LOCATION);
+          END IF;
+        END LOOP;  -- Fau.CntAttribute
+        --
+        -- set identifikation and version
+        vFauPrjRec.vFau.Fa_Nr := vTlg.PoChangeData(vIdx).PoData.Po.PoId;
+        vFauPrjRec.vFau.Version := vTlg.PoChangeData(vIdx).PoData.Po.Version;
+
+        -- FAGs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.cntPoStepData,'0')) LOOP
+          gloLogprj.trace ('    FAG Idx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.cntPoStepData||':  faNr/agId: '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoId||' / '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoStepId
+            ||' / ', LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAG AttrIdx: '||vIdz||' of '
+              ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAG_FA_NR_ATTR_ID
+                     , kmpAPSDef.FAG_AG_ID_ATTR_ID)  THEN
+              copy2FAGPrj_L(vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFagPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAG: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAG Attrib
+          -- set identifikation
+          vFagPrjRec_L(vIdy).vFAG.FA_Nr := vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoId;
+          vFagPrjRec_L(vIdy).vFAG.AG_Id := vTlg.PoChangeData(vIdx).PoData.PoStepData(vIdy).PoStepId;
+        END LOOP; -- FAGs
+        --
+        -- FAGVPs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoStepInstructionData,'0')) LOOP
+          gloLogprj.trace ('    FAGVP Idx: '||vIdy||' of '
+          ||vTlg.PoChangeData(vIdx).PoData.CntPoStepInstructionData
+            ||':  faNr/agId: '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoId
+            ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoStepId
+            ||' / ', LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAGVP AttrIdx: '||vIdz||' of '
+              ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAGVP_FA_NR_ATTR_ID
+                     , kmpAPSDef.FAGVP_AG_ID_ATTR_ID
+                     , kmpAPSDef.FAGVP_PRIO_ATTR_ID)  THEN
+              copy2FAGVPPrj_L(vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFagVpPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAGVP: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAGVP Attrib
+          -- set identifikation
+          vFagVpPrjRec_L(vIdy).vFagVp.FA_Nr
+            := vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoId;
+          vFagVpPrjRec_L(vIdy).vFagVp.AG_Id
+            := vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).PoStepId;
+          vFagVpPrjRec_L(vIdy).vFagVp.Prio
+            := vTlg.PoChangeData(vIdx).PoData.PoStepInstructionData(vIdy).Prio;
+        END LOOP; -- FAGVPs
+        --
+
+        -- FAGRs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoStepRData,'0')) LOOP
+          gloLogprj.trace ('    FAGR Idx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.CntPoStepRData
+            ||':  faNr/agId: '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).PoId||' / '
+            || vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).PoStepId
+            ||' / ', LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAGR AttrIdx: '||vIdz||' of '
+              ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAGR_FA_NR_ATTR_ID
+                     , kmpAPSDef.FAGR_AG_ID_ATTR_ID
+                     , kmpAPSDef.FAGR_PRIO_ID_ATTR_ID
+                     , kmpAPSDef.FAGR_LFD_NR_ATTR_ID)  THEN
+              copy2FAGRPrj_L(vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFagRPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAGR: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAGR Attrib
+          -- set identifikation
+          vFagRPrjRec_L(vIdy).vFagR.FA_Nr  := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).PoId;
+          vFagRPrjRec_L(vIdy).vFagR.AG_Id  := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).PoStepId;
+          vFagRPrjRec_L(vIdy).vFagR.Prio   := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).Prio;
+          vFagRPrjRec_L(vIdy).vFagR.Lfd_Nr := vTlg.PoChangeData(vIdx).PoData.PoStepRData(vIdy).SerialNumber;
+        END LOOP; -- FAGRs
+        --
+        -- FAUZ
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoNettingData,'0')) LOOP
+          gloLogprj.trace ('    FAUZ Idx: '||vIdy||' of '
+            ||vTlg.PoChangeData(vIdx).PoData.CntPoNettingData
+            ||':  faNr/agId: '
+            || vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).PoId||' / '
+            || vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).SerialNumber
+            ||' / ', LOCATION);
+          FOR vIdz IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).CntAttribute,'0')) LOOP
+            gloLogprj.trace ('    FAUZ AttrIdx: '||vIdz||' of '
+              ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).CntAttribute
+              ||':  AttributeName/Id/value: '
+              || vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeName
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId
+              ||' / '|| vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeValue
+              ||' / ', LOCATION);
+            IF vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId
+               NOT IN (kmpAPSDef.FAUZ_FA_NR_ATTR_ID
+                     , kmpAPSDef.FAUZ_LFD_NR_ATTR_ID)  THEN
+              copy2FAUZPrj_L(vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId
+                          , vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeValue
+                          , vIdy
+                          , vFauZPrjRec_L);
+            ELSE
+              gloLogPrj.trace('-> FAUZ: KeyColumn in attribute list is not used'||'/'
+                ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeId||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeName||' / '
+                ||vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).Attribute(vIdz).AttributeValue
+                ||'/', LOCATION);
+            END IF;
+          END LOOP; -- FAUZ Attrib
+          -- set identifikation
+          vFauZPrjRec_L(vIdy).vFauZ.FA_Nr
+            := vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).PoId;
+          vFauZPrjRec_L(vIdy).vFauZ.Lfd_nr
+            := vTlg.PoChangeData(vIdx).PoData.PoNettingData(vIdy).SerialNumber;
+        END LOOP; -- FAUZs
+        --
+  -- TODO: change kmpPOL.changeOrder to handle FagR and FauZ
+        -- delete FAUZ before change
+        gloLogPrj.detail('delete FauZ: fa_nr='
+          ||vTlg.PoChangeData(vIdx).PoData.Po.PoId, LOCATION);
+        DELETE FROM FAUZ
+         WHERE fa_nr = vTlg.PoChangeData(vIdx).PoData.Po.PoId;
+        gloLogPrj.detail('delete FauZ: fa_nr_ref='
+          ||vTlg.PoChangeData(vIdx).PoData.Po.PoId, LOCATION);
+        DELETE FROM FAUZ
+         WHERE fa_nr_ref = vTlg.PoChangeData(vIdx).PoData.Po.PoId;
+        --
+        -- delete FAGRs before change
+        gloLogPrj.detail('delete FagR: fa_nr='
+          ||vTlg.PoChangeData(vIdx).PoData.Po.PoId, LOCATION);
+        DELETE FROM FAGR
+         WHERE fa_nr = vTlg.PoChangeData(vIdx).PoData.Po.PoId;
+        --
+        -- production order event context
+        vEK.AUSLOESER := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+        vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+        vEK.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+        vEK.BEMERKUNG := 'Changed by APS';
+        --
+        vEK.BEREICH   := vFauPrjRec.vFau.BEREICH;
+        vEK.FA_NR     := vFauPrjRec.vFAU.FA_NR;
+        --
+        -- change production order
+        kmpPOL.changeOrder(pi_FauPrj         => vFauPrjRec,
+                           pi_FagPrj_L       => vFagPrjRec_L,
+                           pi_FagVpPrj_L     => vFagVpPrjRec_L,
+                           pio_EK            => vEK,
+                           pi_EAttr_L        => vEAttr_L );
+        --
+  -- TODO: handle/increase fau.version in kmpPOL.changeOrder
+        --
+  -- TODO: change kmpPOL.changeOrder to handle FagR and FauZ
+        -- insert changed FAGRs
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.cntPoStepRData,'0')) LOOP
+          entFAGR.ins(vFagRPrjRec_L(vIdy));
+          --gloLogPrj.detail('insert FagR: fa_nr='
+          --  ||vFagRPrjRec_L(vIdy).vFau.Fa_Nr, LOCATION);
+        END LOOP; -- insert changed FAGRs
+        --
+        -- insert changed FAUZ
+        FOR vIdy IN 1 .. to_number(NVL(vTlg.PoChangeData(vIdx).PoData.CntPoNettingData,'0')) LOOP
+          entFAUZ.ins(vFauZPrjRec_L(vIdx));
+          --gloLogPrj.detail('insert FauZ: fa_nr='
+          --||vFauZPrjRec_L(vIdx).vFau.Fa_Nr, LOCATION);
+        END LOOP; -- insert changed FAUZ
+
+
+      -- D E L E T E
+      ELSIF vTlg.PoChangeData(vIdx).Changetype = kmpAPSDef.FAU_DEL  THEN
+        -- initialize
+        kmpAPSxPES.initStmt;
+        vFauPrjRec := NULL;
+        --
+        gloLogPrj.trace('->  Delete FAU:  faNr/Version'||'/'
+          ||vTlg.PoChangeData(vIdx).PoData.Po.PoId||'/'
+          ||vTlg.PoChangeData(vIdx).PoData.Po.Version||'/', LOCATION);
+        -- read FAU to Tlg.faNr
+        IF vTlg.PoChangeData(vIdx).PoData.Po.PoId  IS NOT NULL  THEN
+          entFau.sel (vTlg.PoChangeData(vIdx).PoData.Po.PoId, vFauPrjRec);
+        ELSE
+          -- rollback if key is empty
+          GloErr4POL.RaiseFauNotExist(vTlg.PoChangeData(vIdx).PoData.Po.PoId);
+        END IF;
+        -- check current version
+        vVersion := vFauPrjRec.vFau.Version;
+        kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                     , pi_VERSIONOLD => vTlg.PoChangeData(vIdx).PoData.Po.Version
+                     , pi_KEY => vTlg.PoChangeData(vIdx).PoData.Po.PoId
+                     , pi_TableName => vTableName);
+        --
+        -- production order event context
+        vEK.AUSLOESER := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+        vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+        vEK.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+        vEK.BEMERKUNG := 'Changed by APS';
+        --
+        vEK.BEREICH   := vFauPrjRec.vFau.BEREICH;
+        vEK.FA_NR     := vFauPrjRec.vFAU.FA_NR;
+        --
+        -- production order event, deleteFAUPhysically or deleteFAULogically
+        IF vFauPrjRec.vFau.f_status = entPOLDefPrj.F_STATUS_UNSCHEDULED  THEN
+          gloLogPrj.trace('->  Delete  FAU physically logically! faNr: '
+          ||vTlg.PoChangeData(vIdx).PoData.Po.PoId||'/', LOCATION);
+          kmpPOL.deleteFAUPhysically(pio_EK      => vEK,
+                                     pi_EAttr_L  => vEAttr_L );
+        ELSE  -- scheduled
+          gloLogPrj.trace('->  Delete  FAU logically! faNr: '
+          ||vTlg.PoChangeData(vIdx).PoData.Po.PoId||'/', LOCATION);
+          kmpPOL.deleteFAULogically(pio_EK      => vEK,
+                                    pi_EAttr_L  => vEAttr_L );
+        END IF;
+
+      ELSE -- unknown ChangeType in Tlg
+        gloLogprj.trace ('  Fau Idx: '||vIdx||' of '||vTlg.CntPoChange
+          ||':  unknown changeType : '|| vTlg.PoChangeData(vIdx).ChangeType
+          ||' for faNr/version/cntFauData: '
+          || vTlg.PoChangeData(vIdx).PoData.Po.PoId
+          ||' / '|| vTlg.PoChangeData(vIdx).PoData.Po.version
+          ||' / '|| vTlg.cntPoChange||' / ', LOCATION);
+      END IF;
+      --
+    END LOOP;  -- cntFauChange
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPoPrj.PoChangePost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  --
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      --
+      gloLogPRJ.err('E R R O R '||to_char(SQLCode),LOCATION);
+      gloLogPRJ.err('E R R O R '||substr(SQLERRM,1,512),LOCATION);
+      gloLogPRJ.err('E R R O R '||substr('CALL_STACK: '
+        || dbms_utility.format_call_stack, 1, 2000),LOCATION);
+      --
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      --
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPoChange;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoState
+--
+-- DESCRIPTION: changing f_status of production order
+--
+-- HISTORY:     Hau 16.07.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPoState(
+  pi_TlgType  IN  gloTlg.typTlgType,
+  pi_TlgData  IN  gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoState';
+  vTlg tlgAPSxPES.TPoState;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAU';
+  vFauPrjRec      gloDefPrj.typFauPrjRec;
+  vAE             AUFTRAGSEREIGNIS%ROWTYPE;
+  vFau            FAU%ROWTYPE;
+  vFag            FAG%ROWTYPE;
+  vSend2L4        BOOLEAN :=FALSE;
+  vTap            TAP%ROWTYPE;
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPoPrj.PoStatePre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all affected production orders
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoState,'0')) LOOP
+      gloLogprj.trace ('  FauStat Idx: '||vIdx||' of '||vTlg.CntPoState
+        ||':  faNr/version/status/status_old: '|| vTlg.PoStateData(vIdx).PoId
+        ||' / '|| vTlg.PoStateData(vIdx).Version
+        ||' / '|| vTlg.PoStateData(vIdx).PoState
+        ||' / '|| vTlg.PoStateData(vIdx).PoStateOld||' / ', LOCATION);
+      --
+      -- initialize FAU
+      vFauPrjRec := NULL;
+      -- read FAU to Tlg.faNr
+      IF vTlg.PoStateData(vIdx).PoId  IS NOT NULL  THEN
+        entFAU.sel (vTlg.PoStateData(vIdx).PoId, vFauPrjRec);
+      ELSE
+        -- rollback if key is empty
+        GloErr4POL.RaiseFAUNotExist(vTlg.PoStateData(vIdx).PoId);
+      END IF;
+      --
+      -- check current version
+      vVersion := vFauPrjRec.vFau.Version;
+      kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                   , pi_VERSIONOLD => vTlg.PoStateData(vIdx).Version
+                   , pi_KEY => vTlg.PoStateData(vIdx).PoId
+                   , pi_TableName => vTableName);
+      --
+      -- production order event context
+      vEK.AUSLOESER := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+      vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+      vEK.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+      vEK.BEMERKUNG := 'Changed by APS';
+      --
+      vEK.BEREICH   := vFauPrjRec.vFau.BEREICH;
+      vEK.FA_NR     := vFauPrjRec.vFAU.FA_NR;
+      --
+
+
+      --lchang 2013-11-26
+
+      tabFau.sel(vFauPrjRec.vFAU.FA_NR,vFAU);
+      tabTap.sel(vFAU.AU_NR,vFAU.TAPVERSION,vTap);
+
+
+      IF  vFauPrjRec.vFau.F_STATUS IN(entFauPESprj.FAU_F_STATUS_UR)
+        AND   vTlg.PoStateData(vIdx).PoState IN(entFauPESprj.FAU_F_STATUS_BR)
+        AND   vTap.ERPSOTYPE IN(SOTYP_ZSA)     THEN
+        --WHEN UR->BR AND SO TYPE IS ZSA THEN
+
+        L_UpdateDeliveryDate(vFauPrjRec,vEK,vEAttr_L);
+        vSend2L4 :=TRUE;
+
+      END IF;
+
+      --call to change F_Stataus
+      FauStat(vTlg.PoStateData(vIdx).PoState , vFauPrjRec, vEK, vAE);
+
+      --AFTER SAVE THE FAU DATA, IF NEED TO INFORM L4 THEN
+      IF vSend2L4 THEN
+        NULL;
+        --TODO: SEND TO SAP
+        --KmpSapGenPrj.callSend(vFauPrjRec.vFAU.FA_NR);
+
+      END IF;
+    END LOOP;  -- cntFauStat
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPoPrj.PoStatePost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPoState;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoDate
+--
+-- DESCRIPTION: changing dates of production order
+--
+-- HISTORY:     Hau 17.07.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPoDate(
+  pi_TlgType  IN  gloTlg.typTlgType,
+  pi_TlgData  IN  gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoDate';
+  vTlg tlgAPSxPES.TPoDate;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAU';
+  vFauPrjRec      gloDefPrj.typFauPrjRec;
+  vFagPrjRec      gloDefPrj.typFagPrjRec;
+  vAE             AUFTRAGSEREIGNIS%ROWTYPE;
+  vFau            FAU%ROWTYPE;
+  vFag            FAG%ROWTYPE;
+  vTap            TAP%ROWTYPE;
+  vSend2L4        BOOLEAN :=FALSE;
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPoPrj.PoDatePre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all affected production orders
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoDate,'0')) LOOP
+      BEGIN
+        SAVEPOINT SAVEPOINT_PO;
+
+        gloLogprj.trace ('  FauTerm Idx: '||vIdx||' of '||vTlg.CntPoDate
+          ||':  faNr/version/termin_beginn_/_fl_soll: '|| vTlg.PoDateData(vIdx).PoId
+          ||' / '|| vTlg.PoDateData(vIdx).Version
+  --<todo>||' / '|| to_char(vTlg.PoDateData(vIdx).termin_beginn_soll, gloTime.STD_DATEMASK)
+          ||' / '|| to_char(vTlg.PoDateData(vIdx).PoDueDate, gloTime.STD_DATEMASK)
+          ||' / ', LOCATION);
+
+        -- initialize FAU
+        vFauPrjRec := NULL;
+
+        -- read FAU to Tlg.faNr
+        IF vTlg.PoDateData(vIdx).PoId  IS NOT NULL  THEN
+          entFAU.sel (vTlg.PoDateData(vIdx).PoId, vFauPrjRec);
+        ELSE
+          -- rollback if key is empty
+          GloErr4POL.RaiseFAUNotExist(vTlg.PoDateData(vIdx).PoId);
+        END IF;
+
+        -- check current version
+        vVersion := vFauPrjRec.vFau.Version;
+        kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                     , pi_VERSIONOLD => vTlg.PoDateData(vIdx).Version
+                     , pi_KEY => vTlg.PoDateData(vIdx).PoId
+                     , pi_TableName => vTableName);
+
+        -- production order event context
+        vEK.AUSLOESER := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+        vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+        vEK.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+        vEK.BEMERKUNG := 'Changed by APS';
+        --
+        vEK.BEREICH   := vFauPrjRec.vFau.BEREICH;
+        vEK.FA_NR     := vFauPrjRec.vFAU.FA_NR;
+
+        -- take new terms into Fau
+    --<todo>
+    --  vFauPrjRec.vFau.termin_beginn_soll := NVL(vTlg.PoDateData(vIdx).termin_beginn_soll
+    --                                      , vFauPrjRec.vFau.termin_beginn_soll);
+        vFauPrjRec.vFau.termin_fl_soll     := NVL(vTlg.PoDateData(vIdx).PoDueDate
+                                            , vFauPrjRec.vFau.termin_fl_soll);
+
+    -- TODO: wer setzt wann die FAU.Version hoch?
+    --       kmpPOL.updateFAU offensichtlich NICHT!
+--      vFauPrjRec.vFau.Version := NVL(vFauPrjRec.vFau.Version,0)+1;
+
+    -- TODO: klaeren, bei welchen Terminabweichungen/Toleranzen NICHT gespeichert
+    --       werden soll (zur Vermeidung nicht nowendiger Aktualisierungen)
+
+        -- update PO
+        -- CW 2013-07-09: for performance resaons use tabFAU instead of kmpPOL
+  --    kmpPOL.updateFAU(pi_FAUPrj   => vFauPrjRec,
+  --                     pio_EK      => vEK,
+  --                     pi_EAttr_L  => vEAttr_L );
+        tabFAU.upd(vFauPrjRec.vFau);
+
+        -- book also an additional change of F_Status
+        FauStat(vTlg.PoDateData(vIdx).PoState, vFauPrjRec, vEK, vAE);
+
+        tabFau.sel(vFauPrjRec.vFAU.FA_NR,vFAU);
+        tabTap.sel(vFAU.AU_NR,vFAU.TAPVERSION,vTap);
+
+        IF  vFauPrjRec.vFau.F_STATUS IN(entFauPESprj.FAU_F_STATUS_UR)
+          AND   vTlg.PoDateData(vIdx).PoState IN(entFauPESprj.FAU_F_STATUS_BR)
+          AND   vTap.ERPSOTYPE IN(SOTYP_ZSA)     THEN
+        --WHEN UR->BR AND SO TYPE IS ZSA THEN
+
+        L_UpdateDeliveryDate(vFauPrjRec,vEK,vEAttr_L);
+        vSend2L4 :=TRUE;
+
+      END IF;
+      IF vSend2L4 THEN
+        NULL;
+        --TODO: SEND TO SAP
+        --KmpSapGenPrj.callSend(vFauPrjRec.vFAU.FA_NR);
+
+      END IF;
+        --
+      EXCEPTION
+        WHEN OTHERS THEN
+          IF gloErrPrj.loopOnSqlCode(SQLCODE) THEN
+            RAISE;
+          END IF;
+          -- all other exceptions are handled by logging error message and stack
+          gloLogPrj.err ('!!! error: '||SQLERRM, LOCATION);
+          gloLogPrj.err ('!!! FA_NR: '||vFauPrjRec.vFau.FA_Nr, LOCATION);
+          gloLogPrj.err (dbms_utility.format_error_backtrace, LOCATION);
+          ROLLBACK TO SAVEPOINT_PO;
+      END;
+    END LOOP;  -- cntFauTerm
+
+
+    -------------------------------------------------------------------------------------------
+    -------------------------------------------------------------------------------------------
+    -- new part for processing PoStepDateData. CW 2013-07-29                                 --
+    -------------------------------------------------------------------------------------------
+    -------------------------------------------------------------------------------------------
+    vTableName := 'FAG';
+
+    -- loop over all affected production order steps
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoStepDate,'0')) LOOP
+      BEGIN
+        SAVEPOINT SAVEPOINT_POSTEP;
+
+        gloLogprj.trace ('  FagTerm Idx: '||vIdx||' of '||vTlg.CntPoStepDate
+          ||':  faNr/agId/version/DueDate/FromDate/PlanDate: '|| vTlg.PoStepDate(vIdx).PoId
+          ||' / '|| vTlg.PoStepDate(vIdx).PoStepId
+          ||' / '|| vTlg.PoStepDate(vIdx).Version
+          ||' / '|| to_char(vTlg.PoStepDate(vIdx).PoStepDueDate, gloTime.STD_DATEMASK)
+          ||' / '|| to_char(vTlg.PoStepDate(vIdx).PoStepFromDate, gloTime.STD_DATEMASK)
+          ||' / '|| to_char(vTlg.PoStepDate(vIdx).PoStepPlanDate, gloTime.STD_DATEMASK)
+          ||' / ', LOCATION);
+
+        -- initialize FAU
+        vFagPrjRec := NULL;
+
+        -- read FAG to Tlg.PoId / Tlg.PoStepId
+        tabFAG.sel (vTlg.PoStepDate(vIdx).PoId, vTlg.PoStepDate(vIdx).PoStepId, vFagPrjRec.vFAG);
+
+        -- check current version
+        vVersion := vFagPrjRec.vFag.Version;
+        kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                     , pi_VERSIONOLD => vTlg.PoStepDate(vIdx).Version
+                     , pi_KEY => vTlg.PoStepDate(vIdx).PoId||'/'||vTlg.PoStepDate(vIdx).PoStepId
+                     , pi_TableName => vTableName);
+
+        -- production order event context
+        vEK.AUSLOESER := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+        vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+        vEK.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+        vEK.BEMERKUNG := 'Changed by APS';
+        --
+        vEK.FA_NR     := vFagPrjRec.vFag.FA_NR;
+        vEK.AG_ID     := vFagPrjRec.vFag.AG_ID;
+
+        -- take new terms into Fag
+        vFagPrjRec.vFag.termin_soll       := NVL(vTlg.PoStepDate(vIdx).PoStepDueDate
+                                               , vFagPrjRec.vFag.termin_soll) ;
+        vFagPrjRec.vFag.termin_von        := NVL(vTlg.PoStepDate(vIdx).PoStepFromDate
+                                               , vFagPrjRec.vFag.termin_von);
+        vFagPrjRec.vFag.termin_einplanung := NVL(vTlg.PoStepDate(vIdx).PoStepPlanDate
+                                               , vFagPrjRec.vFag.termin_einplanung);
+
+        -- C. Wandrei / J. Gasse 2013-07-29: increase version only in case of PRIO was changed.
+        IF (vFagPrjRec.vFag.Prio != NVL(vTlg.PoStepDate(vIdx).PoStepPrio, vFagPrjRec.vFag.Prio))
+        THEN
+          vFagPrjRec.vFag.Prio    := NVL(vTlg.PoStepDate(vIdx).PoStepPrio
+                                       , vFagPrjRec.vFag.Prio);
+          vFagPrjRec.vFag.Version := NVL(vFagPrjRec.vFag.Version,0)+1;
+        END IF;
+
+        tabFAG.upd (vFagPrjRec.vFag);
+        --
+      EXCEPTION
+        WHEN OTHERS THEN
+          IF gloErrPrj.loopOnSqlCode(SQLCODE) THEN
+            RAISE;
+          END IF;
+          -- all other exceptions are handled by logging error message and stack
+          gloLogPrj.err ('!!! error: '||SQLERRM, LOCATION);
+          gloLogPrj.err ('!!! FA_NR: '||vFauPrjRec.vFau.FA_Nr, LOCATION);
+          gloLogPrj.err (dbms_utility.format_error_backtrace, LOCATION);
+          ROLLBACK TO SAVEPOINT_POSTEP;
+      END;
+    END LOOP;  -- cntFauTerm
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPoPrj.PoDatePost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPoDate;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoPrioChange
+--
+-- DESCRIPTION: changing a list of production orders (insert, update or delete)
+--
+-- HISTORY:     Hau 07.07.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPoPrioChange(
+  pi_TlgType  IN gloTlg.typTlgType,
+  pi_TlgData  IN gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgMatAllocation';
+  vTlg tlgAPSxPES.TPoPrioChange;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAU';
+  vFauPrjRec      gloDefPrj.typFauPrjRec;
+  vAE             AUFTRAGSEREIGNIS%ROWTYPE;
+
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPoPrj.PoPrioChangePre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    --
+    -- loop over all affected production orders
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoPrioChange,'0')) LOOP
+      gloLogprj.trace ('  PoPrioChange Idx: '||vIdx||' of '||vTlg.CntPoPrioChange
+        ||':  faNr/version/status/status_old: '|| vTlg.PoPrioChangeData(vIdx).PoId
+        ||' / '|| vTlg.PoPrioChangeData(vIdx).Version
+        ||' / '|| vTlg.PoPrioChangeData(vIdx).Priority
+        ||' / '|| vTlg.PoPrioChangeData(vIdx).PriorityOld||' / ', LOCATION);
+      --
+      -- initialize FAU
+      vFauPrjRec := NULL;
+      -- read FAU to Tlg.faNr
+      IF vTlg.PoPrioChangeData(vIdx).PoId  IS NOT NULL  THEN
+        entFAU.sel (vTlg.PoPrioChangeData(vIdx).PoId, vFauPrjRec);
+      ELSE
+        -- rollback if key is empty
+        GloErr4POL.RaiseFAUNotExist(vTlg.PoPrioChangeData(vIdx).PoId);
+      END IF;
+      --
+      -- production order event context
+      vEK.AUSLOESER := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+      vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+      vEK.SUBSYSTEMID := entEreignis.getNewSubsystemId;
+      vEK.BEMERKUNG := 'Changed by APS';
+      --
+      vEK.BEREICH   := vFauPrjRec.vFau.BEREICH;
+      vEK.FA_NR     := vFauPrjRec.vFAU.FA_NR;
+      --
+      --call to change Prio
+      FauPrio(vTlg.PoPrioChangeData(vIdx).Priority
+            , vTlg.PoPrioChangeData(vIdx).Version, vFauPrjRec, vEK, vAE);
+      --
+    END LOOP;  -- cntFauStat
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPoPrj.PoPrioChangePost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPoPrioChange;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoIndexAggregation
+--
+-- DESCRIPTION: changing index aggregation of production order steps
+--
+-- HISTORY:     Hau 27.11.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPoIndexAggregation(
+  pi_TlgType  IN  gloTlg.typTlgType,
+  pi_TlgData  IN  gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoIndexAggregation';
+  vTlg  tlgAPSxPES.TPoIndexAggregation;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  --
+  --vEK             gloDefPrj.typEreigniskontextPrj;
+  --vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAG';
+  vFagPrjRec      gloDefPrj.typFagPrjRec;
+  --vAE             AUFTRAGSEREIGNIS%ROWTYPE;
+
+BEGIN
+  -- load data from telegram
+  --gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- vEK.Ausloeser := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+  -- ....
+  --
+  gloLogprj.trace ('  CntIndexAggrId: '||vTlg.CntPoIndexAggregation||' / '
+                   , LOCATION);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPoPrj.PoIndexAggregationPre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all affected production order steps
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.CntPoIndexAggregation,'0')) LOOP
+      gloLogprj.trace ('  IndexAggrId ('||vIdx||' of '
+        ||vTlg.CntPoIndexAggregation||':  '
+        ||vTlg.PoIndexAggregationData(vIdx).IndexAggregationId
+        ||' with  change type : '|| vTlg.PoIndexAggregationData(vIdx).changeType
+        ||' / ', LOCATION);
+      --
+      FOR vIdy IN 1 ..to_number(NVL(vTlg.PoIndexAggregationData(vIdx).CntPoIndexAggregationEntry,'0')) LOOP
+        gloLogprj.trace ('  PoStep ('||vIdy||' of '
+          ||vTlg.PoIndexAggregationData(vIdx).CntPoIndexAggregationEntry
+          ||'PoId/_StepId: '
+          ||vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoId
+          ||'/ '
+          ||vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoStepId
+          ||' / ', LOCATION);
+        --
+        -- read FAG to Tlg.faNr/AgId
+        IF vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoId  IS NOT NULL
+           AND vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoStepId  IS NOT NULL  THEN
+          entFAG.sel (vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoId
+                    , vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoStepId
+                    , vFagPrjRec);
+        ELSE
+          -- rollback if key is empty
+          GloErr4PES.RaiseFAGNotExist(
+            vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoId,
+            vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoStepId);
+        END IF;
+        --
+        -- check current version
+        vVersion := vFagPrjRec.vFag.Version;
+        kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+          , pi_VERSIONOLD =>
+              vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).Version
+          , pi_KEY =>
+              vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoId||'/'||
+              vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoStepId
+          , pi_TableName => vTableName);
+        --
+        -- update FAG
+        -- no difference between Change_Type 'INDEX-AGGR-INS', '..-UPD', '..-DEL'
+        vFagPrjRec.vFag.Aggr_Index_Id
+          := vTlg.PoIndexAggregationData(vIdx).IndexAggregationId;
+        vFagPrjRec.vFag.Aggr_Index_Folge
+          := vTlg.PoIndexAggregationData(vIdx).PoIndexAggregationEntry(vIdy).PoStepIndexOrderNumber;
+        entFAG.upd (vFagPrjRec);
+      --
+      END LOOP;  -- CntPoIndexAggregationEntry
+    END LOOP;  -- CntPoIndexAggregation
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPoPrj.PoIndexAggregationPost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPoIndexAggregation;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgPoAggregation
+--
+-- DESCRIPTION: changing aggregation of production order
+--
+-- HISTORY:     Hau 27.11.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgPoAggregation(
+  pi_TlgType  IN  gloTlg.typTlgType,
+  pi_TlgData  IN  gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgPoAggregation';
+-- TODO: interface
+  vTlg tlgAPSxPES.TPoAggregation;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  --
+  --vEK             gloDefPrj.typEreigniskontextPrj;
+  --vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAG';
+  vFagPrjRec      gloDefPrj.typFagPrjRec;
+  --vAE             AUFTRAGSEREIGNIS%ROWTYPE;
+
+BEGIN
+  -- load data from telegram
+  --gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  -- vEK.Ausloeser := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+  -- ...
+  --
+  gloLogprj.trace ('  ChangeType: '||vTlg.ChangeType||' /  CntIndexAggrId: '||vTlg.NewItems.CntPo||' / '
+                   , LOCATION);
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPoPrj.PoAggregationPre(vTlg, bExecStdArb);
+  --
+  IF bExecStdArb  THEN
+    --
+    -- loop over all affected production order steps
+-- TODO: booking
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.NewItems.CntPo,'0')) LOOP
+      gloLogprj.trace ('  IndexAggrId ('||vIdx||' of '
+        ||vTlg.NewItems.CntPo||':  '
+        ||' / ', LOCATION);
+      --
+      gloLogprj.warn ('!!! PoAggregation not yet implemented ', LOCATION);
+
+    END LOOP;  -- CntPoIndexAggregation
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPoPrj.PoAggregationPost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgPoAggregation;
+
+-- ===========================================================================
+-- PROCEDURE:   processTlgFagParm
+--
+-- DESCRIPTION: changing data of production order step
+--
+-- HISTORY:     Hau 17.07.2008
+--
+-- ===========================================================================
+PROCEDURE processTlgFagParm(
+  pi_TlgType  IN  gloTlg.typTlgType,
+  pi_TlgData  IN  gloTlg.typTlgData,
+  pi_Date     IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'processTlgFagParm';
+  vTlg tlgAPSxPES.TFagParm;
+  vTlgData gloTlg.typTlgData := pi_TlgData;
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+  vTlgHead tlgAPSxPES.TTypeHead;
+  vMsgBuf         tc_csvBuf2.TBuffer;
+  vMsgIdAnswer    PLS_INTEGER;
+  bExecStdArb     BOOLEAN := TRUE;
+  vVersion        NUMBER;
+  --
+  vEK             gloDefPrj.typEreigniskontextPrj;
+  vEAttr_L        gloDef.typEreignisAttr_L;
+  vTableName      VARCHAR2(64) := 'FAG';
+  vFagPrjRec      gloDefPrj.typFagPrjRec;
+  
+  
+  vFauPrjRec      gloDefPrj.typFauPrjRec;
+  vFAU            FAU%ROWTYPE;
+  vTap            TAP%ROWTYPE;
+  vTimeDiff       TIME_DIFFERENCE.DIFF_VALUE%TYPE;
+BEGIN
+  -- load data from telegram
+  gloLogPrj.trace('->',LOCATION);
+  tc_stream.readFromCLOB(gloTlg.getCLOBData(), vMsgBuf);
+  tlgAPSxPES.load(vMsgBuf, vTlg);
+  gloTlg.setTlgInfo(vTlgInfo);
+  --
+  -- init transaction
+  vTlgHead := vTlg.Head;
+  kmpAPSxPES.inittransaction (vTlgHead);
+  gloLogprj.trace ('  Session/Telegram/Client/Request: '
+    || kmpAPSDef.SESSIONID||' / '||kmpAPSDef.TELEGRAMID
+    ||' / '||kmpAPSDef.CLIENTID||' / '||kmpAPSDef.REQUESTID, LOCATION);
+  --
+  --
+  --    dlgToolsPESprj.copyrEKprj2EKprj(pi_Ereigniskontext, vEK);
+  --    dlgToolsPES.copytEA2EreignisAttr_L(entDynMerkmalPES.Partner_BDE,
+  --      pi_Ereignisattribute, vEAttr_L);
+  -- vEK.Ausloeser := NVL(vEK.Ausloeser, entEreignisPESprj.ACTIVATOR_ORDERMGT_D);
+  -- ...
+  --
+  -- call pre-handler for project
+  kmpAPSxPESPoPrj.FagParmPre(vTlg, bExecStdArb);
+
+
+
+  --
+  IF bExecStdArb  THEN
+    --
+
+--<todo> must be revised -> telegram description is not clear
+  --  NULL;
+
+    -- loop over all affected production order steps
+    FOR vIdx IN 1 ..to_number(NVL(vTlg.cntFagParm,'0')) LOOP
+     gloLogprj.trace ('  FagParm Idx: '||vIdx||' of '||vTlg.cntFagParm
+        ||':  faNr/agId/version: '|| vTlg.FagParmType(vIdx).faNr
+        ||' / '|| vTlg.FagParmType(vIdx).agId||' / '|| vTlg.FagParmType(vIdx).version
+        ||'  termin_soll/_von/_bis/_einplanung: '
+        ||' / '|| to_char(vTlg.FagParmType(vIdx).termin_soll, gloTime.STD_DATEMASK)
+        ||' / '|| to_char(vTlg.FagParmType(vIdx).termin_von, gloTime.STD_DATEMASK)
+        ||' / '|| to_char(vTlg.FagParmType(vIdx).termin_bis, gloTime.STD_DATEMASK)
+        ||' / '|| to_char(vTlg.FagParmType(vIdx).termin_einplanung, gloTime.STD_DATEMASK)
+        ||'  flag_term/prio: ' || vTlg.FagParmType(vIdx).flag_term
+        ||' / '|| vTlg.FagParmType(vIdx).prio||' / ', LOCATION);
+      --
+      -- initialize FAG
+      vFagPrjRec := NULL;
+      -- read FAG to Tlg.faNr
+      IF vTlg.FagParmType(vIdx).faNr  IS NOT NULL  THEN
+        entFAG.sel (vTlg.FagParmType(vIdx).faNr
+          , vTlg.FagParmType(vIdx).agId, vFagPrjRec);
+      ELSE
+        -- rollback if key is empty
+        GloErr4PES.RaiseFAGNotExist(vTlg.FagParmType(vIdx).faNr
+          , vTlg.FagParmType(vIdx).agId);
+      END IF;
+      --
+      -- check current version
+      vVersion := vFagPrjRec.vFag.Version;
+      kmpAPSxPES.checkVersion ( pi_VERSIONACT => vVersion
+                   , pi_VERSIONOLD => vTlg.FagParmType(vIdx).version
+                   , pi_KEY => vTlg.FagParmType(vIdx).faNr
+                   , pi_TableName => vTableName);
+      --
+      --production order event context
+  --TODO: woher?    vEK.BEREICH   := vFagPrjRec.vFag.BEREICH;
+      vEK.FA_NR     := vFagPrjRec.vFag.FA_NR;
+      vEK.SUBSYSTEM := gloDefPES.SUBSYSTEM_APS;
+      vEK.SUBSYSTEMID := NULL;
+      -- set project specifically
+      vEK.AUSLOESER := 'APS';
+      vEK.BEMERKUNG := 'Changed by APS';
+      --
+      -- take new terms into FAG
+      vFagPrjRec.vFag.termin_soll       := NVL(vTlg.FagParmType(vIdx).termin_soll
+                                            , vFagPrjRec.vFag.termin_soll);
+      vFagPrjRec.vFag.termin_von        := NVL(vTlg.FagParmType(vIdx).termin_von
+                                            , vFagPrjRec.vFag.termin_soll);
+      vFagPrjRec.vFag.termin_bis        := NVL(vTlg.FagParmType(vIdx).termin_von
+                                            , vFagPrjRec.vFag.termin_bis);
+      vFagPrjRec.vFag.termin_einplanung := NVL(vTlg.FagParmType(vIdx).termin_einplanung
+                                            , vFagPrjRec.vFag.termin_einplanung);
+      vFagPrjRec.vFag.flag_term         := NVL(vTlg.FagParmType(vIdx).flag_term
+                                            , vFagPrjRec.vFag.flag_term);
+      vFagPrjRec.vFag.prio              := NVL(vTlg.FagParmType(vIdx).prio
+                                            , vFagPrjRec.vFag.prio);
+
+  -- TODO: wer setzt wann die FAG.Version hoch? kmpPOL.updateFAG offensichtlich NICHT!
+  -- TODO: bei welchen Terminabweichungen/Toleranzen soll NICHT gespeichert werden?
+
+      -- update PO step
+      kmpPOL.updateFAG(vFagPrjRec,vEK,vEAttr_L);
+
+
+
+      --lchang 2013-11-26
+
+      tabFau.sel(vTlg.FagParmType(vIdx).faNr,vFAU);
+      tabTap.sel(vFAU.AU_NR,vFAU.TAPVERSION,vTap);
+
+      tabFau.sel(vTlg.FagParmType(vIdx).faNr,vFauPrjRec.vFau);
+
+      IF vFagPrjRec.vFag.AGTYP IN(AGTYP_RTS)
+         AND vTap.ERPSOTYPE IN(SOTYP_ZSA)  THEN
+
+
+        IF vFAU.F_STATUS IN(entFauPESprj.FAU_F_STATUS_BR) THEN
+
+          IF vFAU.FORECAST_DATE IS NULL THEN
+
+
+            vFauPrjRec.vFau.FORECAST_DATE := vFagPrjRec.vFag.termin_bis;
+
+            KmpPol.updateFAU( pi_FAUPrj    =>     vFauPrjRec,
+                              pio_EK       =>     vEK,
+                              pi_EAttr_L   =>     vEAttr_L
+                             );
+            --TODO:KmpSAPGenPrj.send();
+
+          ELSE
+            --TODO: check the difference with vFagPrjRec.vFag.termin_bis IF > 1 DAY THEN SEND TELEGRAM  to sap
+            SELECT DIFF_VALUE INTO vTimeDiff FROM TIME_DIFFERENCE WHERE ID='RTS_FORE' ;
+
+            IF ABS(TO_NUMBER(vFagPrjRec.vFag.termin_bis-vFAU.FORECAST_DATE))>vTimeDiff THEN
+
+              vFauPrjRec.vFau.FORECAST_DATE := vFagPrjRec.vFag.termin_bis;
+              KmpPol.updateFAU( pi_FAUPrj    =>     vFauPrjRec,
+                                pio_EK       =>     vEK,
+                                pi_EAttr_L   =>     vEAttr_L
+                             );
+               --kmpSApGENPrj.callsend();--SEND SOIUPDATE TO SAP
+
+            END IF;
+
+          END IF;
+
+        END IF;
+
+
+      END IF;
+
+      --
+      --
+    END LOOP;  -- cntFagParm
+
+    --
+  ELSE
+    gloLogPrj.trace('-> skip standard booking !',LOCATION);
+  END IF;  -- bExecStdArb
+  --
+  -- call post-handler for project
+  kmpAPSxPESPoPrj.FagParmPost(vTlg, bExecStdArb);
+  --
+  -- generate answer telegramm
+  kmpAPSAnswer.genAnswer4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+  gloTlgConsumerPrj.vgReturnValue := vMsgIdAnswer;
+  gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+  --
+  -- exit transaction
+  kmpAPSxPES.exittransaction (vTlgHead);
+  gloLogPrj.trace('<-',LOCATION);
+  --
+EXCEPTION
+  WHEN OTHERS THEN
+    IF GloErrPrj.LoopOnSQLCode(SQLCODE) THEN
+      RAISE;
+    ELSE
+      kmpAPSAnswer.genException4APS(kmpAPSDef.SESSIONID, vMsgIdAnswer);
+      gloLog.trace('msgId for answertelegram: '||vMsgIdAnswer,LOCATION);
+      -- rollback is performed by APSALS in synchronous mode
+      kmpAPSxPES.exittransaction (vTlgHead);
+    END IF;
+END processTlgFagParm;
+
+-- ===========================================================================
+-- PROCEDURE:   ErrorHandler
+--
+-- DESCRIPTION:
+--
+-- HISTORY:     Generated on Fri May 09 08:42:45 CEST 2008
+--
+-- ===========================================================================
+PROCEDURE ErrorHandler(
+  pi_SQLCode    IN  INTEGER,
+  pi_ErrMesg    IN  VARCHAR2,
+  pi_TlgType    IN  gloTlg.typTlgType,
+  pi_Data       IN  gloTlg.typTlgData,
+  pi_DTCreated  IN  DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME||'ErrorHandler';
+  vMsgIdAnswer  PLS_INTEGER;
+BEGIN
+  gloLogPRJ.err('Error <'||pi_SQLCode||'> when handling TlgType <'
+    || pi_TlgType ||'>.', LOCATION);
+  gloLogPRJ.err('Error message: '|| pi_ErrMesg ||'>.', LOCATION);
+END ErrorHandler;
+
+END kmpAPSxPESPoArbPrj;
+/

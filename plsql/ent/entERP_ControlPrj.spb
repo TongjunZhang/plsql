@@ -1,0 +1,198 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date:: 2013-11-28 18:20:12 +0800 #$ $Revision: 1252 $
+entERP_ControlPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     entERP_ControlPrj
+--
+-- DESCRIPTION: User exit for handling to table ERP_Control
+--
+-- HISTORY:     moer 2010-06-22 create
+--                              move functions from entERP_Control
+--
+-- =========================================================================
+
+-- local constants
+-- ---------------
+
+PACKNAME  CONSTANT gloLog.typLocation := 'entERP_ControlPrj.';
+
+-- local types
+-- -----------
+
+-- local variables
+-- ----------------
+
+-- =========================================================================
+--
+-- PROCEDURE:    getECToHeaderTlgMsgId
+--
+-- DESCRIPTION:  get ERP_CONTROL row to TlsgMsgId from header structure
+--               e.g. for SAPT_SAPHEADER
+--
+--
+-- HISTORY:      wf 2007-08-05  created
+--               wf 2011-06-12  renamed, add pi_Sytsem
+--
+-- @param pi_TlgMsgId   string for header TlgMsgId e.g. SAPT_SAPHEADER.TlgMsgID%TYPE
+--
+-- @param po_ECrow      ERP_CONTROL row
+-- @param pi_TlgName    message name to identify a destinct haeder, Default NULL
+-- @param pi_System     used DDsystem with the interface handling, Default NULL
+--
+--
+-- @throws  GloErr4GLO.raiseRowNotExist   if header structure does not exit
+-- @throws  GloErr4GLO.raiseTooManyRow    if more than one header was found
+--
+--
+--==========================================================================
+PROCEDURE getECToHeaderTlgMsgId(
+  pi_TlgMsgId IN   VARCHAR2
+ ,po_ECrow    OUT  ERP_CONTROL%ROWTYPE
+ ,pi_TlgName  IN   ERP_CONTROL.MessageType%TYPE DEFAULT NULL
+ ,pi_System   IN   DD_VLSYSTEM.DDSYSTEM%TYPE    DEFAULT NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getECToHeaderTlgMsgId';
+  vEC        ERP_CONTROL%ROWTYPE ;
+ -- vSAPHeader SAPT_SAPHEADER%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('TlgMsgId <'|| pi_TlgMsgId ||'>', LOCATION);
+
+  -- <<< SIBB-CUSTOMIZE >>>
+
+
+--  -- evaluate the Partner System
+--  -- ---------------------------
+--  IF pi_System = gloPrj.SYSTEM_SAP
+--  THEN
+--
+--  BEGIN
+--    SELECT * INTO vSAPHeader
+--      FROM SAPT_SAPHEADER
+--     WHERE TLGID = pi_TlgMsgId
+--       AND ROWNUM = 1;   --in case of re-sending several times
+--
+--  EXCEPTION
+--    WHEN NO_DATA_FOUND THEN
+--      GloErr4GLO.raiseRowNotExist(pi_TABLE      => 'SAPT_SAPHEADER',
+--                                  pi_PRIMARYKEY => 'TLGMSGID <' ||
+--                                                   pi_TlgMsgId  || '>');
+--    WHEN TOO_MANY_ROWS THEN
+--      GloErr4GLO.raiseTooManyRows(pi_TABLENAME  => 'SAPT_SAPHEADER',
+--                                  pi_PRIMARYKEY => 'TLGMSGID <' ||
+--                                                   pi_TlgMsgId  || '>');
+--  END ;
+--
+----  ELSE
+----    GloErr4GLO.raiseInvalidParamValue(
+----      pi_WERT         => pi_System,
+----      pi_PARAMETERBEZ => 'pi_System');
+----  END IF;
+
+
+--  -- update ERP_CONTROL for telegram acknowledged
+--  tabERP_CONTROL.sel(vSAPHeader.ControlId, vEC);
+--
+  po_ECrow := vEC;
+
+  gloLogPrj.traceOut('vEC.ControlId <'|| vEC.ControlId ||'>', LOCATION);
+END getECToHeaderTlgMsgId; -- ==============================================
+
+-- =========================================================================
+--
+-- FUNCTION:    getText2TCQState
+--
+-- DESCRIPTION:  retuns text value to TCQ state definitions
+--
+--
+-- EXCEPTION:   none
+--
+-- HISTORY:     wf 2009-08-19 created
+--
+-- =========================================================================
+FUNCTION getText2TCQState(
+  pi_TCQState   IN  INTEGER
+)
+RETURN  VARCHAR2
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'getText2TCQState';
+  vText  VARCHAR2(20) := NULL;
+
+BEGIN
+--  gloLogPrj.traceIn(' ', LOCATION);
+
+  CASE (pi_TCQState)
+  WHEN '1' THEN
+    vText := 'READY';
+
+  WHEN '2' THEN
+    vText := 'PROCESSED';
+
+  WHEN '3' THEN
+    vText := 'EXPIRED';
+
+--  WHEN '4' THEN
+--    vText := '4';     not used
+
+  WHEN '5' THEN
+    vText := 'ERROR';
+
+  WHEN '6' THEN
+    vText := 'NOT TO BE SENT';
+  WHEN '7' THEN
+    vText := 'PENDING';
+
+  ELSE
+    vText := 'unknown <' || pi_TCQState ||'>';
+  END CASE;
+
+--  gloLogPrj.traceOut(' vText <'|| glo.to_Varchar(vText)|| '>', LOCATION);
+  RETURN (vText);
+END getText2TCQState; -- ==================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    init
+--
+-- DESCRIPTION:  fills in project specific basic values to structure of ERP_CONTROL
+--
+--
+-- HISTORY:      wf 2011-10-26  created
+--
+-- @param pio_ERP_CONTROL   control entry to be initialized
+-- @param pi_EK             event context used for initializing (default NULL)
+--
+-- @throws none
+--
+--==========================================================================
+PROCEDURE init(
+  pio_ERP_CONTROL IN OUT ERP_CONTROL%ROWTYPE
+ ,pi_EK           IN     gloDefPrj.typEreigniskontextPrj  DEFAULT NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'init';
+  vEC            ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  vEC             := pio_ERP_CONTROL;
+  -- <<< SIBB-CUSTOMIZE >>>
+  vEC.FA_NR       := pi_EK.FA_NR;
+
+  pio_ERP_CONTROL := vEC;
+
+  gloLogPrj.traceOut('<-- controlId <'||pio_ERP_CONTROL.ControlID||'>', LOCATION);
+
+END init; --================================================================
+
+
+-- =========================================================================
+END entERP_ControlPrj;
+
+
+
+/
+

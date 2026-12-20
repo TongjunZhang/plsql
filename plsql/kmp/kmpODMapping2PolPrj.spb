@@ -1,0 +1,135 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: xpeng $ $Date: 2013-12-10 01:16:24 +0800 (周二, 10 十二月 2013) $ $Revision: 1362 $
+kmpODMapping2PolPrj AS
+-- ===========================================================================
+-- Copyright (C) 2013 PSI Metals
+--
+-- PACKAGE:      kmpODMapping2PolPrj
+--
+-- DESCRIPTION:
+--
+-- HISTORY:      xp 2013-12-06 created
+--
+-- ===========================================================================
+
+-- Globale Konstanten
+-- ==================
+PACKNAME CONSTANT gloLog.typLocation := 'kmpODMapping2PolPrj.';
+
+
+
+-- Lokale Routinen
+-- ==================
+
+-- =========================================================================
+--
+-- PROCEDURE:    L_mappingPOLineOperation
+--
+-- DESCRIPTION:  since job_id/resource in OD is difficult to change, make a
+--               tricky mapping
+--
+-- HISTORY:      2013-12-04 xp created
+--
+-- =========================================================================
+PROCEDURE mappingPOLineOperation(
+  pio_POLineOperation  IN OUT  tabODT_POLineOperation.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'mappingPOLineOperation';
+
+BEGIN
+  gloLogPrj.traceIN('BEGIN', LOCATION);
+
+
+
+  FOR vi IN 1..pio_POLineOperation.COUNT LOOP
+
+    gloLogPrj.traceOut('A i LINE/WORKCENTER:'||vi||' '||pio_POLineOperation(vi).LINE||'/'||pio_POLineOperation(vi).WORKCENTER, LOCATION);
+
+    --LINE -> anlage
+    IF pio_POLineOperation(vi).LINE = 'DISP' THEN
+      pio_POLineOperation(vi).LINE := 'RTS';
+    ELSIF pio_POLineOperation(vi).LINE = 'PKG1' THEN                       --  to be deleted xp
+      pio_POLineOperation(vi).LINE := 'PGK1';                              --  to be deleted xp
+
+    END IF;
+
+    --workcenter -> anlage
+    IF pio_POLineOperation(vi).WORKCENTER = 'DISP' THEN
+      pio_POLineOperation(vi).WORKCENTER := 'RTS';
+    ELSIF pio_POLineOperation(vi).WORKCENTER = 'PKG1' THEN                --  to be deleted xp
+      pio_POLineOperation(vi).WORKCENTER := 'PGK1';                       --  to be deleted xp
+
+    END IF;
+
+    gloLogPrj.traceOut('B i LINE/WORKCENTER:'||vi||' '||pio_POLineOperation(vi).LINE||'/'||pio_POLineOperation(vi).WORKCENTER, LOCATION);
+
+  END LOOP;
+
+
+
+  gloLogPrj.traceOut('END', LOCATION);
+
+END mappingPOLineOperation;
+-- =========================================================================
+--
+-- PROCEDURE:    L_mappingPOOperation
+--
+-- DESCRIPTION:  since job_id/resource in OD is difficult to change, make a
+--               tricky mapping
+--
+-- HISTORY:      2013-12-04 xp created
+--
+-- =========================================================================
+PROCEDURE mappingPOOperation(
+  pio_POOperation  IN OUT  tabODT_POOperation.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'mappingPOOperation';
+
+BEGIN
+  gloLogPrj.traceIN('BEGIN', LOCATION);
+
+
+
+  FOR vi IN 1..pio_POOperation.COUNT LOOP
+
+    gloLogPrj.traceOut('A i CONTROLKEY/WORKCENTER:'||vi||' '||pio_POOperation(vi).CONTROLKEY||'/'||pio_POOperation(vi).WORKCENTER, LOCATION);
+
+    --controlkey -> agtyp
+    IF pio_POOperation(vi).CONTROLKEY = 'PLTCM1' THEN
+      pio_POOperation(vi).CONTROLKEY := 'PLTCM';
+    ELSIF pio_POOperation(vi).CONTROLKEY = 'CGL1' THEN
+      pio_POOperation(vi).CONTROLKEY := 'CGL';
+    ELSIF pio_POOperation(vi).CONTROLKEY IN ('RCL1','RCL2') THEN
+      pio_POOperation(vi).CONTROLKEY := 'RCL';
+    ELSIF pio_POOperation(vi).CONTROLKEY = 'PGK1' THEN
+      pio_POOperation(vi).CONTROLKEY := 'PKG';
+    ELSIF pio_POOperation(vi).CONTROLKEY = 'RFD_DISP' THEN
+      pio_POOperation(vi).CONTROLKEY := 'RTS';
+    ELSIF pio_POOperation(vi).CONTROLKEY = 'SSC1' THEN
+      pio_POOperation(vi).CONTROLKEY := 'SSC';
+    END IF;
+
+    --workcenter -> anlage
+    IF pio_POOperation(vi).WORKCENTER = 'CAL1' THEN
+      pio_POOperation(vi).WORKCENTER := 'mCAL1';
+    ELSIF pio_POOperation(vi).WORKCENTER = 'DISP' THEN
+      pio_POOperation(vi).WORKCENTER := 'RTS';
+
+    ELSIF pio_POOperation(vi).WORKCENTER = 'PKG1' THEN         -- to be deleted xp
+      pio_POOperation(vi).WORKCENTER := 'PGK1';
+    END IF;
+
+    gloLogPrj.traceOut('B i CONTROLKEY/WORKCENTER:'||vi||' '||pio_POOperation(vi).CONTROLKEY||'/'||pio_POOperation(vi).WORKCENTER, LOCATION);
+
+  END LOOP;
+
+
+
+  gloLogPrj.traceOut('END', LOCATION);
+
+END mappingPOOperation;
+
+-- ===========================================================================
+END kmpODMapping2PolPrj;

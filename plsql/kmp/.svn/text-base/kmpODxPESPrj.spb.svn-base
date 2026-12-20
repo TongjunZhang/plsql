@@ -1,0 +1,4794 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author$ $Date::                            $ $Revision$
+kmpODxPESPrj AS
+-- =========================================================================
+--
+-- Copyright (C) 2009 PSI BT
+--
+-- PACKAGE:     kmpODxPESPrj
+--
+-- DESCRIPTION:  Interface between Order Dressing and PSImetals Master Data component.
+--
+-- HISTORY:     A.Turkot 2012-06-05 First implementation
+--
+-- =========================================================================
+
+-- Local constants
+-- ---------------
+PACKNAME CONSTANT VARCHAR2(33) := 'kmpODxPESPrj.';
+
+-- Local types
+-- -----------
+--TYPE typeGrade IS TABLE OF OD_GRADE_V%ROWTYPE;
+TYPE typePPCDomainData        IS TABLE OF PPC_MD_DOMAINS%ROWTYPE;
+TYPE typePPCDomainValueData   IS TABLE OF PPC_MD_DOM_VALUES%ROWTYPE;
+
+TYPE typTabMat IS TABLE OF MAT%ROWTYPE INDEX BY MAT.BEZEICHNUNG%TYPE;
+
+INPUT_MATERIAL  CONSTANT VARCHAR2(10) := 'INPUT';
+OUTPUT_MATERIAL CONSTANT VARCHAR2(10) := 'OUTPUT';
+
+-- Local variables
+-- ---------------
+--
+-- ===========================================================================
+--
+-- FUNCTION:    L_getLastSynchTime
+--
+-- DESCRIPTION: retrieve the timestamp of the last synchronization process
+--
+-- PARAMETERS:
+-- @return      timestamp of the last synchronization process.
+--
+-- HISTORY:     A.Turkot 2012-06-05 First implementation
+--
+-- ===========================================================================
+FUNCTION L_getLastSynchTime
+RETURN DATE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_getLastSynchTime';
+  vLastUpdate DATE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  --vLastUpdate := OD_STARTUP; -- test
+  vLastUpdate := NULL; -- test
+
+  gloLogPrj.traceOut('vLastUpdate <' || vLastUpdate || '>', LOCATION);
+  RETURN (vLastUpdate);
+END L_getLastSynchTime; --====================================================
+
+-- ===========================================================================
+--
+-- PROCEDURE:   L_executeSQL
+--
+-- DESCRIPTION: executes dynamic SQL
+--
+-- PARAMETERS:
+-- @param       pi_SQL statement
+--
+-- HISTORY:     BGi 2012-06-25 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_executeSQL(
+   pi_SQL  IN VARCHAR2
+  ,pi_PAR1 IN VARCHAR2
+  ,pi_PAR2 IN VARCHAR2
+  ,pi_PAR3 IN VARCHAR2
+  ,pi_PAR4 IN VARCHAR2
+  ,pi_PAR5 IN VARCHAR2
+  ,pi_PAR6 IN VARCHAR2
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_executeSQL';
+
+BEGIN
+--  gloLogPrj.traceIn('pi_SQL <' || pi_SQL || '>', LOCATION);
+--
+--  gloLogPrj.trace('pi_PAR1 <' || pi_PAR1 || '>'
+--              || ' pi_PAR2 <' || pi_PAR2 || '>'
+--              || ' pi_PAR3 <' || pi_PAR3 || '>'
+--              || ' pi_PAR4 <' || pi_PAR4 || '>'
+--              || ' pi_PAR5 <' || pi_PAR5 || '>'
+--              || ' pi_PAR6 <' || pi_PAR6 || '>'
+--                 ,LOCATION);
+
+  EXECUTE IMMEDIATE pi_SQL USING
+    IN pi_PAR2, IN pi_PAR3, IN pi_PAR4, IN pi_PAR5, IN pi_PAR6;
+
+--  gloLogPrj.traceOut('Updated', LOCATION);
+
+  EXCEPTION
+    WHEN OTHERS THEN
+      -- do loopOnSQLCode to handle the exception
+      IF gloErrPRJ.loopOnSQLCode(SQLCODE) THEN
+        RAISE;
+      ELSE
+        gloLogPrj.err(sqlerrm, LOCATION);
+      END IF;
+
+  gloLogPrj.traceOut('', LOCATION);
+
+END L_executeSQL;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkUnit
+--
+-- DESCRIPTION: checks DD_VLUNIT and DD_VLUNIT
+--
+-- PARAMETER
+-- @param       pi_DateUnit   Unit
+-- @param       pi_DDsystem   DDsystem
+-- @param       pi_LoweCase   set to lower letter
+--
+-- HISTORY:     B. Gimbott 2012-11-20 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkUnit (
+   pio_DataUnit IN  OUT DD_VLUNIT.DATAUNIT%TYPE
+  ,pi_DDSystem  IN      DD_VLUNIT.DDSYSTEM%TYPE
+  ,pi_LoweCase  IN      BOOLEAN DEFAULT TRUE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkUnit';
+  vDD_VLUNIT        DD_VLUNIT%ROWTYPE;
+  vDD_VLUNITTEXT    DD_VLUNITTEXT%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('pio_DataUnit <'  || pio_DataUnit || '>'
+                || ' pi_DDSystem <'   || pi_DDSystem  || '>'
+                , LOCATION);
+
+  IF pio_DataUnit IS NULL THEN
+    gloLogPrj.traceOut('pio_DataUnit IS NULL', LOCATION);
+    RETURN;
+  END IF;
+
+  IF TRIM (pio_DataUnit) = '-' THEN
+    pio_DataUnit := NULL;
+    gloLogPrj.traceOut('pio_DataUnit = ''-'' -> set to NULL', LOCATION);
+    RETURN;
+  END IF;
+
+  IF pi_LoweCase THEN
+    pio_DataUnit := LOWER(pio_DataUnit);
+  END IF;
+
+  -- check unit
+  IF NOT tabDD_VLUNIT.exist(pio_DataUnit) THEN
+    tabDD_VLUNIT.init(vDD_VLUNIT);
+    vDD_VLUNIT.DATAUNIT     :=  pio_DataUnit;
+    vDD_VLUNIT.DDSYSTEM     :=  pi_DDSystem;
+    vDD_VLUNIT.FLAGISACTIVE :=  glo.FLAG_YES;
+    tabDD_VLUNIT.ins(vDD_VLUNIT,TRUE);
+  END IF;
+
+  -- english
+  IF NOT tabDD_VLUNITTEXT.exist(pio_DataUnit,'en') THEN
+    tabDD_VLUNITTEXT.init(vDD_VLUNITTEXT);
+    vDD_VLUNITTEXT.DATAUNIT         :=  pio_DataUnit;
+    vDD_VLUNITTEXT.LNGCODE          := 'en';
+    vDD_VLUNITTEXT.DDSYSTEM         :=  pi_DDsystem;
+    vDD_VLUNITTEXT.DISPLAYTEXT      :=  pio_DataUnit;
+    tabDD_VLUNITTEXT.ins(vDD_VLUNITTEXT);
+  END IF;
+
+  -- polish
+  IF NOT tabDD_VLUNITTEXT.exist(pio_DataUnit,'pl') THEN
+    tabDD_VLUNITTEXT.init(vDD_VLUNITTEXT);
+    vDD_VLUNITTEXT.DATAUNIT         :=  pio_DataUnit;
+    vDD_VLUNITTEXT.LNGCODE          := 'pl';
+    vDD_VLUNITTEXT.DDSYSTEM         :=  pi_DDsystem;
+    vDD_VLUNITTEXT.DISPLAYTEXT      :=  pio_DataUnit;
+    tabDD_VLUNITTEXT.ins(vDD_VLUNITTEXT);
+  END IF;
+
+  gloLogPrj.traceOut('Unit added <' || pio_DataUnit || '>', LOCATION);
+
+END L_checkUnit;
+--
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_loadElements
+--
+-- DESCRIPTION: load analysis elements from OD into MES Quality
+--
+-- PARAMETERS:
+-- @param       pi_LastConfig last synchronization date
+-- @param       pio_tANALYSIS grades to update
+--
+-- HISTORY:     BGi 2012-06-25 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_loadElements(
+  pi_MAT_ST  IN MAT_STGRADE%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_loadElements';
+  vSQL              VARCHAR2(4000);
+  vtELEMENT         typTabELEMENT;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  SELECT  D.CA_ID,D.CA_EL_NO,D.CEL_NO,
+          C.PAR_ID,
+          D.AIM_LOW_VALUE,D.AIM_HIGH_VALUE,D.LOW_VALUE,D.HIGH_VALUE,D.AIM_VALUE
+    BULK COLLECT INTO vtELEMENT
+    FROM  PPC_MD_CHEM_ELEMENTS C,
+          PPC_MD_CA_ELEMENTS D
+    WHERE D.CEL_NO  = C.CEL_NO
+    AND   D.CA_ID   = pi_MAT_ST.GRADE;
+
+  FOR vi IN 1..vtELEMENT.COUNT
+  LOOP
+    IF vtELEMENT(vi).PAR_ID = 'AS' THEN
+      vtELEMENT(vi).PAR_ID := 'ASS';
+    END IF;
+
+    vSQL := 'UPDATE MAT_STANALYSIS SET ' || vtELEMENT(vi).PAR_ID || '  = :VALUE'
+         || ' WHERE MAT_ST_ID = :MAT_ST_ID'
+         || ' AND MAT_ST_VERSION = :MAT_ST_VERSION'
+         || ' AND SUB_NR = :SUB_NR'
+         || ' AND ANAREF = :ANAREF';
+
+    L_executeSQL(vSQL
+                ,vtELEMENT(vi).PAR_ID
+                ,gloTxT.stringToNumber(vtELEMENT(vi).LOW_VALUE)
+                ,pi_MAT_ST.MAT_ST_ID
+                ,pi_MAT_ST.MAT_ST_VERSION
+                ,pi_MAT_ST.SUB_NR
+                ,entMat_StAnalysisPrj.ANAREF_LOW_VALUE);
+
+    L_executeSQL(vSQL
+                ,vtELEMENT(vi).PAR_ID
+                ,gloTxT.stringToNumber(vtELEMENT(vi).HIGH_VALUE)
+                ,pi_MAT_ST.MAT_ST_ID
+                ,pi_MAT_ST.MAT_ST_VERSION
+                ,pi_MAT_ST.SUB_NR
+                ,entMat_StAnalysisPrj.ANAREF_HIGH_VALUE);
+
+    L_executeSQL(vSQL
+                ,vtELEMENT(vi).PAR_ID
+                ,gloTxT.stringToNumber(vtELEMENT(vi).AIM_LOW_VALUE)
+                ,pi_MAT_ST.MAT_ST_ID
+                ,pi_MAT_ST.MAT_ST_VERSION
+                ,pi_MAT_ST.SUB_NR
+                ,entMat_StAnalysisPrj.ANAREF_AIM_LOW_VALUE);
+
+    L_executeSQL(vSQL
+                ,vtELEMENT(vi).PAR_ID
+                ,gloTxT.stringToNumber(vtELEMENT(vi).AIM_HIGH_VALUE)
+                ,pi_MAT_ST.MAT_ST_ID
+                ,pi_MAT_ST.MAT_ST_VERSION
+                ,pi_MAT_ST.SUB_NR
+                ,entMat_StAnalysisPrj.ANAREF_AIM_HIGH_VALUE);
+
+    L_executeSQL(vSQL
+                ,vtELEMENT(vi).PAR_ID
+                ,gloTxT.stringToNumber(vtELEMENT(vi).AIM_VALUE)
+                ,pi_MAT_ST.MAT_ST_ID
+                ,pi_MAT_ST.MAT_ST_VERSION
+                ,pi_MAT_ST.SUB_NR
+                ,entMat_StAnalysisPrj.ANAREF_AIM_VALUE);
+    END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+
+END L_loadElements;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_updateTapData
+--
+-- DESCRIPTION: update TAP data from L4 tables
+--
+-- PARAMETER
+-- @param       pio_TAUP  TAUP record to update
+--
+-- HISTORY:     B. Gimbott 2012-07-05 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_updateTapData (
+  pio_TAUP  IN  OUT TAUP%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_updateTapData';
+
+BEGIN
+  gloLogPrj.traceIn('pio_TAUP.AU_NR <'        || pio_TAUP.AU_NR        || '>'
+                 || 'pio_TAUP.TAUP_VERSION <' || pio_TAUP.TAUP_VERSION || '>'
+                 || 'pio_TAUP.SOIVERSION <'   || pio_TAUP.SOIVERSION   || '>'
+                    , LOCATION);
+
+  -- get transaction number
+  FOR vPARAM IN
+    (SELECT A.TRANSAKTION_NO, A.L4_SO_ID, A.L4_SOI_NO
+      FROM PPC_SOI_PAR_VALUES A,
+           PPC_SOI_PAR_VALUES B,
+           PPC_SOI_PAR_VALUES C
+      WHERE A.L4_SO_ID        = SUBSTR(pio_TAUP.AU_NR,1,10)
+      AND   A.PAR_ID          = entL4Prj.PARAMETER_ERPSOITYPE
+      AND   A.LOW_VALUE       = kmpERPxODPrj.ERPSOITYPE_SOI
+      AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+      AND   B.L4_SO_ID        = A.L4_SO_ID
+      AND   B.L4_SOI_NO       = A.L4_SOI_NO
+      AND   B.PAR_ID          = entL4Prj.PARAMETER_ERPSOI
+      AND   B.LOW_VALUE       = SUBSTR(pio_TAUP.AU_NR,11,6)
+      AND   C.TRANSAKTION_NO  = A.TRANSAKTION_NO
+      AND   C.L4_SO_ID        = A.L4_SO_ID
+      AND   C.L4_SOI_NO       = A.L4_SOI_NO
+      AND   C.PAR_ID          = entL4Prj.PARAMETER_SOIVERSION
+      AND   C.LOW_VALUE       = pio_TAUP.SOIVERSION)
+  LOOP
+    -- read PPC_SO_ITEMS
+    FOR vPPC_SO_ITEMS IN
+      (SELECT *
+        FROM PPC_SO_ITEMS
+        WHERE TRANSAKTION_NO  = vPARAM.TRANSAKTION_NO
+        AND   L4_SO_ID        = vPARAM.L4_SO_ID
+        AND   L4_SOI_NO       = vPARAM.L4_SOI_NO)
+    LOOP
+      pio_TAUP.PRODUCTID    := vPPC_SO_ITEMS.PRD_ID;
+      pio_TAUP.SOIUNIT      := vPPC_SO_ITEMS.UOM_ID;
+      pio_TAUP.SOIQUNATITY  := vPPC_SO_ITEMS.PRD_QTY;
+      EXIT;
+    END LOOP;
+
+    -- read PPC_SOI_PAR_VALUES
+    FOR vPPC_SOI_PAR_VALUES IN
+      (SELECT *
+        FROM PPC_SOI_PAR_VALUES
+        WHERE TRANSAKTION_NO  = vPARAM.TRANSAKTION_NO
+        AND   L4_SO_ID        = vPARAM.L4_SO_ID
+        AND   L4_SOI_NO       = vPARAM.L4_SOI_NO)
+    LOOP
+      IF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_CUSTOMER THEN
+        pio_TAUP.KUNDENNR := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_CUSTOMERSHORTNAME THEN
+        pio_TAUP.CUSTOMERSHORTNAME := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_CUSTOMERNAME THEN
+        pio_TAUP.CUSTOMERNAME := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_CUSTOMERADDR THEN
+        pio_TAUP.CUSTOMERADDR := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_CUSTOMERCOUNTRY THEN
+        pio_TAUP.CUSTOMERCOUNTRY := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_CUSTOMERMAIL THEN
+        pio_TAUP.CUSTOMERMAIL := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_CUSTOMERPHONE THEN
+        pio_TAUP.CUSTOMERPHONE := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENT THEN
+        pio_TAUP.RECIPIENT := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENTSHORTNAME THEN
+        pio_TAUP.RECIPIENTSHORTNAME := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENTNAME THEN
+        pio_TAUP.RECIPIENTNAME := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENTADDR THEN
+        pio_TAUP.RECIPIENTADDR := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENTCOUNTRY THEN
+        pio_TAUP.RECIPIENTCOUNTRY := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENTMAIL THEN
+        pio_TAUP.RECIPIENTMAIL := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENTPHONE THEN
+        pio_TAUP.RECIPIENTPHONE := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_RECIPIENT THEN
+        pio_TAUP.RECIPIENT := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_KVGR2 THEN
+        pio_TAUP.KVGR2 := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_ERPWERK THEN
+        pio_TAUP.ERPWERK := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_ERPSOTYPE THEN
+        pio_TAUP.ERPSOTYPE := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_ERPTEXT THEN
+        pio_TAUP.PRODUCTTEXT := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_ERPPRIO THEN
+        pio_TAUP.PRIORITY := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_SOIUT THEN
+        pio_TAUP.SOIUT := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_SOILT THEN
+        pio_TAUP.SOILT := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_updateTapData; --=======================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_updateTaupData
+--
+-- DESCRIPTION: update TAUP data from L4 tables
+--
+-- PARAMETER
+-- @param       pio_TAUP  TAUP record to update
+--
+-- HISTORY:     B. Gimbott 2012-07-05 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_updateTaupData (
+  pio_TAUP  IN  OUT TAUP%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_updateTaupData';
+
+BEGIN
+  gloLogPrj.traceIn('pio_TAUP.AU_NR <'        || pio_TAUP.AU_NR        || '>'
+                 || 'pio_TAUP.UPOS_NR <'      || pio_TAUP.UPOS_NR      || '>'
+                 || 'pio_TAUP.TAUP_VERSION <' || pio_TAUP.TAUP_VERSION || '>'
+                 || 'pio_TAUP.SLVERSION <'    || pio_TAUP.SLVERSION    || '>'
+                    , LOCATION);
+
+  -- get transaction number
+  FOR vPARAM IN
+    (SELECT A.TRANSAKTION_NO, A.L4_SO_ID, A.L4_SOI_NO
+      FROM PPC_SOI_PAR_VALUES A,
+           PPC_SOI_PAR_VALUES B,
+           PPC_SOI_PAR_VALUES C,
+           PPC_SOI_PAR_VALUES D
+      WHERE A.L4_SO_ID        = SUBSTR(pio_TAUP.AU_NR,1,10)
+      AND   A.PAR_ID          = entL4Prj.PARAMETER_ERPSOITYPE
+      AND   A.LOW_VALUE       = kmpERPxODPrj.ERPSOITYPE_SL
+      AND   B.TRANSAKTION_NO  = A.TRANSAKTION_NO
+      AND   B.L4_SO_ID        = A.L4_SO_ID
+      AND   B.L4_SOI_NO       = A.L4_SOI_NO
+      AND   B.PAR_ID          = entL4Prj.PARAMETER_ERPSOI
+      AND   B.LOW_VALUE       = SUBSTR(pio_TAUP.AU_NR,11,6)
+      AND   C.TRANSAKTION_NO  = A.TRANSAKTION_NO
+      AND   C.L4_SO_ID        = A.L4_SO_ID
+      AND   C.L4_SOI_NO       = A.L4_SOI_NO
+      AND   C.PAR_ID          = entL4Prj.PARAMETER_ERPSL
+      AND   C.LOW_VALUE       = pio_TAUP.UPOS_NR
+      AND   D.TRANSAKTION_NO  = A.TRANSAKTION_NO
+      AND   D.L4_SO_ID        = A.L4_SO_ID
+      AND   D.L4_SOI_NO       = A.L4_SOI_NO
+      AND   D.PAR_ID          = entL4Prj.PARAMETER_SLVERSION
+      AND   D.LOW_VALUE       = pio_TAUP.SLVERSION)
+  LOOP
+    -- read PPC_SO_ITEMS
+    FOR vPPC_SO_ITEMS IN
+      (SELECT *
+        FROM PPC_SO_ITEMS
+        WHERE TRANSAKTION_NO  = vPARAM.TRANSAKTION_NO
+        AND   L4_SO_ID        = vPARAM.L4_SO_ID
+        AND   L4_SOI_NO       = vPARAM.L4_SOI_NO)
+    LOOP
+      pio_TAUP.SLQUNATITY   := vPPC_SO_ITEMS.PRD_QTY;
+      pio_TAUP.GEWICHT_SOLL := gloUnitConversion.convert (
+                                 pi_ValueSrc  =>  pio_TAUP.SLQUNATITY
+                                ,pi_UnitNameSrc  => LOWER(NVL(pio_TAUP.SOIUNIT,'KG'))
+                                ,pi_UnitNameTgt  => gloUnitDefPrj.UNITNAME_KG
+                              );
+      EXIT;
+    END LOOP;
+
+    -- read PPC_SOI_PAR_VALUES
+    FOR vPPC_SOI_PAR_VALUES IN
+      (SELECT *
+        FROM PPC_SOI_PAR_VALUES
+        WHERE TRANSAKTION_NO  = vPARAM.TRANSAKTION_NO
+        AND   L4_SO_ID        = vPARAM.L4_SO_ID
+        AND   L4_SOI_NO       = vPARAM.L4_SOI_NO)
+    LOOP
+      IF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_SOIUT THEN
+        pio_TAUP.SLUT := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+        pio_TAUP.GEWICHT_MAX  := NVL(pio_TAUP.GEWICHT_SOLL,0)
+                              * (1 + (NVL(pio_TAUP.SLUT,0) / 100)); --%
+      ELSIF vPPC_SOI_PAR_VALUES.PAR_ID = entL4Prj.PARAMETER_SOILT THEN
+        pio_TAUP.SLLT := vPPC_SOI_PAR_VALUES.LOW_VALUE;
+        pio_TAUP.GEWICHT_MIN  := NVL(pio_TAUP.GEWICHT_SOLL,0)
+                              * (1 - (NVL(pio_TAUP.SLLT,0) / 100)); --%
+      END IF;
+    END LOOP;
+    EXIT;
+  END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_updateTaupData; --======================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   replicateOrderData
+--
+-- DESCRIPTION: replicate order data to L4 tables in OD
+--
+-- PARAMETER
+-- @param       pio_FAU PO header line
+-- @param       pi_Ek   event context
+--
+-- HISTORY:     B. Gimbott 2012-06-13 First implementation
+--
+-- ===========================================================================
+PROCEDURE replicateOrderData (
+  pio_FAU IN OUT  FAU%ROWTYPE
+ ,pi_EK   IN      gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'replicateOrderData';
+  vSOIversion   PPAR.SVALUETAR%TYPE := '?';
+  vSLversion    PPAR.SVALUETAR%TYPE := '?';
+  vTAP          TAP%ROWTYPE;
+  vTAUP         TAUP%ROWTYPE;
+  vFAUPrj       gloDefPrj.typFAUPrjRec;
+  vEK           gloDefPrj.typEreigniskontextPrj := pi_EK;
+
+BEGIN
+  gloLogPrj.traceIn('pio_FAU.FA_NR <'|| pio_FAU.FA_NR || '>', LOCATION);
+
+  IF pio_FAU.AU_NR IS NULL
+  OR pio_FAU.UPOS_NR IS NULL THEN
+    gloLogPrj.traceOut('ORDER NOT defined -> exit', LOCATION);
+    RETURN;
+  END IF;
+
+  -- check TAP
+  IF NOT tabTAP.exist(pio_FAU.AU_NR) THEN
+    tabTAP.INIT(vTAP);
+    vTAP.AU_NR  := pio_FAU.AU_NR;
+    vTAP.SYSTEM := pio_FAU.SYSTEM;
+    tabTAP.ins(vTAP,TRUE);
+  END IF;
+
+  SELECT NVL(MAX(TAUP_VERSION),-1) INTO vTAUP.TAUP_VERSION
+    FROM TAUP
+    WHERE AU_NR       = pio_FAU.AU_NR
+    AND   UPOS_NR     = pio_FAU.UPOS_NR
+    AND   SOIVERSION  = pio_FAU.SOIVERSION
+    AND   SLVERSION   = pio_FAU.SLVERSION;
+
+  -- calculate TAUP version
+  IF vTAUP.TAUP_VERSION < 0 THEN
+    -- case 1 TAUP not exist -> INSERT
+    tabTAUP.init(vTAUP);
+    SELECT NVL(MAX(TAUP_VERSION),-1) INTO vTAUP.TAUP_VERSION
+      FROM TAUP
+      WHERE AU_NR       = pio_FAU.AU_NR
+      AND   UPOS_NR     = pio_FAU.UPOS_NR;
+    vTAUP.TAUP_VERSION  :=  vTAUP.TAUP_VERSION + 1;
+    vTAUP.AU_NR         :=  pio_FAU.AU_NR;
+    vTAUP.UPOS_NR       :=  pio_FAU.UPOS_NR;
+    vTAUP.PRODUCTFAMILY :=  pio_FAU.PRODUCTFAMILY;
+    vTAUP.SOIVERSION    :=  pio_FAU.SOIVERSION;
+    vTAUP.SLVERSION     :=  pio_FAU.SLVERSION;
+    vTAUP.SYSTEM        :=  pio_FAU.SYSTEM;
+  ELSE
+    -- case 2 TAUP exist -> UPDATE
+    tabTAUP.sel(pio_FAU.AU_NR,pio_FAU.UPOS_NR,vTAUP.TAUP_VERSION,vTAUP);
+
+  END IF;
+
+  -- update TAP data
+  L_updateTapData (
+    pio_TAUP  =>  vTAUP
+  );
+
+  -- update TAUP data
+  L_updateTaupData (
+    pio_TAUP  =>  vTAUP
+  );
+
+  -- insert or update
+  tabTAUP.ins(vTAUP,TRUE);
+
+  pio_FAU.TAUP_VERSION := vTAUP.TAUP_VERSION;
+  vFAUPrj.vFAU  :=  pio_FAU;
+  vEK.FA_NR     :=  pio_FAU.FA_NR;
+  --kmpPOL.updateFAU(
+  --     pi_FAUPrj  =>  vFAUPrj
+  --    ,pio_EK     =>  vEK
+  --);
+  tabFAU.upd(pio_FAU);
+
+  gloLogPrj.traceOut('', LOCATION);
+END replicateOrderData; --====================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkVLPPAR
+--
+-- DESCRIPTION: check VLPPAR and text entry, create if necessary
+--
+-- PARAMETERS:
+-- @param       pi_Parameter
+-- @param       pi_CategoryType
+-- @param       pi_SubCategory
+--
+-- HISTORY:     B.Gimbott 2012-07-13 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkVLPPAR (
+   pi_Parameter     IN  PPAR2CAT.PARAMETER%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkVLCATEGORY';
+  vVLPPAR           VLPPAR%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('pi_Parameter <'  || pi_Parameter      || '>'
+                , LOCATION);
+
+  -- only for DD_SAP OD Parameter with PPAR
+
+  FOR viDDSAP_ATTR IN
+    (SELECT * FROM DDSAP_ATTR
+      WHERE OBJNAME LIKE 'OD%'
+      AND SAPNAME       = pi_Parameter
+      AND FLAGISACTIVE  = glo.FLAG_YES
+      AND DDATTROBJNAME = 'PPAR')
+  LOOP
+
+    -- check VLPPAR
+    IF tabVLPPAR.EXIST(viDDSAP_ATTR.SAPNAME)
+    THEN
+      gloLogPrj.traceOut('Parameter <' || viDDSAP_ATTR.SAPNAME || '> exists'
+                        ,LOCATION);
+      RETURN;
+    END IF;
+
+    -- new entry
+    tabVLPPAR.init(vVLPPAR);
+    vVLPPAR.PARAMETER     := viDDSAP_ATTR.SAPNAME;
+    vVLPPAR.SYSTEM        := PPAR_SYSTEM;
+    vVLPPAR.DESCRIPTION   := viDDSAP_ATTR.DESCRIPTION;
+    tabVLPPAR.ins(vVLPPAR,TRUE);
+
+    EXIT;
+  END LOOP;
+
+  gloLogPrj.traceOut('Parameter inserted', LOCATION);
+END L_checkVLPPAR; --========================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkVLCATEGORY
+--
+-- DESCRIPTION: check VLCATEGORY and text entry, create if necessary
+--
+-- PARAMETERS:
+-- @param       pi_Category
+-- @param       pi_CategoryType
+-- @param       pi_SubCategory
+--
+-- HISTORY:     B.Gimbott 2012-07-13 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkVLCATEGORY (
+   pi_Category      IN  PPAR2CAT.CATEGORY%TYPE
+  ,pi_CategoryType  IN  PPAR2CAT.CATEGORYTYPE%TYPE
+  ,pi_SubCategory   IN  PPAR2CAT.SUBCATEGORY%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkVLCATEGORY';
+  vVLCATEGORY         VLCATEGORY%ROWTYPE;
+  vVLCATEGORYTEXT     VLCATEGORYTEXT%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('pi_Category <'     || pi_Category      || '>'
+                || ' pi_CategoryType <' || pi_CategoryType  || '>'
+                || ' pi_SubCategory <'  || pi_SubCategory   || '>'
+                , LOCATION);
+
+  -- check VLCATEGORY
+  IF tabVLCATEGORY.EXIST(pi_Category
+                        ,pi_CategoryType
+                        ,pi_SubCategory)
+  THEN
+    gloLogPrj.traceOut('Combination exists',LOCATION);
+    RETURN;
+  END IF;
+
+  -- new entry
+  tabVLCATEGORY.init(vVLCATEGORY);
+  vVLCATEGORY.CATEGORY      := pi_Category;
+  vVLCATEGORY.CATEGORYTYPE  := pi_CategoryType;
+  vVLCATEGORY.SUBCATEGORY   := pi_SubCategory;
+  vVLCATEGORY.SYSTEM        := PPAR_SYSTEM;
+
+  -- PO - get description from DEFAULT
+  IF  vVLCATEGORY.CATEGORYTYPE IN (gloDefPPAR.CATEGORYTYPE_PO)
+  THEN
+    FOR vT IN
+      (SELECT DESCRIPTION FROM VLCATEGORY
+        WHERE CATEGORY      = gloDefPPAR.CATEGORY_DEFAULT
+        AND   CATEGORYTYPE  = gloDefPPAR.CATEGORYTYPE_DEFAULT
+        AND   SUBCATEGORY   = gloDefPPAR.SUBCATEGORY_DEFAULT)
+    LOOP
+      vVLCATEGORY.DESCRIPTION := vT.DESCRIPTION;
+    END LOOP;
+  END IF;
+
+  -- PO_STEP and PO_STEP LINE  - get description from AG_STAMMDATEN
+  IF  vVLCATEGORY.CATEGORYTYPE IN (gloDefPPAR.CATEGORYTYPE_PO_STEP
+                                  ,gloDefPPAR.CATEGORYTYPE_PO_STEP_LINE)
+  THEN
+    FOR vT IN
+      (SELECT BESCHREIBUNG FROM AG_STAMMDATEN
+        WHERE AGTYP = vVLCATEGORY.CATEGORY)
+    LOOP
+      vVLCATEGORY.DESCRIPTION := vT.BESCHREIBUNG;
+    END LOOP;
+  END IF;
+
+  -- PO_STEP LINE get description from AG_STAMMDATEN and ANLAGE
+  IF  vVLCATEGORY.CATEGORYTYPE IN (gloDefPPAR.CATEGORYTYPE_PO_STEP_LINE)
+  THEN
+    FOR vT IN
+      (SELECT BESCHREIBUNG FROM ANLAGE
+        WHERE ANLAGE = vVLCATEGORY.SUBCATEGORY)
+    LOOP
+      vVLCATEGORY.DESCRIPTION := SUBSTR((vVLCATEGORY.DESCRIPTION
+                                || ' '
+                                || vT.BESCHREIBUNG)
+                                ,1,80);
+    END LOOP;
+  END IF;
+
+  -- insert
+  tabVLCATEGORY.ins(vVLCATEGORY,TRUE);
+
+  -- get text
+  FOR vLang IN
+    (SELECT LNGCODE
+      FROM VLCATEGORYTEXT
+      GROUP BY LNGCODE)
+  LOOP
+    IF NOT tabVLCATEGORYTEXT.exist(pi_Category
+                                  ,pi_CategoryType
+                                  ,pi_SubCategory
+                                  ,vLang.LNGCODE)
+    THEN
+      tabVLCATEGORYTEXT.init(vVLCATEGORYTEXT);
+      vVLCATEGORYTEXT.CATEGORY      := pi_Category;
+      vVLCATEGORYTEXT.CATEGORYTYPE  := pi_CategoryType;
+      vVLCATEGORYTEXT.SUBCATEGORY   := pi_SubCategory;
+      vVLCATEGORYTEXT.LNGCODE       := vLang.LNGCODE;
+      vVLCATEGORYTEXT.SYSTEM        := vVLCATEGORY.SYSTEM;
+
+       -- PO
+      IF  vVLCATEGORYTEXT.CATEGORYTYPE
+        IN (gloDefPPAR.CATEGORYTYPE_PO)
+      THEN
+        -- get description from DEFAULT
+        FOR vT IN
+          (SELECT DESCRIPTION,DISPLAYTEXT FROM VLCATEGORYTEXT
+            WHERE CATEGORY      = gloDefPPAR.CATEGORY_DEFAULT
+            AND   CATEGORYTYPE  = gloDefPPAR.CATEGORYTYPE_DEFAULT
+            AND   SUBCATEGORY   = gloDefPPAR.SUBCATEGORY_DEFAULT
+            AND   LNGCODE       = vLang.LNGCODE)
+        LOOP
+          gloLogPrj.traceOut('DESCRIPTION/DISPLAYTEXT/LNGCODE <'
+                          || vT.DESCRIPTION  || '/'
+                          || vT.DISPLAYTEXT   || '/'
+                          || vLang.LNGCODE    || '>'
+                          || ' found'
+                          , LOCATION);
+          vVLCATEGORYTEXT.DISPLAYTEXT := vT.DISPLAYTEXT;
+          vVLCATEGORYTEXT.DESCRIPTION := vT.DESCRIPTION;
+        END LOOP;
+      END IF;
+
+      -- PO_STEP and PO_STEP LINE - get description from AG_STAMMDATENTEXT
+      IF  vVLCATEGORYTEXT.CATEGORYTYPE
+        IN (gloDefPPAR.CATEGORYTYPE_PO_STEP
+           ,gloDefPPAR.CATEGORYTYPE_PO_STEP_LINE)
+      THEN
+        FOR vT IN
+          (SELECT BESCHREIBUNG,DISPLAYTEXT FROM AG_STAMMDATENTEXT
+            WHERE AGTYP   = vVLCATEGORYTEXT.CATEGORY
+            AND   LNGCODE = vLang.LNGCODE)
+        LOOP
+          gloLogPrj.traceOut('DESCRIPTION/DISPLAYTEXT/LNGCODE <'
+                          || vT.BESCHREIBUNG  || '/'
+                          || vT.DISPLAYTEXT   || '/'
+                          || vLang.LNGCODE    || '>'
+                          || ' found to AGTYP <'
+                          || vVLCATEGORYTEXT.CATEGORY || '>'
+                          , LOCATION);
+          vVLCATEGORYTEXT.DISPLAYTEXT := vT.DISPLAYTEXT;
+          vVLCATEGORYTEXT.DESCRIPTION := vT.BESCHREIBUNG;
+        END LOOP;
+      END IF;
+
+      -- PO_STEP LINE - get description from ANLAGE
+      IF  vVLCATEGORYTEXT.CATEGORYTYPE
+        IN (gloDefPPAR.CATEGORYTYPE_PO_STEP_LINE)
+      THEN
+        FOR vT IN
+          (SELECT BESCHREIBUNG,DISPLAYTEXT FROM ANLAGETEXT
+            WHERE ANLAGE  = vVLCATEGORYTEXT.SUBCATEGORY
+            AND   LNGCODE = vLang.LNGCODE)
+        LOOP
+          gloLogPrj.traceOut('DESCRIPTION/DISPLAYTEXT/LNGCODE <'
+                          || vT.BESCHREIBUNG  || '/'
+                          || vT.DISPLAYTEXT   || '/'
+                          || vLang.LNGCODE    || '>'
+                          || ' found to ANLAGE <'
+                          || vVLCATEGORYTEXT.SUBCATEGORY || '>'
+                          , LOCATION);
+          vVLCATEGORYTEXT.DISPLAYTEXT := SUBSTR((vVLCATEGORYTEXT.DISPLAYTEXT
+                                    || ' '
+                                    || vT.DISPLAYTEXT)
+                                    ,1,30);
+          vVLCATEGORYTEXT.DESCRIPTION := SUBSTR((vVLCATEGORYTEXT.DESCRIPTION
+                                    || ' '
+                                    || vT.BESCHREIBUNG)
+                                    ,1,80);
+        END LOOP;
+      END IF;
+
+      -- insert
+      tabVLCATEGORYTEXT.ins(vVLCATEGORYTEXT,TRUE);
+    END IF;
+  END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_checkVLCATEGORY; --=====================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkVLGENERAL
+--
+-- DESCRIPTION: checks VLGENERAL environment for OD, insert if necessary,
+--              returns value type
+--
+-- PARAMETER
+-- @param       pi_Domain       domain
+-- @param       pi_Key          element key
+-- @param       pi_Description  description
+-- @param       pi_DisplayText  english display test
+--
+-- HISTORY:     B. Gimbott 2012-06-16 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkVLGENERAL (
+   pi_Domain        IN  VLGENERALELEM.DD_DOMAINNAME%TYPE
+  ,pi_Key           IN  VLGENERALELEM.KEY%TYPE
+  ,pi_Description   IN  VLGENERALELEM.DESCRIPTION%TYPE
+  ,pi_DisplayText   IN  VLGENERALELEMTEXT.DISPLAYTEXT%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkVLGENERAL';
+  vVLGENERAL          VLGENERAL%ROWTYPE;
+  vVLGENERALELEM      VLGENERALELEM%ROWTYPE;
+  vVLGENERALELEMTEXT  VLGENERALELEMTEXT%ROWTYPE;
+
+
+BEGIN
+  gloLogPrj.traceIn('pi_Domain <'       || pi_Domain      || '>'
+                || ' pi_Key <'          || pi_Key         || '>'
+                || ' pi_Description <'  || pi_Description || '>'
+                || ' pi_DisplayText <'  || pi_DisplayText || '>'
+                , LOCATION);
+
+  IF NOT tabVLGENERAL.exist(pi_Domain) THEN
+    tabVLGENERAL.init(vVLGENERAL);
+    vVLGENERAL.DD_DOMAINNAME  := pi_Domain;
+    tabVLGENERAL.ins(vVLGENERAL,TRUE);
+  END IF;
+
+  IF NOT tabVLGENERALELEM.exist(pi_Domain,pi_Key) THEN
+    tabVLGENERALELEM.init(vVLGENERALELEM);
+    vVLGENERALELEM.DD_DOMAINNAME  := pi_Domain;
+    vVLGENERALELEM.KEY            := pi_Key;
+    vVLGENERALELEM.DESCRIPTION    := pi_Description;
+    SELECT NVL(MAX(POS),0) + 1 INTO vVLGENERALELEM.POS
+      FROM  VLGENERALELEM
+      WHERE DD_DOMAINNAME  = DD_DOMAINNAME_VLPPAR;
+    tabVLGENERALELEM.ins(vVLGENERALELEM,TRUE);
+  ELSE
+    tabVLGENERALELEM.sel(pi_Domain,pi_Key,vVLGENERALELEM);
+    vVLGENERALELEM.DESCRIPTION    := pi_Description;
+    tabVLGENERALELEM.upd(vVLGENERALELEM,TRUE);
+  END IF;
+
+  FOR vLng IN
+    (SELECT LNGCODE
+      FROM  VLGENERALELEMTEXT
+      WHERE DD_DOMAINNAME = DD_DOMAINNAME_VLPPAR
+      GROUP BY LNGCODE)
+  LOOP
+    IF NOT tabVLGENERALELEMTEXT.exist(pi_Domain,pi_Key,vLng.LNGCODE) THEN
+      -- insert name in all languages
+      tabVLGENERALELEMTEXT.init(vVLGENERALELEMTEXT);
+      vVLGENERALELEMTEXT.DD_DOMAINNAME  := pi_Domain;
+      vVLGENERALELEMTEXT.KEY            := pi_Key;
+      vVLGENERALELEMTEXT.LNGCODE        := vLng.LNGCODE;
+      vVLGENERALELEMTEXT.DISPLAYTEXT    := pi_DisplayText;
+      tabVLGENERALELEMTEXT.ins(vVLGENERALELEMTEXT,TRUE);
+    END IF;
+  END LOOP;
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_checkVLGENERAL; --======================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkDDAttr
+--
+-- DESCRIPTION: checks entry in DD_ATTR and DD_ATTRTEXT object has to exist
+--
+-- PARAMETER
+-- @param       pi_ObjName      object name
+-- @param       pi_AttrName     atribut name
+-- @param       pi_Description  description
+-- @param       pi_DisplayText  english display test
+--
+-- HISTORY:     B. Gimbott 2012-06-16 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkDDAttr (
+   pi_ObjName       IN  DD_ATTR.OBJNAME%TYPE
+  ,pi_AttrName      IN  DD_ATTR.ATTRNAME%TYPE
+  ,pi_DDsystem      IN  DD_ATTR.DDSYSTEM%TYPE
+  ,pi_DataType      IN  DD_ATTR.DATATYPE%TYPE
+  ,pi_DataUnit      IN  DD_ATTR.DISPLAYUNIT%TYPE
+  ,pi_Description   IN  DD_ATTR.DESCRIPTION%TYPE
+  ,pi_DisplayText   IN  DD_ATTRTEXT.DISPLAYNAMELONG%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkDDAttr';
+  vDD_ATTR          DD_ATTR%ROWTYPE;
+  vDD_ATTRTEXT      DD_ATTRTEXT%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('pi_ObjName <'      || pi_ObjName     || '>'
+                || ' pi_AttrName <'     || pi_AttrName    || '>'
+                || ' pi_DDsystem <'     || pi_DDsystem    || '>'
+                || ' pi_Description <'  || pi_Description || '>'
+                || ' pi_DisplayText <'  || pi_DisplayText || '>'
+                , LOCATION);
+
+  -- only for DD_SAP OD Parameter with PPAR
+
+  FOR viDDSAP_ATTR IN
+    (SELECT * FROM DDSAP_ATTR
+      WHERE OBJNAME LIKE 'OD%'
+      AND SAPNAME       = pi_AttrName
+      AND FLAGISACTIVE  = glo.FLAG_YES
+      AND DDATTROBJNAME = 'PPAR')
+  LOOP
+
+    IF NOT tabDD_ATTR.exist(pi_ObjName,viDDSAP_ATTR.ATTRNAME) THEN
+      tabDD_ATTR.init(vDD_ATTR);
+      vDD_ATTR.OBJNAME      :=  pi_ObjName;
+      vDD_ATTR.ATTRNAME     :=  viDDSAP_ATTR.ATTRNAME;
+      vDD_ATTR.DDSYSTEM     :=  pi_DDsystem;
+      vDD_ATTR.ATTRSOURCE   :=  'PERSISTENT';
+      tabDD_ATTR.ins(vDD_ATTR,TRUE);
+    ELSE
+      tabDD_ATTR.sel(pi_ObjName,viDDSAP_ATTR.ATTRNAME,vDD_ATTR);
+    END IF;
+    vDD_ATTR.DESCRIPTION  :=  pi_Description;
+
+    -- data type
+    IF pi_DataType = OD_DATATYPE_NUMBER THEN
+        vDD_ATTR.DATATYPE     :=  'NUMBER';
+    ELSIF pi_DataType = OD_DATATYPE_DATETIME THEN
+        vDD_ATTR.DATATYPE     :=  'DATE';
+    ELSE
+        vDD_ATTR.DATATYPE     :=  'VARCHAR2';
+    END IF;
+
+    vDD_ATTR.DATAUNIT     :=  pi_DataUnit;
+
+    -- check unit
+    L_checkUnit (
+       pio_DataUnit =>  vDD_ATTR.DATAUNIT
+      ,pi_DDSystem  =>  vDD_ATTR.DDSYSTEM
+    );
+
+    vDD_ATTR.DISPLAYUNIT      :=  vDD_ATTR.DATAUNIT;
+    vDD_ATTR.DATALENABS       :=  viDDSAP_ATTR.DATALENABS;
+    vDD_ATTR.DATALENNUM       :=  viDDSAP_ATTR.DATALENNUM;
+    vDD_ATTR.DATALENPRECISION :=  viDDSAP_ATTR.DATALENPRECISION;
+    vDD_ATTR.DISPLAYLEN       :=  viDDSAP_ATTR.DATALENABS;
+    vDD_ATTR.FLAGISACTIVE     :=  glo.FLAG_YES;
+
+    tabDD_ATTR.upd(vDD_ATTR,TRUE);
+
+    -- english
+    IF NOT tabDD_ATTRTEXT.exist(pi_ObjName,viDDSAP_ATTR.ATTRNAME,'en') THEN
+      tabDD_ATTRTEXT.init(vDD_ATTRTEXT);
+      vDD_ATTRTEXT.OBJNAME    := pi_ObjName;
+      vDD_ATTRTEXT.ATTRNAME   := viDDSAP_ATTR.ATTRNAME;
+      vDD_ATTRTEXT.LNGCODE    := 'en';
+      vDD_ATTRTEXT.DDSYSTEM   := pi_DDsystem;
+      tabDD_ATTRTEXT.ins(vDD_ATTRTEXT);
+    ELSE
+      tabDD_ATTRTEXT.sel(pi_ObjName,viDDSAP_ATTR.ATTRNAME,'en',vDD_ATTRTEXT);
+    END IF;
+    vDD_ATTRTEXT.DISPLAYNAMESHORT :=  SUBSTR(pi_DisplayText,1,30);
+    vDD_ATTRTEXT.DISPLAYNAMELONG  :=  SUBSTR(pi_DisplayText,1,30);
+    vDD_ATTRTEXT.DISPLAYHINT      :=  pi_Description;
+    tabDD_ATTRTEXT.upd(vDD_ATTRTEXT,TRUE);
+
+    -- polish
+    IF NOT tabDD_ATTRTEXT.exist(pi_ObjName,viDDSAP_ATTR.ATTRNAME,'pl') THEN
+      tabDD_ATTRTEXT.init(vDD_ATTRTEXT);
+      vDD_ATTRTEXT.OBJNAME          :=  pi_ObjName;
+      vDD_ATTRTEXT.ATTRNAME         :=  viDDSAP_ATTR.ATTRNAME;
+      vDD_ATTRTEXT.LNGCODE          :=  'pl';
+      vDD_ATTRTEXT.DDSYSTEM         :=  pi_DDsystem;
+      vDD_ATTRTEXT.DISPLAYNAMESHORT :=  pi_DisplayText;
+      vDD_ATTRTEXT.DISPLAYNAMELONG  :=  pi_DisplayText;
+      vDD_ATTRTEXT.DISPLAYHINT      :=  pi_Description;
+      tabDD_ATTRTEXT.ins(vDD_ATTRTEXT,TRUE);
+    END IF;
+
+    -- take the first entry
+    EXIT;
+  END LOOP;
+
+  -- online tabs
+  kmpDDGenOnl.fillDDOnlTabs(pi_objName);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_checkDDAttr; --=========================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkDomain
+--
+-- DESCRIPTION: checks domain for character parameter
+--
+-- PARAMETER
+-- @param       pi_Parameter  parameter
+-- @param       pi_SValue     string value
+-- @param       po_insert     object inserted
+--
+-- HISTORY:     B. Gimbott 2012-07-29 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkDomain (
+   pi_Parameter     IN  PPAR.PARAMETER%TYPE
+  ,pi_SValue        IN  PPAR.SVALUETAR%TYPE
+  ,po_insert        OUT BOOLEAN
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkDomain';
+  vFound              BOOLEAN;
+
+BEGIN
+  --gloLogPrj.traceIn('pi_Parameter <' || pi_Parameter  || '>'
+  --              || ' pi_SValue <'    || pi_SValue     || '>'
+  --              , LOCATION);
+
+  po_insert := FALSE;
+
+  -- check for domain
+  IF NOT tabVLGENERAL.exist(pi_Parameter) THEN
+    --gloLogPrj.traceOut('No value list detected'
+    --                , LOCATION);
+    RETURN;
+  END IF;
+
+    -- check for domain
+  IF NOT tabVLGENERALELEM.exist(pi_Parameter,pi_SValue) THEN
+    --gloLogPrj.traceOut('Value list entry exists'
+    --                , LOCATION);
+    RETURN;
+  END IF;
+
+  -- insert in general value list
+  L_checkVLGENERAL (
+     pi_Domain        =>  pi_Parameter
+    ,pi_Key           =>  pi_SValue
+    ,pi_Description   =>  SUBSTR(pi_SValue,1,80)
+    ,pi_DisplayText   =>  SUBSTR(pi_SValue,1,30)
+  );
+
+  po_insert := TRUE;
+
+  --gloLogPrj.traceOut(' ', LOCATION);
+END L_checkDomain; --=========================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkDDSAP_ATTR
+--
+-- DESCRIPTION: checks DDSAP_ATTR environment for OD, insert if necessary,
+--              returns value type
+--
+-- PARAMETER
+-- @param       pi_Synonym    OD synonym
+-- @param       pi_Parameter  OD parameter
+-- @param       pi_ParCatId   parameter category
+--
+-- HISTORY:     B. Gimbott 2012-06-16 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkDDSAP_ATTR (
+   pi_Synonym       IN  PPC_MD_PAR_SYNONYMS.SYN_ID%TYPE
+  ,pi_Parameter     IN  PPC_MD_PARAMETERS.PAR_ID%TYPE
+  ,pi_ParCatId      IN  PPC_MD_PAR_CLASSIFICATIONS.PAR_CAT_ID%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkDDSAP_ATTR';
+  vDDSAP_ATTR         DDSAP_ATTR%ROWTYPE;
+  vPPC_MD_PARAMETERS  PPC_MD_PARAMETERS%ROWTYPE;
+  vODObject           DDSAP_ATTR.OBJNAME%TYPE;
+  vSAPObject          DDSAP_ATTR.OBJNAME%TYPE;
+  vFound              BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('pi_Synonym <'  || pi_Synonym   || '>'
+                || ' pi_ParCatId <' || pi_ParCatId  || '>'
+                , LOCATION);
+
+  IF pi_ParCatId IN     ('PPOPVLV'
+                        ,'PSOPVLV'
+                        ,'PPOSELPV'
+                        ,'PPOCAELPV') THEN
+    vODObject   := gloDefERPPrj.OBJ_ODPOHDCHAR;
+    vSAPObject  := gloDefERPPrj.OBJ_SAPPOHDCHAR;
+  ELSIF pi_ParCatId IN  ('PPOJPVLV'
+                        ,'PPOJIMPVLV'
+                        ,'PPOJOMPVLV'
+                        ,'PPOJOPPVLV') THEN
+    vODObject   := gloDefERPPrj.OBJ_ODPOOPCHAR;
+    vSAPObject  := gloDefERPPrj.OBJ_SAPPOOPCHAR;
+  ELSIF pi_ParCatId IN  ('PPJPVLV'
+                        ,'PPJLPVLV'
+                        ,'PPJLIMPVLV'
+                        ,'PPJLOMPVLV') THEN
+    vODObject   := gloDefERPPrj.OBJ_ODPOLINEOPCHAR;
+    vSAPObject  := gloDefERPPrj.OBJ_SAPPOOPCHAR;
+  ELSE
+    RETURN;
+  END IF;
+
+  -- check existance
+  FOR vDDSAP_ATTR IN
+    (SELECT OBJNAME,ATTRNAME,SAPNAME FROM DDSAP_ATTR
+      WHERE OBJNAME = vODObject
+      AND   SAPNAME = pi_Synonym)
+  LOOP
+    gloLogPrj.traceOut('Attribute exist'
+                    || ' SAPNAME <'   || vDDSAP_ATTR.SAPNAME  || '>'
+                    || ' OBJNAME <'   || vDDSAP_ATTR.OBJNAME  || '>'
+                    || ' ATTRNAME <'  || vDDSAP_ATTR.ATTRNAME || '>'
+                    , LOCATION);
+    RETURN;
+  END LOOP;
+
+  -- try to copy from ERP attribute
+  FOR vDDSAP_ATTR IN
+    (SELECT * FROM
+      DDSAP_ATTR
+      WHERE SAPNAME = pi_Synonym
+      AND   OBJNAME = vSAPObject)
+  LOOP
+    vDDSAP_ATTR.OBJNAME := vODObject;
+    tabDDSAP_ATTR.ins(vDDSAP_ATTR,TRUE);
+    gloLogPrj.traceOut('SAP attribute copied'
+                    || ' SAPNAME <'   || vDDSAP_ATTR.SAPNAME  || '>'
+                    || ' OBJNAME <'   || vDDSAP_ATTR.OBJNAME  || '>'
+                    || ' ATTRNAME <'  || vDDSAP_ATTR.ATTRNAME || '>'
+                    , LOCATION);
+    RETURN;
+  END LOOP;
+
+  -- try to get from OD master data
+  vFound := FALSE;
+  FOR viParameters IN (
+    SELECT  PPC_MD_PARAMETERS.*
+      FROM  PPC_MD_PAR_SYNONYMS,
+            PPC_MD_PARAMETERS
+      WHERE PPC_MD_PARAMETERS.PAR_ID    = PPC_MD_PAR_SYNONYMS.PAR_ID
+      AND   PPC_MD_PAR_SYNONYMS.SYN_ID  = pi_Synonym
+      AND   PPC_MD_PARAMETERS.PAR_ID    = pi_Parameter)
+  LOOP
+    vPPC_MD_PARAMETERS := viParameters;
+    vFound := TRUE;
+    gloLogPrj.traceOut('OD master data found '
+                    || ' SYN_ID <'   || pi_Synonym    || '>'
+                    || ' PAR_ID <'   || pi_Parameter  || '>'
+                    , LOCATION);
+    EXIT;
+  END LOOP;
+
+  IF NOT vFound THEN
+    gloLogPrj.traceOut('OD master data missing '
+                    || ' SYN_ID <'   || pi_Synonym    || '>'
+                    || ' PAR_ID <'   || pi_Parameter  || '>'
+                    ,LOCATION);
+    RETURN;
+  END IF;
+
+  -- insert ddsap_attr
+  tabDDSAP_ATTR.init(vDDSAP_ATTR);
+  vDDSAP_ATTR.OBJNAME             :=  vODObject;
+  vDDSAP_ATTR.ATTRNAME            :=  pi_Synonym;
+  -- FL?
+  IF vDDSAP_ATTR.ATTRNAME LIKE 'FL_%' THEN
+      vDDSAP_ATTR.ATTRNAME := SUBSTR(vDDSAP_ATTR.ATTRNAME,4);
+  END IF;
+  vDDSAP_ATTR.SAPNAME             :=  pi_Synonym;
+  vDDSAP_ATTR.FLAGISACTIVE        :=  glo.FLAG_YES;
+  vDDSAP_ATTR.FLAGMULTIPLEATTR    :=  glo.FLAG_NO;
+  vDDSAP_ATTR.FLAGISRESTRICTED    :=  glo.FLAG_NO;
+  vDDSAP_ATTR.FLAGPOLCOMPARE      :=  glo.FLAG_NO;
+  vDDSAP_ATTR.FLAGPOLMERGE        :=  glo.FLAG_NO;
+  vDDSAP_ATTR.DDATTROBJNAME       :=  DDATTROBJNAME_PPAR;
+  vDDSAP_ATTR.RULESTORAGE         :=  RULESTORAGE_STANDARD;
+  vDDSAP_ATTR.REMARK              :=  REMARK_OD;
+  vDDSAP_ATTR.DESCRIPTION         :=  vPPC_MD_PARAMETERS.PAR_NAME;
+  vDDSAP_ATTR.DDSYSTEM            :=  DDSYSTEM_OD;
+  vDDSAP_ATTR.DATAUNIT            :=  vPPC_MD_PARAMETERS.UOM_ID;
+
+  L_checkUnit (
+     pio_DataUnit =>  vDDSAP_ATTR.DATAUNIT
+    ,pi_DDSystem  =>  DDSYSTEM_BASE4DD
+  );
+
+  IF vPPC_MD_PARAMETERS.DATA_TYPE = OD_DATATYPE_NUMBER THEN
+    vDDSAP_ATTR.SAPATTRTYPE       :=  kmpDDSAPTools.ATTRTYPE_NUMBER;
+    vDDSAP_ATTR.DATALENABS        :=  22;
+    vDDSAP_ATTR.DATALENNUM        :=  22;
+    vDDSAP_ATTR.DATALENPRECISION  :=  0;
+    vDDSAP_ATTR.DDATTRNAME        :=  DDATTRNAME_VALUETAR;
+    vDDSAP_ATTR.FACTOR            :=  1.0;
+    vDDSAP_ATTR.FLAGMULTIPLEATTR  :=  glo.FLAG_YES; --- exception
+  ELSIF vPPC_MD_PARAMETERS.DATA_TYPE = OD_DATATYPE_DATETIME THEN
+    vDDSAP_ATTR.SAPATTRTYPE       :=  kmpDDSAPTools.ATTRTYPE_DATE ;
+    vDDSAP_ATTR.DATALENABS        :=  15;
+    vDDSAP_ATTR.DDATTRNAME        :=  DDATTRNAME_DVALUETAR;
+  ELSIF vPPC_MD_PARAMETERS.DATA_TYPE = OD_DATATYPE_BOOLEAN THEN
+    vDDSAP_ATTR.SAPATTRTYPE       :=  kmpDDSAPTools.ATTRTYPE_BOOLEAN;
+    vDDSAP_ATTR.DATALENABS        :=  1;
+    vDDSAP_ATTR.DDATTRNAME        :=  DDATTRNAME_SVALUETAR;
+  ELSE
+    vDDSAP_ATTR.SAPATTRTYPE       :=  kmpDDSAPTools.ATTRTYPE_STRING;
+    vDDSAP_ATTR.DATALENABS        :=  255;
+    vDDSAP_ATTR.DDATTRNAME        :=  DDATTRNAME_SVALUETAR;
+  END IF;
+  tabDDSAP_ATTR.ins(vDDSAP_ATTR,TRUE);
+
+  gloLogPrj.traceOut('Attribute added '
+                    || ' OBJNAME  <'  || vDDSAP_ATTR.OBJNAME  || '>'
+                    || ' ATTRNAME <'  || vDDSAP_ATTR.ATTRNAME || '>'
+                    || ' SAPNAME <'   || vDDSAP_ATTR.SAPNAME  || '>'
+                    , LOCATION);
+
+END L_checkDDSAP_ATTR; --=====================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_checkPPAR2CAT
+--
+-- DESCRIPTION: checks PPAR2CAT environment, insert if necessary,
+--              returns value type
+--
+-- PARAMETER
+-- @param       pi_Parameter
+-- @param       pi_Category
+-- @param       pi_CategoryType
+-- @param       pi_SubCategory
+--
+-- @return      value type
+--
+-- HISTORY:     B. Gimbott 2012-06-16 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_checkPPAR2CAT (
+   pi_Parameter     IN  PPAR2CAT.PARAMETER%TYPE
+  ,pi_Category      IN  PPAR2CAT.CATEGORY%TYPE
+  ,pi_CategoryType  IN  PPAR2CAT.CATEGORYTYPE%TYPE
+  ,pi_SubCategory   IN  PPAR2CAT.SUBCATEGORY%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_checkPPAR2CAT';
+  vPPAR2CAT   PPAR2CAT%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('pi_Parameter <'    || pi_Parameter     || '>'
+                || ' pi_Category <'     || pi_Category      || '>'
+                || ' pi_CategoryType <' || pi_CategoryType  || '>'
+                || ' pi_SubCategory <'  || pi_SubCategory   || '>'
+                , LOCATION);
+
+  IF tabPPAR2CAT.exist(pi_Parameter,pi_Category,pi_CategoryType,pi_SubCategory)
+  THEN
+    RETURN;
+  END IF;
+
+  -- check parameter itself
+  L_checkVLPPAR (
+    pi_Parameter => pi_Parameter
+  );
+
+  L_checkVLCATEGORY (
+     pi_Category      =>  pi_Category
+    ,pi_CategoryType  =>  pi_CategoryType
+    ,pi_SubCategory   =>  pi_SubCategory
+  );
+
+  -- insert ppar2cat
+  tabPPAR2CAT.init(vPPAR2CAT);
+  vPPAR2CAT.PARAMETER     :=  pi_Parameter;
+  vPPAR2CAT.CATEGORY      :=  pi_Category;
+  vPPAR2CAT.CATEGORYTYPE  :=  pi_CategoryType;
+  vPPAR2CAT.SUBCATEGORY   :=  pi_SubCategory;
+  vPPAR2CAT.RANGETYPE     :=  '[]';
+  vPPAR2CAT.SCOPE         :=  gloDefPPAR.SCOPE_PO;
+  vPPAR2CAT.SYSTEM        :=  PPAR_SYSTEM;
+  vPPAR2CAT.VALUETYPE     := PPAR_VALUETYPE_STRING; -- default
+  -- get master data from DDSAP_ATTR
+  FOR vDDSAP_ATTR IN
+    (SELECT SAPATTRTYPE,DATAUNIT FROM DDSAP_ATTR
+      WHERE SAPNAME = pi_Parameter)
+  LOOP
+    vPPAR2CAT.UOM         := vDDSAP_ATTR.DATAUNIT;
+    vPPAR2CAT.UOS         := vDDSAP_ATTR.DATAUNIT;
+    IF  vDDSAP_ATTR.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_NUMBER THEN
+      vPPAR2CAT.VALUETYPE   := PPAR_VALUETYPE_NUMBER;
+    ELSIF vDDSAP_ATTR.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_DATE THEN
+      vPPAR2CAT.VALUETYPE   := PPAR_VALUETYPE_DATETIME;
+    ELSIF vDDSAP_ATTR.SAPATTRTYPE = kmpDDSAPTools.ATTRTYPE_BOOLEAN THEN
+      vPPAR2CAT.VALUETYPE   := PPAR_VALUETYPE_BOOLEAN;
+    ELSE
+      vPPAR2CAT.VALUETYPE   := PPAR_VALUETYPE_STRING;
+    END IF;
+    EXIT;
+  END LOOP;
+  tabPPAR2CAT.ins(vPPAR2CAT,TRUE);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END L_checkPPAR2CAT; --=======================================================
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_loadDomainsValues
+--
+-- DESCRIPTION: load domains values data from OD into MES Quality
+--
+-- PARAMETERS:
+-- @param       pi_DomId   domain ID
+-- @param       pi_SynId   synonym
+--
+-- HISTORY:     A.Turkot 2012-06-05 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_loadDomainsValues(
+   pi_DomId   IN  PPC_MD_DOMAINS.DOM_ID%TYPE
+  ,pi_SynId   IN  PPC_MD_PAR_SYNONYMS.SYN_ID%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_loadDomainsValues';
+
+BEGIN
+  gloLogPrj.traceIn('pi_DomId >' || pi_DomId  || '>'
+                || ' pi_SynId >' || pi_SynId  || '>'
+              , LOCATION);
+
+  FOR vDomValues IN (
+    SELECT  LOW_VALUE, HIGH_VALUE, DOM_VAL_POS
+      FROM  PPC_MD_DOM_VALUES
+      WHERE DOM_ID  = pi_DomId
+      AND VALID_YN  = glo.FLAG_YES)
+  LOOP
+
+    -- check if the name or synonym exist in VLGENERALELEM
+    L_checkVLGENERAL (
+       pi_Domain        =>  pi_SynId
+      ,pi_Key           =>  vDomValues.LOW_VALUE
+      ,pi_Description   =>  vDomValues.HIGH_VALUE
+      ,pi_DisplayText   =>  vDomValues.HIGH_VALUE
+    );
+  END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_loadDomainsValues;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_loadDomains
+--
+-- DESCRIPTION: load domains data from OD into MES Quality
+--
+-- PARAMETERS:
+-- @param       pi_LastConfig last synchronization date
+--
+-- HISTORY:     A.Turkot 2012-06-05 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_loadDomains(
+  pi_LastConfig IN DATE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_loadDomains';
+  vtDOMAIN          typTabDOMAIN;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  -- last pi_LastConfig IS NULL --> initial load
+
+  -- Select domains and synonyms for update
+  IF NOT pi_LastConfig IS NULL THEN
+    SELECT D.DOM_ID, NVL(S.SYN_ID,P.PAR_ID) SYN_ID, P.PAR_NAME
+      BULK COLLECT INTO vtDOMAIN
+    FROM
+      (SELECT DOM_ID FROM
+        (SELECT DOM_ID FROM PPC_MD_DOMAINS_JN
+          WHERE JN_DATE >= pi_LastConfig -- TO_DATE('2012-01-01','YYYY-MM-DD')
+        UNION
+        SELECT DOM_ID FROM PPC_MD_DOM_VALUES_JN
+          WHERE JN_DATE >= pi_LastConfig -- TO_DATE('2012-01-01','YYYY-MM-DD')
+        )
+      GROUP BY DOM_ID) A,
+      PPC_MD_DOMAINS D,
+      PPC_MD_PARAMETERS P,
+      PPC_MD_PAR_SYNONYMS S
+      WHERE D.DOM_ID = A.DOM_ID
+      AND P.DOM_ID = D.DOM_ID
+      AND P.PAR_ID = S.PAR_ID (+);
+  ELSE
+    SELECT D.DOM_ID, NVL(S.SYN_ID,P.PAR_ID) SYN_ID, P.PAR_NAME
+      BULK COLLECT INTO vtDOMAIN
+    FROM
+      PPC_MD_DOMAINS D,
+      PPC_MD_PARAMETERS P,
+      PPC_MD_PAR_SYNONYMS S
+      WHERE P.DOM_ID = D.DOM_ID
+      AND P.PAR_ID = S.PAR_ID (+);
+  END IF;
+
+
+  FOR vi IN 1..vtDOMAIN.COUNT
+  LOOP
+
+    -- FL?
+    IF vtDOMAIN(vi).SYN_ID LIKE 'FL_%' THEN
+      vtDOMAIN(vi).SYN_ID := SUBSTR(vtDOMAIN(vi).SYN_ID,4);
+    END IF;
+
+    -- load values
+     L_loadDomainsValues(
+       pi_DomId   =>  vtDOMAIN(vi).DOM_ID
+      ,pi_SynId   =>  vtDOMAIN(vi).SYN_ID
+    );
+  END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_loadDomains;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   L_loadParams
+--
+-- DESCRIPTION: load parameter data from OD into MES Quality
+--
+-- PARAMETERS:
+-- @param       pi_LastConfig last synchronization date
+-- @param       pi_replicatePOLinterface replicate DD_SAP
+-- @param       pi_replicateDD           replicate dats dictionary
+--
+-- HISTORY:     B.Gimbott 2012-06-25 First implementation
+--
+-- ===========================================================================
+PROCEDURE L_loadParams(
+   pi_LastConfig            IN DATE
+  ,pi_replicatePOLinterface IN BOOLEAN
+  ,pi_replicateDD           IN BOOLEAN
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'L_loadParams';
+  vtPARAMETER       typTabPARAMETER;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  -- last pi_LastConfig IS NULL --> initial load
+
+  -- Select parameter for update
+  IF NOT pi_LastConfig IS NULL THEN
+    SELECT U.*
+    BULK COLLECT INTO vtPARAMETER
+    FROM
+      (SELECT S.SYN_ID,A.PAR_ID,
+              C.PAR_NAME,C.PAR_TYPE,C.UOM_ID,C.DATA_TYPE,
+              E.PAR_CAT_ID
+        FROM  PPC_MD_PARAMETERS_JN A,
+              (SELECT MAX(JN_DATE) JN_DATE,PAR_ID
+                FROM PPC_MD_PARAMETERS_JN
+                WHERE JN_DATE >= pi_LastConfig -- TO_DATE('2012-01-01','YYYY-MM-DD')
+                GROUP BY PAR_ID) B,
+              PPC_MD_PAR_SYNONYMS S,
+              PPC_MD_PARAMETERS C,
+              PPC_MD_PAR_CLASSIFICATIONS E
+        WHERE B.PAR_ID = A.PAR_ID
+        AND B.JN_DATE  = A.JN_DATE
+        AND A.PAR_ID = S.PAR_ID (+)
+        AND C.PAR_ID = A.PAR_ID
+        AND E.PAR_ID = A.PAR_ID
+        AND E.PAR_CAT_ID IN ('PPOPVLV'
+                            ,'PSOPVLV'
+                            ,'PPOSELPV'
+                            ,'PPOCAELPV'
+                            ,'PPJPVLV'
+                            ,'PPOJPVLV'
+                            ,'PPOJIMPVLV'
+                            ,'PPOJOMPVLV'
+                            ,'PPOJOPPVLV'
+                            ,'PPJLPVLV'
+                            ,'PPJLIMPVLV'
+                            ,'PPJLOMPVLV')
+      UNION
+      SELECT  S.SYN_ID,A.PAR_ID,
+              C.PAR_NAME,C.PAR_TYPE,C.UOM_ID,C.DATA_TYPE,
+              E.PAR_CAT_ID
+        FROM  PPC_MD_PAR_SYNONYMS_JN A,
+              (SELECT MAX(JN_DATE) JN_DATE,SYN_ID
+                FROM PPC_MD_PAR_SYNONYMS_JN
+                WHERE JN_DATE >= pi_LastConfig -- TO_DATE('2012-01-01','YYYY-MM-DD')
+                GROUP BY SYN_ID) B,
+              PPC_MD_PAR_SYNONYMS S,
+              PPC_MD_PARAMETERS C,
+              PPC_MD_PAR_CLASSIFICATIONS E
+        WHERE B.SYN_ID = A.SYN_ID
+        AND B.JN_DATE  = A.JN_DATE
+        AND C.PAR_ID = S.PAR_ID
+        AND E.PAR_ID = S.PAR_ID
+        AND S.SYN_TYPE IN ('P_SEL'
+                          ,'P_CEL'
+                          ,'P_PO'
+                          ,'P_PIM'
+                          ,'P_POM'
+                          ,'O_POJ'
+                          ,'O_PIM'
+                          ,'O_POM'
+                          ,'L_OP'
+                          ,'L_PIM'
+                          ,'L_POM')
+      ) U;
+  ELSE
+    SELECT  S.SYN_ID,C.PAR_ID,
+            C.PAR_NAME,C.PAR_TYPE,C.UOM_ID,C.DATA_TYPE,
+            E.PAR_CAT_ID
+      BULK COLLECT INTO vtPARAMETER
+      FROM PPC_MD_PAR_SYNONYMS S,
+            PPC_MD_PARAMETERS C,
+            PPC_MD_PAR_CLASSIFICATIONS E
+      WHERE C.PAR_ID = S.PAR_ID (+)
+      AND   E.PAR_ID = C.PAR_ID
+      AND   E.PAR_CAT_ID IN ('PPOPVLV'
+                            ,'PSOPVLV'
+                            ,'PPOSELPV'
+                            ,'PPOCAELPV'
+                            ,'PPJPVLV'
+                            ,'PPOJPVLV'
+                            ,'PPOJIMPVLV'
+                            ,'PPOJOMPVLV'
+                            ,'PPOJOPPVLV'
+                            ,'PPJLPVLV'
+                            ,'PPJLIMPVLV'
+                            ,'PPJLOMPVLV');
+  END IF;
+
+  FOR vi IN 1..vtPARAMETER.COUNT
+  LOOP
+
+    IF pi_replicatePOLinterface THEN
+      -- insert ddsap_attr
+      L_checkDDSAP_ATTR (
+         pi_Synonym   => vtPARAMETER(vi).SYN_ID
+        ,pi_Parameter => vtPARAMETER(vi).PAR_ID
+        ,pi_ParCatId  => vtPARAMETER(vi).PAR_CAT_ID
+      );
+    END IF;
+
+    IF pi_replicateDD THEN
+      -- insert into VLPPAR
+      L_checkVLPPAR (
+         pi_Parameter => vtPARAMETER(vi).SYN_ID
+      );
+
+      -- insert into DD_ATTR
+      L_checkDDAttr (
+         pi_ObjName       =>  OBJNAME_GLOBALATTRPPAR
+        ,pi_AttrNAme      =>  vtPARAMETER(vi).SYN_ID
+        ,pi_DDSystem      =>  DDSYSTEM_BASE4DD
+        ,pi_DataType      =>  vtPARAMETER(vi).DATA_TYPE
+        ,pi_DataUnit      =>  vtPARAMETER(vi).UOM_ID
+        ,pi_Description   =>  SUBSTR(vtPARAMETER(vi).PAR_NAME,1,200)
+        ,pi_DisplayText   =>  SUBSTR(vtPARAMETER(vi).PAR_NAME,1,30)
+      );
+    END IF;
+  END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+END L_loadParams;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   replicateGradeData
+--
+-- DESCRIPTION: load grade data from OD into Quality
+--
+-- PARAMETER
+-- @param       pi_LastConfig last configuration date
+--
+-- HISTORY:     BGi 2012-10-07 first implementation
+--
+-- ===========================================================================
+PROCEDURE replicateGradeData(
+  pi_LastConfig IN DATE DEFAULT NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'replicateGradeData';
+  vMAT_ST           MAT_ST%ROWTYPE;
+  vMAT_STGRADE      MAT_STGRADE%ROWTYPE;
+  vMAT_STANALYSIS   MAT_STANALYSIS%ROWTYPE;
+  vLastVersion      MAT_ST.MAT_ST_VERSION%TYPE;
+  vNextVersion      MAT_ST.MAT_ST_VERSION%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  -- DELETE old CA_IS's
+  FOR vNatSt IN
+    (SELECT M.* FROM MAT_ST M, MAT_STGRADE G
+      WHERE M.MAT_ST_ID       = G.MAT_ST_ID
+      AND   M.MAT_ST_VERSION  = G.MAT_ST_VERSION
+      AND   M.SUB_NR          = G.SUB_NR
+      AND   M.MAT_ST_TYPE     = MAT_ST_TYPE_GRADE
+      AND   M.SYS_KZ          = gloDef.SYS_KZ_AKTIV
+      AND   G.GRADE NOT IN
+        (SELECT CA_ID FROM PPC_MD_CHEM_ANALYSES)
+    )
+  LOOP
+    vNatSt.SYS_KZ := gloDef.SYS_KZ_GELOESCHT;
+    tabMAT_ST.upd(vNatSt);
+    gloLogPrj.trace('GRADE logical deleted MAT_ST_ID <'
+                    || vNatSt.MAT_ST_ID || '>'
+                    , LOCATION);
+  END LOOP;
+
+  -- CREATE new CA_ID's
+  FOR viCaId IN
+    (SELECT CA_ID,MAX(CA_NAME) AS CA_NAME
+      FROM  PPC_MD_CHEM_ANALYSES
+      WHERE CA_ID NOT IN
+        (SELECT G.GRADE FROM MAT_ST M, MAT_STGRADE G
+          WHERE M.MAT_ST_ID       = G.MAT_ST_ID
+          AND   M.MAT_ST_VERSION  = G.MAT_ST_VERSION
+          AND   M.SUB_NR          = G.SUB_NR
+          AND   M.MAT_ST_TYPE     = MAT_ST_TYPE_GRADE
+        )
+        GROUP BY CA_ID
+        ORDER BY CA_ID
+    )
+  LOOP
+    tabMAT_ST.init(vMAT_ST);
+    vMAT_ST.MAT_ST_ID               :=  MAT_ST_PREFIX_GRADE || viCaId.CA_ID;
+    vMAT_ST.MAT_ST_VERSION          :=  0;
+    vMAT_ST.SUB_NR                  :=  0;
+    vMAT_ST.MAT_ST_TYPE             :=  MAT_ST_TYPE_GRADE;
+    vMAT_ST.MARKE_ID                :=  SUBSTR(viCaId.CA_NAME,1,18);
+    tabMAT_ST.ins(vMAT_ST,TRUE);
+
+    tabMAT_STGRADE.init(vMAT_STGRADE);
+    vMAT_STGRADE.MAT_ST_ID          :=  vMAT_ST.MAT_ST_ID;
+    vMAT_STGRADE.MAT_ST_VERSION     :=  vMAT_ST.MAT_ST_VERSION;
+    vMAT_STGRADE.SUB_NR             :=  vMAT_ST.SUB_NR;
+    vMAT_STGRADE.GRADE              :=  viCaId.CA_ID;
+    vMAT_STGRADE.GRADENAME          :=  viCaId.CA_NAME;
+    vMAT_STGRADE.REMARKS            :=  MAT_STGRADE_REMARK_OD;
+    tabMAT_STGRADE.ins(vMAT_STGRADE,TRUE);
+
+    tabMAT_STANALYSIS.init(vMAT_STANALYSIS);
+    vMAT_STANALYSIS.MAT_ST_ID       :=  vMAT_ST.MAT_ST_ID;
+    vMAT_STANALYSIS.MAT_ST_VERSION  :=  vMAT_ST.MAT_ST_VERSION;
+    vMAT_STANALYSIS.SUB_NR          :=  vMAT_ST.SUB_NR;
+    -- target low
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_LOW_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+    -- target high
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_HIGH_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+    -- target aim low
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_AIM_LOW_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+    -- target aim high
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_AIM_HIGH_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+        -- target aim
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_AIM_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+
+    L_loadElements(vMAT_STGRADE);
+    gloLogPrj.trace('Grade created CA_ID <' || viCaId.CA_ID || '>'
+                   , LOCATION);
+  END LOOP;
+
+  -- UPDATE CA_ID's
+  FOR viCaId IN
+    (SELECT CA_ID,CA_NAME FROM PPC_MD_CHEM_ANALYSES
+      WHERE CA_ID IN
+        (SELECT G.GRADE FROM MAT_ST M, MAT_STGRADE G
+          WHERE M.MAT_ST_ID       = G.MAT_ST_ID
+          AND   M.MAT_ST_VERSION  = G.MAT_ST_VERSION
+          AND   M.SUB_NR          = G.SUB_NR
+          AND   M.MAT_ST_TYPE     = MAT_ST_TYPE_GRADE
+        )
+    )
+  LOOP
+    SELECT MAX(M.MAT_ST_VERSION) INTO vLastVersion
+      FROM MAT_ST M, MAT_STGRADE G
+        WHERE M.MAT_ST_ID       = G.MAT_ST_ID
+        AND   M.MAT_ST_VERSION  = G.MAT_ST_VERSION
+        AND   M.SUB_NR          = G.SUB_NR
+        AND   M.MAT_ST_TYPE     = MAT_ST_TYPE_GRADE
+        AND   G.GRADE           = viCaId.CA_ID;
+    vNextVersion := vLastVersion + 1;
+    gloLogPrj.trace('last/next version <' || vLastVersion
+                    || '/' || vNextVersion || '>', LOCATION);
+
+    tabMAT_ST.init(vMAT_ST);
+    vMAT_ST.MAT_ST_ID               :=  MAT_ST_PREFIX_GRADE || viCaId.CA_ID;
+    vMAT_ST.MAT_ST_VERSION          :=  vNextVersion;
+    vMAT_ST.SUB_NR                  :=  0;
+    vMAT_ST.MAT_ST_TYPE             :=  MAT_ST_TYPE_GRADE;
+    vMAT_ST.MARKE_ID                :=  SUBSTR(viCaId.CA_NAME,1,18);
+    vMAT_STGRADE.REMARKS            :=  MAT_STGRADE_REMARK_OD;
+    tabMAT_ST.ins(vMAT_ST,TRUE);
+
+    UPDATE MAT_ST
+      SET SYS_KZ = gloDef.SYS_KZ_GELOESCHT
+        WHERE MAT_ST_ID      = vMAT_ST.MAT_ST_ID
+        AND   MAT_ST_VERSION < vMAT_ST.MAT_ST_VERSION
+        AND   SUB_NR         =vMAT_ST.SUB_NR;
+
+    tabMAT_STGRADE.sel(vMAT_ST.MAT_ST_ID,vLastVersion,0,vMAT_STGRADE);
+    vMAT_STGRADE.MAT_ST_ID          :=  vMAT_ST.MAT_ST_ID;
+    vMAT_STGRADE.MAT_ST_VERSION     :=  vMAT_ST.MAT_ST_VERSION;
+    vMAT_STGRADE.SUB_NR             :=  vMAT_ST.SUB_NR;
+    vMAT_STGRADE.GRADE              :=  viCaId.CA_ID;
+    vMAT_STGRADE.GRADENAME          :=  viCaId.CA_NAME;
+    tabMAT_STGRADE.ins(vMAT_STGRADE,TRUE);
+
+    tabMAT_STANALYSIS.init(vMAT_STANALYSIS);
+    vMAT_STANALYSIS.MAT_ST_ID       :=  vMAT_ST.MAT_ST_ID;
+    vMAT_STANALYSIS.MAT_ST_VERSION  :=  vMAT_ST.MAT_ST_VERSION;
+    vMAT_STANALYSIS.SUB_NR          :=  vMAT_ST.SUB_NR;
+    -- target low
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_LOW_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+    -- target high
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_HIGH_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+    -- target aim low
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_AIM_LOW_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+    -- target aim high
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_AIM_HIGH_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+        -- target aim
+    vMAT_STANALYSIS.ANACOD          :=  entMat_StAnalysisPrj.ANACOD_TARGET;
+    vMAT_STANALYSIS.ANATYP          :=  entMat_StAnalysisPrj.ANATYP_PPC_MD;
+    vMAT_STANALYSIS.ANAREF          :=  entMat_StAnalysisPrj.ANAREF_AIM_VALUE;
+    tabMAT_STANALYSIS.ins(vMAT_STANALYSIS,TRUE);
+
+    L_loadElements(vMAT_STGRADE);
+    gloLogPrj.trace('Grade updated CA_ID <' || viCaId.CA_ID || '>'
+                   , LOCATION);
+  END LOOP;
+
+ -- fill GRADE2GRADE
+  DELETE FROM GRADE2GRADE;
+  FOR viGRADE IN
+    (SELECT GRADE
+      FROM  MAT_STGRADE G, MAT_ST M
+      WHERE M.MAT_ST_ID       = G.MAT_ST_ID
+      AND   M.MAT_ST_VERSION  = G.MAT_ST_VERSION
+      AND   M.SUB_NR          = G.SUB_NR
+      AND   M.SYS_KZ          = gloDef.SYS_KZ_AKTIV
+    )
+  LOOP
+    FOR viALTGRADE IN
+      (SELECT G.GRADE
+        FROM  MAT_STGRADE G, MAT_ST M
+        WHERE M.MAT_ST_ID       = G.MAT_ST_ID
+        AND   M.MAT_ST_VERSION  = G.MAT_ST_VERSION
+        AND   M.SUB_NR          = G.SUB_NR
+        AND   M.SYS_KZ          = gloDef.SYS_KZ_AKTIV
+        GROUP BY GRADE
+        ORDER BY GRADE
+      )
+    LOOP
+      IF kmpQMPESToolsPrj.isPossibleGradeByTgtAna(
+         pi_GradeSrc  =>  viGrade.GRADE
+        ,pi_Grade     =>  viALTGRADE.GRADE
+      )
+      THEN
+        INSERT INTO GRADE2GRADE (GRADE,ALTGRADE)
+          VALUES (viGrade.GRADE,viALTGRADE.GRADE);
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  gloLogPrj.traceOut('', LOCATION);
+END replicateGradeData;
+--
+-- ===========================================================================
+--
+-- PROCEDURE:   replicateMasterData
+--
+-- DESCRIPTION: load master data from OD into Quality
+--
+-- PARAMETER
+-- @param       pi_LastConfig last configuration date
+-- @param       pi_replicatePOLinterface replicate DD_SAP
+-- @param       pi_replicateDD           replicate dats dictionary
+-- @param       pi_replicateDomains      replicate domains
+-- @param       pi_replicateGrades       replicate grades
+--
+-- HISTORY:     A.Turkot 2012-06-05 First implementation
+--              BGi      2012-11-20 Update after integration test
+--
+-- ===========================================================================
+PROCEDURE replicateMasterData(
+   pi_LastConfig             IN DATE     DEFAULT NULL
+  ,pi_replicatePOLinterface IN BOOLEAN  DEFAULT FALSE
+  ,pi_replicateDD           IN BOOLEAN  DEFAULT FALSE
+  ,pi_replicateDomains      IN BOOLEAN  DEFAULT FALSE
+  ,pi_replicateGrades       IN BOOLEAN  DEFAULT FALSE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'replicateMasterData';
+  vLastConfig DATE;
+
+BEGIN
+  gloLogPrj.traceIn('', LOCATION);
+
+  -- look for the last synchronization date
+  vLastConfig := NVL(vLastConfig,L_getLastSynchTime());
+
+  -- synchronize domains
+  IF pi_replicateDomains THEN
+    L_loadDomains(vLastConfig);
+  END IF;
+
+  -- synchronize parameter and synonyms
+  IF pi_replicatePOLinterface OR pi_replicateDD THEN
+    L_loadParams(
+       pi_LastConfig            =>  pi_LastConfig
+      ,pi_replicatePOLinterface =>  pi_replicatePOLinterface
+      ,pi_replicateDD           =>  pi_replicateDD
+    );
+  END IF;
+
+  -- synchronize analysis
+  IF pi_replicateGrades THEN
+    replicateGradeData(vLastConfig);
+  END IF;
+
+  gloLogPrj.traceOut('', LOCATION);
+END replicateMasterData;
+--
+-- ===========================================================================
+--
+-- PRECEDURE:   checkParameters
+--
+-- DESCRIPTION: checks DDSAP_ATTR and PPAR2CAT environment,
+--              insert from Order Dressing if necessary
+--
+-- PARAMETER
+-- @param       pi_tINPUTMATCHAR     list of input MAT parameters
+-- @param       pi_tOUTPUTMATCHAR    list of output MAT parameters
+-- @param       pi_tPOHEADERCHAR     list of PO header parameters
+-- @param       pi_tPOOPERATIONCHAR  list of PO operation parameters
+-- @param       pi_tPOLINEOPERATION  list of PO line operation parameters
+--
+-- HISTORY:     B. Gimbott 2012-06-16 First implementation
+--
+-- ===========================================================================
+PROCEDURE checkParameters (
+   pi_tPOHEADERCHAR         IN  tabODT_POHeaderChar.typTabRow
+                            DEFAULT  vgtPOHEADERCHAR
+  ,pi_tPOOPERATION          IN  tabODT_POOperation.typTabRow
+                            DEFAULT  vgtPOOPERATION
+  ,pi_tPOOPERATIONCHAR      IN  tabODT_POOperationChar.typTabRow
+                            DEFAULT  vgtPOOPERATIONCHAR
+  ,pi_tPOLINEOPERATIONCHAR  IN  tabODT_POLineOperationChar.typTabRow
+                            DEFAULT  vgtPOLINEOPERATIONCHAR
+  ,pi_tINPUTMATCHAR         IN  tabODT_InputMatChar.typTabRow
+                            DEFAULT  vgtINPUTMATCHAR
+  ,pi_tOUTPUTMATCHAR        IN  tabODT_OutputMatChar.typTabRow
+                            DEFAULT  vgtOUTPUTMATCHAR
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME || 'checkParameters';
+  vInsert BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn(' ' , LOCATION);
+
+  -- to do material
+
+  -- PO parameter
+  FOR vi1 IN 1..pi_tPOHEADERCHAR.COUNT
+  LOOP
+    --L_checkDDSAP_ATTR(
+    --   pi_Parameter     =>  pi_tPOHEADERCHAR(vi1).NAME
+    --  ,pi_SAPObject     =>  gloDefERPPrj.OBJ_SAPPOHDCHAR
+    --  ,pi_ODObject      =>  gloDefERPPrj.OBJ_ODPOHDCHAR
+    --  ,po_Insert        =>  vInsert
+    --);
+    L_checkDomain (
+       pi_Parameter     =>  pi_tPOHEADERCHAR(vi1).NAME
+      ,pi_SValue        =>  pi_tPOHEADERCHAR(vi1).VALUE
+      ,po_insert        =>  vInsert
+    );
+    --L_checkPPAR2CAT(
+    --   pi_Parameter     =>  pi_tPOHEADERCHAR(vi1).NAME
+    --  ,pi_Category      =>  gloDefPPAR.CATEGORY_DEFAULT
+    --  ,pi_CategoryType  =>  gloDefPPAR.CATEGORYTYPE_PO
+    --  ,pi_SubCategory   =>  gloDefPPAR.SUBCATEGORY_DEFAULT
+    --);
+  END LOOP;
+
+  -- PO operation parameter
+  FOR vi1 IN 1..pi_tPOOPERATION.COUNT
+  LOOP
+
+    -- PO  operation parameter
+    FOR vi2 IN 1..pi_tPOOPERATIONCHAR.COUNT
+    LOOP
+      IF pi_tPOOPERATION(vi1).POID = pi_tPOOPERATIONCHAR(vi2).POID
+      AND pi_tPOOPERATION(vi1).POSTEPID = pi_tPOOPERATIONCHAR(vi2).POSTEPID
+      THEN
+        --L_checkDDSAP_ATTR(
+        --   pi_Parameter     =>  pi_tPOOPERATIONCHAR(vi2).NAME
+        --  ,pi_SAPObject     =>  gloDefERPPrj.OBJ_SAPPOOPCHAR
+        --  ,pi_ODObject      =>  gloDefERPPrj.OBJ_ODPOOPCHAR
+        --  ,po_Insert        =>  vInsert
+        --);
+        L_checkDomain (
+           pi_Parameter     =>  pi_tPOOPERATIONCHAR(vi2).NAME
+          ,pi_SValue        =>  pi_tPOOPERATIONCHAR(vi2).VALUE
+          ,po_insert        =>  vInsert
+        );
+        --L_checkPPAR2CAT(
+        --   pi_Parameter     =>  pi_tPOOPERATIONCHAR(vi2).NAME
+        --  ,pi_Category      =>  pi_tPOOPERATION(vi1).CONTROLKEY
+        --  ,pi_CategoryType  =>  gloDefPPAR.CATEGORYTYPE_PO_STEP_LINE
+        --  ,pi_SubCategory   =>  gloDefPPAR.SUBCATEGORY_DEFAULT
+        --);
+      END IF;
+    END LOOP;
+
+    -- PO line operation parameter
+    FOR vi2 IN 1..pi_tPOLINEOPERATIONCHAR.COUNT
+    LOOP
+      IF pi_tPOOPERATION(vi1).POID = pi_tPOLINEOPERATIONCHAR(vi2).POID
+      AND pi_tPOOPERATION(vi1).POSTEPID = pi_tPOLINEOPERATIONCHAR(vi2).POSTEPID
+      THEN
+        --L_checkDDSAP_ATTR(
+        --   pi_Parameter     =>  pi_tPOLINEOPERATIONCHAR(vi2).NAME
+        --  ,pi_SAPObject     =>  gloDefERPPrj.OBJ_SAPPOOPCHAR
+        ---  ,pi_ODObject      =>  gloDefERPPrj.OBJ_ODPOLINEOPCHAR
+        --  ,po_Insert        =>  vInsert
+        --);
+        L_checkDomain (
+           pi_Parameter     =>  pi_tPOLINEOPERATIONCHAR(vi2).NAME
+          ,pi_SValue        =>  pi_tPOLINEOPERATIONCHAR(vi2).VALUE
+          ,po_insert        =>  vInsert
+        );
+        --L_checkPPAR2CAT(
+        --   pi_Parameter     =>  pi_tPOLINEOPERATIONCHAR(vi2).NAME
+        --  ,pi_Category      =>  pi_tPOOPERATION(vi1).CONTROLKEY
+        --  ,pi_CategoryType  =>  gloDefPPAR.CATEGORYTYPE_PO_STEP_LINE
+        --  ,pi_SubCategory   =>  pi_tPOLINEOPERATIONCHAR(vi2).LINE
+       -- );
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  gloLogPrj.traceOut('Combination inserted ', LOCATION);
+END checkParameters; --=======================================================
+--
+-- ===========================================================================
+--
+-- PRECEDURE:   checkAGTyp2Anlage
+--
+-- DESCRIPTION: checks AGTyp2Anlage table, insert if necessary
+--
+-- PARAMETER
+-- @param       pi_tFAG   list of operations
+-- @param       pi_tFAGVP list of line operations
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:     B. Gimbott 2012-06-16 First implementation
+--
+-- =========================================================================
+PROCEDURE checkAGTyp2Anlage (
+   pi_tFAG    IN tabFAG.typTabRow
+  ,pi_tFAGVP  IN tabFAGVP.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'checkAGTyp2Anlage';
+  vAGTYP2ANLAGE     AGTYP2ANLAGE%ROWTYPE;
+
+BEGIN
+
+  FOR vi1 IN 1..pi_tFAGVP.COUNT
+  LOOP
+    FOR vi2 IN 1..pi_tFAG.COUNT
+    LOOP
+      --gloLogPrj.trace('pi_tFAGVP(vi1).FA_NR <' || pi_tFAGVP(vi1).FA_NR || '>'
+      --              || 'pi_tFAG(vi2).FA_NR <' || pi_tFAG(vi2).FA_NR || '>'
+      --              || 'pi_tFAGVP(vi1).AENDERER  <' ||pi_tFAGVP(vi1).AENDERER  || '>'
+      --              || 'pi_tFAG(vi2).ODPOSTEPIDEXTERNAL <' || pi_tFAG(vi2).ODPOSTEPIDEXTERNAL || '>'
+      --              , LOCATION);
+
+      IF pi_tFAGVP(vi1).FA_NR = pi_tFAG(vi2).FA_NR
+      AND pi_tFAGVP(vi1).AENDERER = pi_tFAG(vi2).ODPOSTEPIDEXTERNAL THEN
+        --gloLogPrj.trace('check for '
+        --            || 'pi_tFAGVP(vi1).ANLAGE <' ||pi_tFAGVP(vi1).ANLAGE || '>'
+        --            || 'pi_tFAG(vi2).AGTYP  <' ||pi_tFAG(vi2).AGTYP  || '>'
+        --            , LOCATION);
+
+        IF NOT tabAGTYP2ANLAGE.exist(pi_tFAGVP(vi1).ANLAGE,pi_tFAG(vi2).AGTYP) THEN
+          tabAGTYP2ANLAGE.init(vAGTYP2ANLAGE);
+          vAGTYP2ANLAGE.ANLAGE  := pi_tFAGVP(vi1).ANLAGE;
+          vAGTYP2ANLAGE.AGTYP   := pi_tFAG(vi2).AGTYP;
+          vAGTYP2ANLAGE.PRIO    := 0;
+          gloLogPrj.trace('ANLAGE/AGTYP <' || vAGTYP2ANLAGE.ANLAGE
+                        || '/' ||  vAGTYP2ANLAGE.AGTYP  || '>', LOCATION);
+          tabAGTYP2ANLAGE.ins(vAGTYP2ANLAGE,TRUE);
+        END IF;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+END checkAGTyp2Anlage; --===================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    fillFAGR
+--
+-- DESCRIPTION:  fill resource table for scrap and aux material from PPAR
+--
+-- PARAMETER
+-- @param       pi_tFAGVP   list of operations
+-- @param       pio_tPPAR   list parameters
+-- @param       po_tFAGR    list of resources
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      BG 2012-07-24 created
+--
+-- =========================================================================
+PROCEDURE fillFAGR(
+   pi_tFAGVP  IN      kmpERPDefPrj.typTabFAGVP
+  ,pio_tPPAR  IN OUT  kmpERPDefPrj.typTabPPAR
+  ,po_tFAGR   OUT     kmpERPDefPrj.typTabFAGR
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'fillFAGR';
+
+  vtPPAR      kmpERPDefPrj.typTabPPAR;
+  vtFAGR      kmpERPDefPrj.typTabFAGR;
+  vIdxFAGR    INTEGER;
+  vRESSOURCE  RESSOURCE%ROWTYPE;
+
+BEGIN
+  vtPPAR.DELETE;
+  vtFAGR.DELETE;
+
+  FOR vIdxPPAR IN 1..pio_tPPAR.COUNT
+  LOOP
+    IF pio_tPPAR(vIdxPPAR).PARAMETER LIKE RES_TYP_SCRAP || '%' OR
+       pio_tPPAR(vIdxPPAR).PARAMETER LIKE RES_TYP_AUX || '%'
+    THEN
+      vIdxFAGR := vtFAGR.COUNT + 1;
+
+      -- fill FAGR record
+      IF pio_tPPAR(vIdxPPAR).PARAMETER LIKE RES_TYP_SCRAP || '%' THEN
+        vtFAGR(vIdxFAGR).RES_ID      := SUBSTR(pio_tPPAR(vIdxPPAR).PARAMETER,7);
+        gloLogPrj.trace('Found scrap RES_ID <' || vtFAGR(vIdxFAGR).RES_ID || '>'
+                      , LOCATION);
+      ELSE
+        vtFAGR(vIdxFAGR).RES_ID      := SUBSTR(pio_tPPAR(vIdxPPAR).PARAMETER,5);
+        gloLogPrj.trace('Found aux RES_ID <' || vtFAGR(vIdxFAGR).RES_ID || '>'
+                      , LOCATION);
+      END IF;
+
+      vtFAGR(vIdxFAGR).RES_VERSION  :=  0;
+      vtFAGR(vIdxFAGR).FA_NR        :=  pio_tPPAR(vIdxPPAR).FA_NR;
+      vtFAGR(vIdxFAGR).AG_ID        :=  pio_tPPAR(vIdxPPAR).AG_ID;
+      vtFAGR(vIdxFAGR).PRIO         :=  0;
+      vtFAGR(vIdxFAGR).LFD_NR       :=  vIdxFAGR;
+      vtFAGR(vIdxFAGR).MENGE        :=  NVL(pio_tPPAR(vIdxPPAR).VALUETAR,0);
+
+      FOR vIdxFAGVP IN 1..pi_tFAGVP.COUNT
+      LOOP
+        IF pi_tFAGVP(vIdxFAGVP).FA_NR  = pio_tPPAR(vIdxPPAR).FA_NR AND
+           pi_tFAGVP(vIdxFAGVP).AG_ID  = pio_tPPAR(vIdxPPAR).AG_ID AND
+           pi_tFAGVP(vIdxFAGVP).ANLAGE = pio_tPPAR(vIdxPPAR).ANLAGE
+        THEN
+          vtFAGR(vIdxFAGR).PRIO  := pi_tFAGVP(vIdxFAGVP).PRIO;
+        END IF;
+      END LOOP;
+
+      glologprj.trace('RES_ID/FA_NR/AG_ID/PRIO/LFD_NR/MENGE <'
+                  || vtFAGR(vIdxFAGR).RES_ID || '/'
+                  || vtFAGR(vIdxFAGR).FA_NR || '/'
+                  || vtFAGR(vIdxFAGR).AG_ID || '/'
+                  || vtFAGR(vIdxFAGR).PRIO || '/'
+                  || vtFAGR(vIdxFAGR).LFD_NR || '/'
+                  || vtFAGR(vIdxFAGR).MENGE || '>'
+                  ,LOCATION);
+
+      -- check master data
+      IF NOT tabRESSOURCE.exist(vtFAGR(vIdxFAGR).RES_ID, vtFAGR(vIdxFAGR).RES_Version)
+      THEN
+        tabRESSOURCE.init(vRESSOURCE);
+
+        vRESSOURCE.RES_ID      := vtFAGR(vIdxFAGR).RES_ID;
+        vRESSOURCE.RES_Version := vtFAGR(vIdxFAGR).RES_Version;
+        IF pio_tPPAR(vIdxPPAR).PARAMETER LIKE RES_TYP_SCRAP || '%' THEN
+          vRESSOURCE.RES_TYP := RES_TYP_SCRAP;
+        ELSE
+          vRESSOURCE.RES_TYP := RES_TYP_AUX;
+        END IF;
+        tabRESSOURCE.ins(vRESSOURCE);
+      END IF;
+    ELSE
+      vtPPAR(vtPPAR.COUNT+1) := pio_tPPAR(vIdxPPAR);
+    END IF;
+  END LOOP;
+
+  pio_tPPAR :=  vtPPAR;
+  po_tFAGR  :=  vtFAGR;
+
+END fillFAGR; --===========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    fillFAGR
+--
+-- DESCRIPTION:  work around to fill resource table for scrap and aux material from PPAR
+--
+-- PARAMETER
+-- @param        pi_FA_NR PO number
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      BG 2012-09-27 created
+--
+-- =========================================================================
+PROCEDURE fillFAGR(
+   pi_FA_NR   IN  FAU.FA_NR%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'fillFAGR';
+  vRESSOURCE  RESSOURCE%ROWTYPE;
+  vFAGR       FAGR%ROWTYPE;
+  vIdxFAGR    NUMBER;
+
+BEGIN
+
+  vIdxFAGR := 0;
+
+  -- scrap
+  FOR viPPAR IN
+    (SELECT *
+      FROM PPAR
+      WHERE FA_NR = pi_FA_NR
+      AND   PARAMETER LIKE RES_TYP_SCRAP || '%')
+  LOOP
+    vIdxFAGR := vIdxFAGR +1;
+    tabFAGR.init(vFAGR);
+    vFAGR.RES_ID      := SUBSTR(viPPAR.PARAMETER,7);
+    vFAGR.RES_VERSION :=  0;
+    vFAGR.FA_NR       :=  viPPAR.FA_NR;
+    vFAGR.AG_ID       :=  viPPAR.AG_ID;
+    vFAGR.PRIO        :=  0;
+    vFAGR.LFD_NR      :=  vIdxFAGR;
+    vFAGR.MENGE       :=  NVL(viPPAR.VALUETAR,0);
+    gloLogPrj.trace('Found scrap RES_ID <' || vFAGR.RES_ID || '>'
+                  , LOCATION);
+
+    -- check master data
+    IF NOT tabRESSOURCE.exist(vFAGR.RES_ID, vFAGR.RES_VERSION)
+    THEN
+      tabRESSOURCE.init(vRESSOURCE);
+      vRESSOURCE.RES_ID       := vFAGR.RES_ID;
+      vRESSOURCE.RES_Version  := vFAGR.RES_VERSION;
+      vRESSOURCE.RES_TYP := RES_TYP_SCRAP;
+      tabRESSOURCE.ins(vRESSOURCE,TRUE);
+    END IF;
+
+    -- ins FAGR
+    IF vFAGR.MENGE <> 0 THEN
+      tabFAGR.ins(vFAGR,TRUE);
+    END IF;
+
+    -- del PPAR
+    tabPPAR.del(viPPAR.ID);
+
+  END LOOP;
+
+  -- aux
+  FOR viPPAR IN
+    (SELECT *
+      FROM PPAR
+      WHERE FA_NR = pi_FA_NR
+      AND   PARAMETER LIKE RES_TYP_AUX || '%')
+  LOOP
+    vIdxFAGR := vIdxFAGR +1;
+    tabFAGR.init(vFAGR);
+    vFAGR.RES_ID      := SUBSTR(viPPAR.PARAMETER,5);
+    vFAGR.RES_VERSION :=  0;
+    vFAGR.FA_NR       :=  viPPAR.FA_NR;
+    vFAGR.AG_ID       :=  viPPAR.AG_ID;
+    vFAGR.PRIO        :=  0;
+    vFAGR.LFD_NR      :=  vIdxFAGR;
+    vFAGR.MENGE       :=  NVL(viPPAR.VALUETAR,0);
+    gloLogPrj.trace('Found aux RES_ID <' || vFAGR.RES_ID || '>'
+                  , LOCATION);
+
+    -- check master data
+    IF NOT tabRESSOURCE.exist(vFAGR.RES_ID, vFAGR.RES_VERSION)
+    THEN
+      tabRESSOURCE.init(vRESSOURCE);
+      vRESSOURCE.RES_ID       := vFAGR.RES_ID;
+      vRESSOURCE.RES_Version  := vFAGR.RES_VERSION;
+      vRESSOURCE.RES_TYP := RES_TYP_AUX;
+      tabRESSOURCE.ins(vRESSOURCE,TRUE);
+    END IF;
+
+    -- ins FAGR
+    IF vFAGR.MENGE <> 0 THEN
+      tabFAGR.ins(vFAGR,TRUE);
+    END IF;
+
+    -- del PPAR
+    tabPPAR.del(viPPAR.ID);
+  END LOOP;
+
+END fillFAGR; --===========================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    calculateProdTime
+--
+-- DESCRIPTION:  calculates the production time
+--
+-- PARAMETER
+-- @param       pi_tFAG         list of operations
+-- @param       pio_tFAGVP      list of line operations
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      BG 2012-07-27 created
+--
+-- =========================================================================
+PROCEDURE calculateProdTime(
+   pi_tFAG      IN      tabFAG.typTabRow
+  ,pio_tFAGVP   IN OUT tabFAGVP.typTabRow
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'calculateProdTime';
+
+BEGIN
+
+  FOR vi1 IN 1..pio_tFAGVP.COUNT
+  LOOP
+    FOR vi2 IN 1..pi_tFAG.COUNT
+    LOOP
+      IF pio_tFAGVP(vi1).FA_NR = pi_tFAG(vi2).FA_NR
+      AND pio_tFAGVP(vi1).AENDERER = pi_tFAG(vi2).ODPOSTEPIDEXTERNAL THEN
+        IF NVL(pio_tFAGVP(vi1).PZB,0) = 0
+        OR NVL(pi_tFAG(vi2).AGEW_SOLL,0) = 0 THEN
+          pio_tFAGVP(vi1).PRODTIME4CALC := 0;
+        ELSE
+          -- set production time PZB = t/min
+          pio_tFAGVP(vi1).PRODTIME4CALC := (pi_tFAG(vi2).AGEW_SOLL/1000) / pio_tFAGVP(vi1).PZB;
+        END IF;
+        -- set PZB type
+        pio_tFAGVP(vi1).PZB_ART :=  2;
+        -- update PZB = t/h
+        pio_tFAGVP(vi1).PZB :=  NVL(pio_tFAGVP(vi1).PZB,0) * 60;
+        -- set LZB type
+        pio_tFAGVP(vi1).LZB_ART :=  6;
+        -- LZB
+        pio_tFAGVP(vi1).LZB :=  NVL(pio_tFAGVP(vi1).LZB,0);
+        gloLogPrj.trace('AGEW_SOLL/PZB_ART/PZB/LZB_ART/LZB/PRODTIME4CALC <'
+                        ||  pi_tFAG(vi2).AGEW_SOLL        || '/'
+                        ||  pio_tFAGVP(vi1).PZB_ART       || '/'
+                        ||  pio_tFAGVP(vi1).PZB           || '/'
+                        ||  pio_tFAGVP(vi1).LZB_ART       || '/'
+                        ||  pio_tFAGVP(vi1).LZB           || '/'
+                        ||  pio_tFAGVP(vi1).PRODTIME4CALC || '>'
+                        , LOCATION);
+      END IF;
+    END LOOP;
+  END LOOP;
+
+END calculateProdTime; --===================================================
+
+--
+-- =========================================================================
+--
+-- FUNCTION:    getERPMaterialNr
+--
+-- DESCRIPTION: get the ERP material number from MAT_ST
+--
+-- PARAMETER
+-- @param       pi_ProductId   Order Dressing Product ID
+--
+-- @return      ERPMaterialNr
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     BG 2012-08-01 created
+--
+-- =========================================================================
+FUNCTION getERPMaterialNr(
+   pi_ProductId IN  MAT_ST.PRODUCTID%TYPE
+) RETURN MAT_ST.ERPMATERIALNR%TYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'getERPMaterialNr';
+
+BEGIN
+
+  FOR vMAT_ST IN
+    (SELECT ERPMATERIALNR
+      FROM MAT_ST
+      WHERE PRODUCTID = pi_ProductId)
+  LOOP
+    RETURN (NVL(vMAT_ST.ERPMATERIALNR,pi_ProductId));
+  END LOOP;
+
+  RETURN (SUBSTR(pi_ProductId,1,18));
+
+END getERPMaterialNr; --===================================================
+
+--
+-- =========================================================================
+--
+-- PROCEDURE:    createIndRequirement
+--
+-- DESCRIPTION:  creates an independend requirement
+--               - fill L4 tables in OD
+--               - calls SAP to create sales order item
+--
+-- PARAMETER
+-- @param        pi_FA_NR      FA_NR of FAU
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      NK 2012-09-27 created
+--
+-- =========================================================================
+PROCEDURE createIndRequirement(
+   pi_FA_NR       IN      FAU.FA_NR%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'createIndRequirement';
+  vFAU                   FAU%ROWTYPE;
+  vEK                    gloDefPrj.typEreigniskontextPrj;
+
+BEGIN
+
+   -- read FAU
+   tabFAU.sel(pi_FA_NR, vFAU);
+   vFAU.ODSOID  := '00' || INDREQ_SQ.NEXTVAL;
+   vFAU.ODSOINO :=  NVL(vFAU.ODSOINO, 1); -- ???
+   vFAU.SOIVERSION := NVL(vFAU.SOIVERSION, 0);
+   vFAU.SLVERSION := NVL(vFAU.SLVERSION, 0);
+   -- generate AU_NR
+   vFAU.AU_NR   := vFAU.ODSOID || '000001';
+   vFAU.UPOS_NR := '0001';
+   -- update
+   tabFAU.upd(vFAU);
+
+   -- calls SAP to create sales order item
+   kmpERPcallCheckPrj.sendForCOCreate(
+      pi_AU_NR    => vFAU.AU_NR
+     ,pi_UPOS_NR  => vFAU.UPOS_NR
+     ,pio_EK      => vEK);
+
+END createIndRequirement; --================================================
+
+-- =========================================================================
+--
+-- FUNCTION:    L_getOriginatorOfChange
+--
+-- DESCRIPTION: The function checks if the change which should be merged
+--              was initiated by SAP or by OD.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-11-15 created
+--
+-- @param pi_FAU1  FAU structure of one of the PO versions
+-- @param pi_FAU2  FAU structure of the other PO version
+-- @return         'OD' or 'SAP'
+--
+-- @throws none
+--
+-- =========================================================================
+FUNCTION L_getOriginatorOfChange (
+  pi_FAU1  IN   FAU%ROWTYPE,
+  pi_FAU2  IN   FAU%ROWTYPE)
+ RETURN VARCHAR2
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'L_getOriginatorOfChange';
+BEGIN
+  -- check if update was initiated by SAP or by OD itself
+  IF (pi_FAU1.SOIVersion = pi_FAU2.SOIVersion) AND
+     (pi_FAU1.SLVersion  = pi_FAU2.SLVersion)
+  THEN
+    RETURN ('OD');
+  ELSE
+    RETURN ('SAP');
+  END IF;
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   L_checkFAU
+--
+-- DESCRIPTION: checks if relevant PO fields are filled.
+--
+--
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-11-15 created
+--
+-- @param pi_Par1   Description for parameter pi_Par1
+-- @param pio_Par2  Description for parameter pio_Par2
+-- @param po_Par3   Description for parameter po_Par3
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE L_checkFAU (
+  pi_FAU               IN  FAU%ROWTYPE
+ ,pi_CheckExistingCPO  IN  BOOLEAN := FALSE)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'L_checkFAU';
+
+  vFAU  FAU%ROWTYPE;
+BEGIN
+  gloDD.checkNotNull (pi_FAU.AU_NR,      'FAU', 'AU_NR');
+  gloDD.checkNotNull (pi_FAU.UPOS_NR,    'FAU', 'UPOS_NR');
+  gloDD.checkNotNull (pi_FAU.SOIVersion, 'FAU', 'SOIVersion');
+  gloDD.checkNotNull (pi_FAU.SLVersion,  'FAU', 'SLVersion');
+
+  IF pi_CheckExistingCPO THEN
+    FOR viFAUZ IN (
+      SELECT * FROM FAUZ
+       WHERE FA_NR_Ref = pi_FAU.FA_Nr
+         AND SYS_KZ    = gloDef.SYS_KZ_AKTIV)
+    LOOP
+      tabFAU.sel (viFAUZ.FA_Nr, vFAU);
+
+      IF (vFAU.Auftragsart = 'X') THEN
+        gloErr4GLO.RaiseOperationNotApplicable(
+          pi_Operation => LOCATION,
+          pi_Reason    => 'Merge not possible because of existing combinations');
+      END IF;
+    END LOOP;
+  END IF;
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   informOD4delete
+--
+-- DESCRIPTION: inform OD that a PO was logically deleted. This has to be
+--              send only if the logically deleted PO has not the same
+--              ODPOIdExternal as the PO which should be merged.
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-11-15 created
+--
+-- @param pi_FAUToBeMerged   PO which should be merged
+-- @param pi_FAUToBeDeleted  PO which should be deleted
+-- @param pio_EK             eventcontext
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE informOD4delete (
+  pi_FAUToBeMerged   IN      FAU%ROWTYPE
+ ,pi_FAUToBeDeleted  IN      FAU%ROWTYPE
+ ,pio_EK             IN OUT  gloDefPrj.typEreigniskontextPrj)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'informOD4delete';
+BEGIN
+  -- avoid sending telegram when ODPOIdExternal was not changed (exception case)
+  IF (NVL(pi_FAUToBeMerged.ODPOIdExternal,  'NULL') =
+      NVL(pi_FAUToBeDeleted.ODPOIdExternal, 'NULL'))
+  THEN
+    RETURN;
+  END IF;
+
+  -- inform OD that the old PO has to be deleted
+  kmpODCallCheckPrj.sendForPOStateChgPOL2OD(
+    pi_FA_NR        => pi_FAUToBeDeleted.FA_Nr
+   ,pi_F_StatusOld  => NULL -- does not matter
+   ,pi_F_StatusNew  => 'XX' -- special status to indicate deletion
+   ,pio_EK          => pio_EK);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:   mergeIfNeeded
+--
+-- DESCRIPTION: see package specification
+--
+-- SEE:
+--
+-- HISTORY:     clu 2013-11-13 created
+--
+-- @param pi_FA_Nr        FA_NR of the PO which should be merged (new data)
+-- @param pi_CalledBySAP  TRUE if procedure is called during processing of SAP tlg
+-- @param pi_CRST
+-- @param pi_ForceMerge   TRUE if merge should be forced
+-- @param pi_FA_NrActive  FA_NR of the PO which should be updated
+-- @param pi_TestOnly     If TRUE then only verify the merge
+-- @param pio_EK          Event context
+-- @param po_MergeResult  Result of the merge (free text)
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE mergeIfNeeded (
+  pi_FA_Nr        IN      FAU.FA_Nr%TYPE
+ ,pi_CalledBySAP  IN      BOOLEAN
+ ,pi_CRST         IN      PPC_SOI_PAR_VALUES.LOW_VALUE%TYPE
+ ,pi_ForceMerge   IN      BOOLEAN
+ ,pi_FA_NrActive  IN      FAU.FA_Nr%TYPE DEFAULT NULL
+ ,pi_TestOnly     IN      BOOLEAN := FALSE
+ ,pio_EK          IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,po_MergeResult     OUT  VARCHAR2
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'mergeIfNeeded';
+
+  vtFAU_PR           tabFAU.typTabRow;
+  vtFAU_AF           tabFAU.typTabRow;
+
+  vFAU_ToBeMerged    FAU%ROWTYPE;
+  vFAU_PR            FAU%ROWTYPE;
+  vFAU_AF            FAU%ROWTYPE;
+
+  vPOChainOld        entPOLDef.typPOChain;
+  vPOChainNew        entPOLDef.typPOChain;
+  vPOChainNewMod     entPOLDef.typPOChain;
+  vPOChainNewModSav  entPOLDef.typPOChain;
+
+  vEK                gloDefPrj.typEreigniskontextPrj := pio_EK;
+
+  vMergeAllowed      BOOLEAN := FALSE;
+  vCalledBySAP       BOOLEAN := NVL(pi_CalledBySAP, FALSE);
+  vForceMerge        BOOLEAN := NVL(pi_ForceMerge,  FALSE);
+
+  vTlgInfo gloTlg.typTlgInfo := gloTlg.getTlgInfo;
+BEGIN
+  gloLogPrj.traceIn ('pi_FA_Nr='      ||pi_FA_Nr||
+                   ', pi_CalledBySAP='||glo.TO_VARCHAR(pi_CalledBySAP)||
+                   ', pi_ForceMerge=' ||glo.TO_VARCHAR(pi_ForceMerge), LOCATION);
+
+  -- read the PO which should be merged from DB
+  tabFAU.sel (pi_FA_Nr, vFAU_ToBeMerged);
+
+  -- if the given PO is a cPO then no merge must be done
+  IF (vFAU_ToBeMerged.AuftragsArt = 'X')
+  THEN
+    gloLogPrj.trace ('given PO is cPO, no merge needed', LOCATION);
+    RETURN;
+  END IF;
+
+  -- check relevant columns to be filled
+  L_checkFAU (vFAU_ToBeMerged);
+
+  -- select all PO which might be needed later on
+  -- all relevant PO with FA_Typ = 'PR'
+  SELECT * BULK COLLECT INTO vtFAU_PR
+    FROM FAU
+   WHERE SYS_KZ  = gloDef.SYS_KZ_AKTIV        -- only active
+     AND FA_Nr  != pi_FA_Nr                   -- do not consider given PO
+     AND FA_Nr   = NVL(pi_FA_NrActive, FA_NR) -- consider only given PO (if given)
+     AND AU_NR   = vFAU_ToBeMerged.AU_NR      -- match AU_NR
+     AND UPOS_NR = vFAU_ToBeMerged.UPOS_NR    -- match UPOS_NR
+     AND FA_Typ  = entPOLDefPrj.FA_TYP_PRODUKTIONSAUFTRAG -- 'PR'
+     AND NVL(AuftragsArt,'-') != 'X'          -- do not consider cPO's
+   ORDER BY FA_Typ, Erstelldatum, FA_Nr;
+
+  -- all relevant PO with FA_Typ = 'AF'
+  SELECT * BULK COLLECT INTO vtFAU_AF
+    FROM FAU
+   WHERE SYS_KZ  = gloDef.SYS_KZ_AKTIV         -- only active
+     AND FA_Nr  != pi_FA_Nr                    -- do not consider given PO
+     AND FA_Nr   = NVL(pi_FA_NrActive, FA_NR)  -- consider only given PO (if given)
+     AND AU_NR   = vFAU_ToBeMerged.AU_NR       -- match AU_NR
+     AND UPOS_NR = vFAU_ToBeMerged.UPOS_NR     -- mat UPOS_NR
+     AND FA_Typ  = entPOLDefPrj.FA_TYP_ANFRAGE -- 'AF'
+     AND NVL(AuftragsArt,'-') != 'X'           -- do not consider cPO's
+   ORDER BY FA_Typ, Erstelldatum, FA_Nr;
+
+  gloLogPrj.trace ('vtFAU_PR.COUNT='||vtFAU_PR.COUNT||
+                 ', vtFAU_AF.COUNT='||vtFAU_AF.COUNT, LOCATION);
+
+  -- case 1) Only the given PO exists with the current AU_NR / UPOS_NR
+  IF (vtFAU_PR.COUNT = 0) AND (vtFAU_AF.COUNT = 0)
+  THEN
+    gloLogPrj.trace ('Case 1) Only the given PO exists with the current '||
+      'AU_NR('||vFAU_ToBeMerged.AU_NR||')/UPOS_NR('||vFAU_ToBeMerged.UPOS_NR||')', LOCATION);
+
+    IF (pi_FA_NrActive IS NOT NULL)
+    THEN
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'pi_FA_NrActive='||pi_FA_NrActive||
+          ' does not match pi_FA_NR='||pi_FA_Nr);
+    END IF;
+
+    po_MergeResult := MERGERESULT_MERGE_NOT_NEEDED;
+
+    kmpERPxODPrj.informSAP(pi_SoId        => vFAU_ToBeMerged.ODSOID
+                          ,pi_SoiNo       => vFAU_ToBeMerged.ODSOINO
+                          ,pi_SoiVersion  => vFAU_ToBeMerged.SOIVERSION
+                          ,pi_SlVersion   => vFAU_ToBeMerged.SLVERSION
+                          ,pi_Mode        => kmpERPxODPrj.MODE_SUCCESS
+                          ,pi_CalledBySAP => vCalledBySAP
+                          ,pio_EK         => vEK
+                          ,pi_CRST        => pi_CRST);
+
+    RETURN; -- done
+  END IF;
+
+  -- case 2) There exist more then 1 other matching PO's
+  IF (vtFAU_PR.COUNT + vtFAU_AF.COUNT > 1)
+  THEN
+    gloLogPrj.trace ('Case 2) There exist more then 1 other matching POs. '||
+      'vtFAU_PR.COUNT='||vtFAU_PR.COUNT||', vtFAU_AF.COUNT='||vtFAU_AF.COUNT||
+      ' with FA_Typ AF/PR with the current AU_NR('||vFAU_ToBeMerged.AU_NR||
+      ')/UPOS_NR('||vFAU_ToBeMerged.UPOS_NR||')', LOCATION);
+
+    -- if there are more then 2 PR PO then we have a serious issue => EXC
+    IF (vtFAU_PR.COUNT >= 2)
+    THEN
+      --gloLogPrj.err('vtFAU_PR.COUNT='||vtFAU_PR.COUNT||' should not happen',LOCATION);
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'vtFAU_PR.COUNT='||vtFAU_PR.COUNT||' should not happen');
+    END IF;
+
+    -- logically delete all AF PO's. If there is no PR PO then keep the oldest
+    -- AF PO, otherwise delete it also. PO lists are sorted and have the oldest
+    -- entry on position 1.
+    gloLogPrj.trace ('deleting AF POs starting with index '||(1-vtFAU_PR.COUNT+1), LOCATION);
+
+    FOR vIdx IN 1-vtFAU_PR.COUNT+1..vtFAU_AF.COUNT
+    LOOP
+      informOD4delete (
+        pi_FAUToBeMerged  => vFAU_ToBeMerged
+       ,pi_FAUToBeDeleted => vtFAU_AF(vIdx)
+       ,pio_EK            => vEK);
+
+      vEK.FA_Nr := vtFAU_AF(vIdx).FA_Nr;  -- set context
+      kmpPOL.deleteFAULogically (vEK);    -- delete PO logically
+
+      vtFAU_AF.DELETE(vIdx);              -- delete PO also from list
+    END LOOP;
+
+    ------------------------------------------------------------------------------
+    -- NO RETURN here because processing has to be continued with the updated data
+    ------------------------------------------------------------------------------
+  END IF;
+
+  -- case 3) There exists exact 1 other matching PO with FA_Typ PR (released PO)
+  IF (vtFAU_PR.COUNT = 1) AND (vtFAU_AF.COUNT = 0)
+  THEN
+    vFAU_PR := vtFAU_PR(1);
+
+    -- mark the PR PO as in open changerequest
+    UPDATE FAU SET FlagInCR = glo.FLAG_YES
+      WHERE FA_Nr = vFAU_PR.FA_Nr;
+
+    gloLogPrj.trace ('Case 3) There exists exact 1 other matching PO ('||
+      vFAU_PR.FA_Nr||' with FA_Typ PR (released PO) with the current AU_NR('||
+      vFAU_ToBeMerged.AU_NR||')/UPOS_NR('||vFAU_ToBeMerged.UPOS_NR||')', LOCATION);
+
+    -- check relevant columns to be filled
+    L_checkFAU (vFAU_PR, pi_CheckExistingCPO => TRUE);
+
+    -- try to do the merge.
+    vPOChainOld := entPOL.selPOChain (vFAU_PR.FA_Nr);
+    vPOChainNew := entPOL.selPOChain (vFAU_ToBeMerged.FA_Nr);
+
+    -- this call may raise an exception when the two PO's does not match
+    -- together but this normally should not happen so the exception is
+    -- not explicitely handled.
+    entPOLPrj.preparePOChain4Compare (
+      pi_POChainDB  => vPOChainOld,
+      pi_POChainNew => vPOChainNew,
+      po_POChainNew => vPOChainNewMod);
+
+    vPOChainNewModSav := vPOChainNewMod; -- save for late re-usage
+
+    -- do the comparison and merge. Nothing is booked into the database
+    -- but the results of this is stored in POChangeLog. If unallowed
+    -- changes are there then the exception "POChangeNotAllowed" is raised.
+    -- This exception is catched and may lead to a message send to a user
+    BEGIN
+      kmpPOVerify.processPOChain (
+        pi_ProcessingFlag  => entPOLDef.PROCESSINGFLAG_UPDATE,
+        pio_POChainNew     => vPOChainNewMod,
+        pio_POChainDB      => vPOChainOld,
+        pi_CompareMergeAll => FALSE);
+
+      vMergeAllowed  := TRUE;
+      po_MergeResult := MERGERESULT_MERGE_OK;
+
+    EXCEPTION
+      WHEN gloErr4POL.POChangeNotAllowed THEN
+        gloLogPrj.err ('!!! error: '||SQLERRM, LOCATION);
+        gloLogPrj.err (dbms_utility.format_error_backtrace, LOCATION);
+        NULL; -- may be send message or whatever TODO
+
+        vMergeAllowed  := FALSE;
+        po_MergeResult := MERGERESULT_MERGE_FAILED;
+    END;
+
+    -- if merge should be only tested then stop here
+    IF (pi_TestOnly)
+    THEN
+      gloLogPrj.trace ('Test only, no more processing needed', LOCATION);
+      RETURN;
+    END IF;
+
+    gloLogPrj.trace ('Originator='||L_getOriginatorOfChange(vFAU_ToBeMerged, vFAU_PR)||
+      ', vForceMerge='||glo.to_varchar(vForceMerge), LOCATION);
+    gloLogPrj.trace ('po_MergeResult='||po_MergeResult, LOCATION);
+    gloLogPrj.trace ('vMergeAllowed='||glo.to_varchar(vMergeAllowed), LOCATION);
+
+    -- if the merge was requested by an OD caused change or if the parameter
+    -- vForceMerge is set to TRUE, then do the merge
+    IF (L_getOriginatorOfChange(vFAU_ToBeMerged, vFAU_PR) = 'OD') OR
+       (vCalledBySAP) OR (vForceMerge)
+    THEN
+      IF (vMergeAllowed) OR (vForceMerge)
+      THEN
+        vPOChainNewMod := vPOChainNewModSav; -- restore saved version
+
+        informOD4delete (
+          pi_FAUToBeMerged  => vFAU_ToBeMerged
+         ,pi_FAUToBeDeleted => vFAU_PR
+         ,pio_EK            => vEK);
+
+        -- execute the merge
+        vPOChainNewMod.vFAURec_L(1).vForceMerge := vForceMerge;
+
+        kmpPOL.processPOChain (
+          pi_ProcessingFlag  => entPOLDef.PROCESSINGFLAG_UPDATE,
+          pi_FlagWithExpand  => FALSE,
+          pio_POChainNew     => vPOChainNewMod,
+          pi_CompareMergeAll => FALSE,
+          pio_EK             => vEK);
+
+        po_MergeResult := MERGERESULT_MERGE_OK;
+
+        postMergeIfNeeded (
+          pi_FA_Nr       => vPOChainNewMod.vFAURec_L(1).vFAUPrjRec.vFAU.FA_Nr
+         ,pi_CalledBySAP => pi_CalledBySAP
+         ,pi_ForceMerge  => pi_ForceMerge
+         ,pio_EK         => vEK);
+
+        -- finish CR
+        kmpERPxODPrj.informSAP(pi_SoId  => vFAU_ToBeMerged.ODSOID
+                      ,pi_SoiNo         => vFAU_ToBeMerged.ODSOINO
+                      ,pi_SoiVersion    => vFAU_ToBeMerged.SOIVERSION
+                      ,pi_SlVersion     => vFAU_ToBeMerged.SLVERSION
+                      ,pi_Mode          => kmpERPxODPrj.MODE_SUCCESS
+                      ,pi_CalledBySAP   => vCalledBySAP
+                      ,pio_EK           => vEK
+                      ,pi_CRST          => kmpERPxODPrj.CRST_FINISHED);
+
+        -- mark the PR PO as no longer in open changerequest
+        UPDATE FAU SET FlagInCR = glo.FLAG_NO
+                       ,ODL4TRANSAKTION_NO = vFAU_ToBeMerged.ODL4TRANSAKTION_NO
+          WHERE FA_Nr = vPOChainNewMod.vFAURec_L(1).vFAUPrjRec.vFAU.FA_Nr;
+
+        -- logically delete the AF PO
+        vEK.FA_NR := vFAU_ToBeMerged.FA_NR;
+        kmpPOL.deleteFAULogically (vEK);
+
+      ELSE
+        gloLogPrj.trace ('Merge could not be done', LOCATION);
+
+        po_MergeResult := MERGERESULT_MERGE_FAILED;
+      END IF;
+    ELSE
+      po_MergeResult := MERGERESULT_MERGE_WAIT4SAP;
+    END IF;
+
+    IF NOT vForceMerge THEN
+      IF (vMergeAllowed) --OR (vForceMerge)
+      THEN
+        kmpERPxODPrj.informSAP(pi_SoId        => vFAU_ToBeMerged.ODSOID
+                              ,pi_SoiNo       => vFAU_ToBeMerged.ODSOINO
+                              ,pi_SoiVersion  => vFAU_ToBeMerged.SOIVERSION
+                              ,pi_SlVersion   => vFAU_ToBeMerged.SLVERSION
+                              ,pi_Mode        => kmpERPxODPrj.MODE_SUCCESS
+                              ,pi_CalledBySAP => vCalledBySAP
+                              ,pio_EK         => vEK
+                              ,pi_CRST        => pi_CRST);
+      ELSE
+        kmpERPxODPrj.informSAP(pi_SoId        => vFAU_ToBeMerged.ODSOID
+                              ,pi_SoiNo       => vFAU_ToBeMerged.ODSOINO
+                              ,pi_SoiVersion  => vFAU_ToBeMerged.SOIVERSION
+                              ,pi_SlVersion   => vFAU_ToBeMerged.SLVERSION
+                              ,pi_Mode        => kmpERPxODPrj.MODE_FAIL
+                              ,pi_CalledBySAP => vCalledBySAP
+                              ,pio_EK         => vEK
+                              ,pi_CRST        => pi_CRST);
+      END IF;
+    END IF;
+
+    RETURN; -- done
+  END IF;
+
+  -- case 4) There exists exact 1 other matching PO with FA_Typ AF (unreleased PO)
+  IF (vtFAU_PR.COUNT = 0) AND (vtFAU_AF.COUNT = 1)
+  THEN
+    vFAU_AF := vtFAU_AF(1);
+
+    gloLogPrj.trace ('Case 4) There exists exact 1 other matching PO ('||
+      vFAU_PR.FA_Nr||' with FA_Typ AF (unreleased PO) with the current AU_NR('||
+      vFAU_ToBeMerged.AU_NR||')/UPOS_NR('||vFAU_ToBeMerged.UPOS_NR||')', LOCATION);
+
+    -- check relevant columns to be filled
+    L_checkFAU (vFAU_AF);
+
+    -- check for case 3a/b
+    IF (L_getOriginatorOfChange(vFAU_ToBeMerged, vFAU_AF) = 'SAP')
+    THEN
+      -- case 4a) update was caused by SAP
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'Only 1 AF PO found, should not be');
+    END IF;
+
+    informOD4delete (
+      pi_FAUToBeMerged  => vFAU_ToBeMerged
+     ,pi_FAUToBeDeleted => vFAU_AF
+     ,pio_EK            => vEK);
+
+    -- delete the AF PO
+    vEK.FA_NR := vFAU_AF.FA_NR;
+    kmpPOL.deleteFAULogically (vEK);
+
+    kmpERPxODPrj.informSAP(pi_SoId        => vFAU_ToBeMerged.ODSOID
+                          ,pi_SoiNo       => vFAU_ToBeMerged.ODSOINO
+                          ,pi_SoiVersion  => vFAU_ToBeMerged.SOIVERSION
+                          ,pi_SlVersion   => vFAU_ToBeMerged.SLVERSION
+                          ,pi_Mode        => kmpERPxODPrj.MODE_SUCCESS
+                          ,pi_CalledBySAP => vCalledBySAP
+                          ,pio_EK         => vEK
+                          ,pi_CRST        => pi_CRST);
+
+    po_MergeResult := MERGERESULT_MERGE_NOT_NEEDED;
+
+    RETURN; -- done
+  END IF;
+
+  -- if he comes here, something is wrong programmed => EXC
+  gloErr4GLO.RaiseOperationNotApplicable(
+    pi_Operation => LOCATION,
+    pi_Reason    => 'Unexpected Case. vtFAU_PR.COUNT='||vtFAU_PR.COUNT||
+                    ', vtFAU_AF.COUNT='||vtFAU_AF.COUNT);
+
+END mergeIfNeeded; --=======================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   postMergeIfNeeded
+--
+-- DESCRIPTION: the procedure is called at the end of mergeIfNeeded but only
+--              if a merge was done (with or without force)
+--
+-- SEE:
+--
+-- HISTORY:     cw 2012-11-15 created
+--
+-- @param pi_FA_Nr        FA_NR of the merged PO
+-- @param pi_CalledBySAP  TRUE if procedure is called during processing of SAP tlg
+-- @param pi_ForceMerge   TRUE if merge should be forced
+-- @param pio_EK          Event context
+--
+-- @throws none
+--
+-- =========================================================================
+PROCEDURE postMergeIfNeeded (
+  pi_FA_Nr        IN      FAU.FA_Nr%TYPE
+ ,pi_CalledBySAP  IN      BOOLEAN
+ ,pi_ForceMerge   IN      BOOLEAN
+ ,pio_EK          IN OUT  gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'postMergeIfNeeded';
+BEGIN
+  -- execute TAC for all allocated materials
+  FOR viMAT IN
+    (SELECT MAT.ME_ID,FAG.FA_NR,FAG.AG_ID,FAG.AGTYP,FAGVP.ANLAGE
+      FROM  MAT,FAG,FAGVP
+      WHERE FAG.FA_NR   = pi_FA_Nr
+      AND   MAT.FA_NR   = FAG.FA_NR
+      AND   MAT.AG_ID   = FAG.AG_ID
+      AND   FAGVP.FA_NR = FAG.FA_NR
+      AND   FAGVP.AG_ID = FAG.AG_ID
+      AND   FAGVP.PRIO  = 0)
+  LOOP
+    gloLogPrj.trace('call TAC ME_ID/FA_NR/AG_ID <'
+                  ||  viMAT.ME_ID || '/'
+                  ||  viMAT.FA_NR || '/'
+                  ||  viMAT.AG_ID || '>'
+                  ,LOCATION);
+    kmpTACPES.executeTacComplete (
+       pi_TACTrigger   => gloDefTACPES.TACTRIGGER_BEFORE_POSTEP
+      ,pi_FaNr         => viMAT.FA_NR
+      ,pi_Line         => viMAT.ANLAGE
+      ,pi_AgTyp        => viMAT.AGTYP
+      ,pi_AgId         => viMAT.AG_ID
+      ,pi_MeIdInput    => viMAT.ME_ID
+      ,pi_MeIdOutput   => NULL
+      ,pi_ProcessId    => NULL
+      ,pi_ProcessPhase => NULL
+      ,pi_SampMatID    => NULL
+      ,pi_Ek           => pio_EK
+    );
+  END LOOP;
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:   calculateRanges
+--
+-- DESCRIPTION: calculates possible weight and lenght tolerance ranges
+--
+-- PARAMETER
+-- @param       pio_FAG   production order step record
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     BG 2012-11-26 created
+--
+-- =========================================================================
+PROCEDURE calculateRanges(
+   pio_FAG IN OUT FAG%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'calculateRanges';
+  vSQL        VARCHAR2(1000);
+  vIdx        INTEGER;
+  vTyp        MAT_ST.TYP%TYPE := entMATPES.TYP_RING;
+  vValue      NUMBER;
+  vSuffix     VARCHAR2(2);
+  vFAG        FAG%ROWTYPE := pio_FAG;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR/AG_ID <'
+                  || pio_FAG.FA_NR || '/' || pio_FAG.AG_ID || '>'
+                  ,LOCATION);
+
+  -- set defaults
+  --vFAG.INBATCH_NT_WEIGHT_MIN
+  --  := NVL(pio_FAG.INBATCH_NT_WEIGHT_MIN,pio_FAG.INBATCH_NT_WEIGHT_TGT);
+  --vFAG.INBATCH_NT_WEIGHT_MAX
+  --  := NVL(pio_FAG.INBATCH_NT_WEIGHT_MAX,pio_FAG.INBATCH_NT_WEIGHT_TGT);
+  --vFAG.OUTBATCH_NT_WEIGHT_MIN
+  --  := NVL(pio_FAG.OUTBATCH_NT_WEIGHT_MIN,pio_FAG.OUTBATCH_NT_WEIGHT_TGT);
+  --vFAG.OUTBATCH_NT_WEIGHT_MAX
+  --  := NVL(pio_FAG.OUTBATCH_NT_WEIGHT_MAX,pio_FAG.OUTBATCH_NT_WEIGHT_TGT);
+  --vFAG.INABS_NT_WEIGHT_MIN
+  --  := NVL(pio_FAG.INABS_NT_WEIGHT_MIN,pio_FAG.INBATCH_NT_WEIGHT_MIN);
+  --vFAG.INABS_NT_WEIGHT_MAX
+  --  := NVL(pio_FAG.INABS_NT_WEIGHT_MAX,pio_FAG.INBATCH_NT_WEIGHT_MAX);
+  --vFAG.OUTABS_NT_WEIGHT_MIN
+  --  := NVL(pio_FAG.OUTABS_NT_WEIGHT_MIN,pio_FAG.OUTBATCH_NT_WEIGHT_MIN);
+  --vFAG.OUTABS_NT_WEIGHT_MAX
+  --  := NVL(pio_FAG.OUTABS_NT_WEIGHT_MAX,pio_FAG.OUTBATCH_NT_WEIGHT_MAX);
+
+  gloLogPrj.trace('INBATCH_NT_WEIGHT_MIN <' || pio_FAG.INBATCH_NT_WEIGHT_MIN  || '>'
+              || ' INBATCH_NT_WEIGHT_MAX <' || pio_FAG.INBATCH_NT_WEIGHT_MAX  || '>'
+              || ' INABS_NT_WEIGHT_MIN <'   || pio_FAG.INABS_NT_WEIGHT_MIN    || '>'
+              || ' INABS_NT_WEIGHT_MAX <'   || pio_FAG.INABS_NT_WEIGHT_MAX    || '>'
+                  ,LOCATION);
+  gloLogPrj.trace('OUTBATCH_NT_WEIGHT_MIN <'|| pio_FAG.OUTBATCH_NT_WEIGHT_MIN || '>'
+              || ' OUTBATCH_NT_WEIGHT_MAX <'|| pio_FAG.OUTBATCH_NT_WEIGHT_MAX || '>'
+              || ' OUTABS_NT_WEIGHT_MIN <'  || pio_FAG.OUTABS_NT_WEIGHT_MIN   || '>'
+              || ' OUTABS_NT_WEIGHT_MAX <'  || pio_FAG.OUTABS_NT_WEIGHT_MAX   || '>'
+                  ,LOCATION);
+
+  kmpODxPESPrj.vgDDRecList.vFAG := pio_FAG;
+
+  -- get material type OUT
+  FOR vIMAT_ST IN
+    (SELECT TYP FROM MAT_ST
+      WHERE PRODUCTID = vFAG.PRODUCTID
+      AND SYS_KZ = gloDef.SYS_KZ_AKTIV)
+  LOOP
+    vTyp  := vIMAT_ST.TYP;
+    EXIT;
+  END LOOP;
+  gloLogPrj.trace('PRODUCTID <' || vFAG.PRODUCTID   || '>'
+                ||' vTyp <'     || vTyp             || '>'
+                , LOCATION);
+
+  IF vTyp = entMATPES.TYP_BRAMME THEN
+
+    vIdx := 0;
+    vSuffix := '';
+
+    -- loop over all slabs
+    FOR viSLAB IN
+      (SELECT
+        MAX(S.POM_LENGTH) AS POM_LENGTH_MAX,
+        MIN(S.POM_LENGTH) AS POM_LENGTH_MIN,
+        MAX(S.POM_MASS) AS POM_MASS_MAX,
+        MIN(S.POM_MASS) AS POM_MASS_MIN,
+        S.POM_QUANTITY
+        FROM  PPC_PRODUCTION_ORDERS P,
+              AMP_PO_PRODUCTION_VARIANTS V,
+              AMP_PO_PROD_VAR_PRD_STAGES S,
+              FAU F
+        WHERE P.PO_NO           = V.PO_NO
+        AND   V.PO_PROD_VAR_NO  = S.PO_PROD_VAR_NO
+        AND   P.EXT_PO_ID       = F.ODPOIDEXTERNAL
+        AND   F.FA_NR           = pio_FAG.FA_NR
+        AND   S.PRD_ID          = pio_FAG.PRODUCTID
+        GROUP BY S.POM_QUANTITY
+        ORDER BY S.POM_QUANTITY)
+    LOOP
+      vValue := viSLAB.POM_MASS_MIN;
+      vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.OUTBATCH_NT_WEIGHT_MIN' || vSuffix
+          || ' := TRIM(:BIND_VALUE); END;';
+      gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                    ||' vValue <' || vValue || '>'
+                    , LOCATION);
+      EXECUTE IMMEDIATE vSQL USING vValue;
+
+      vValue := viSLAB.POM_MASS_MAX;
+      vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.OUTBATCH_NT_WEIGHT_MAX' || vSuffix
+          || ' := TRIM(:BIND_VALUE); END;';
+      gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                    ||' vValue <' || vValue || '>'
+                    , LOCATION);
+      EXECUTE IMMEDIATE vSQL USING vValue;
+
+      vValue := viSLAB.POM_LENGTH_MIN;
+      vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.OUTLENGTHMIN' || vSuffix
+          || ' := TRIM(:BIND_VALUE); END;';
+      gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                    ||' vValue <' || vValue || '>'
+                    , LOCATION);
+      EXECUTE IMMEDIATE vSQL USING vValue;
+
+      vValue := viSLAB.POM_LENGTH_MAX;
+      vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.OUTLENGTHMAX' || vSuffix
+          || ' := TRIM(:BIND_VALUE); END;';
+      gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                    ||' vValue <' || vValue || '>'
+                    , LOCATION);
+      EXECUTE IMMEDIATE vSQL USING vValue;
+
+      vIdx := vidx + 1;
+      vSuffix := vidx;
+
+      IF vIdx > 9 THEN
+        EXIT;
+      END IF;
+    END LOOP;
+
+  ELSE
+
+    -- fill alternatives
+    IF NVL(vFAG.OUTBATCH_NT_WEIGHT_MAX,0) > 0 THEN
+      vIdx := 1;
+      WHILE vIdx < 10
+      AND NVL(vFAG.OUTBATCH_NT_WEIGHT_MAX,0) * (vIdx + 1)
+        <= NVL(vFAG.OUTABS_NT_WEIGHT_MAX,0)
+      LOOP
+
+        vValue := NVL(vFAG.OUTBATCH_NT_WEIGHT_MIN,0) * (vIdx + 1);
+        vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.OUTBATCH_NT_WEIGHT_MIN' || vIdx
+            || ' := TRIM(:BIND_VALUE); END;';
+        gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                      ||' vValue <' || vValue || '>'
+                      , LOCATION);
+        EXECUTE IMMEDIATE vSQL USING vValue;
+
+        vValue := NVL(vFAG.OUTBATCH_NT_WEIGHT_MAX,0) * (vIdx + 1);
+        vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.OUTBATCH_NT_WEIGHT_MAX' || vIdx
+            || ' := TRIM(:BIND_VALUE); END;';
+        gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                      ||' vValue <' || vValue || '>'
+                      , LOCATION);
+        EXECUTE IMMEDIATE vSQL USING vValue;
+        vIdx := vIdx + 1;
+      END LOOP;
+    END IF;
+
+  END IF;
+
+  -- get material type IN
+  FOR vIMAT_ST IN
+    (SELECT TYP FROM MAT_ST
+      WHERE PRODUCTID = pio_FAG.INPRODUCTID
+      AND SYS_KZ = gloDef.SYS_KZ_AKTIV)
+  LOOP
+    vTyp  := vIMAT_ST.TYP;
+    EXIT;
+  END LOOP;
+  gloLogPrj.trace('INPRODUCTID <' || vFAG.INPRODUCTID || '>'
+                ||' vTyp <'       || vTyp             || '>'
+                , LOCATION);
+
+
+  IF vTyp = entMATPES.TYP_BRAMME THEN
+    vIdx := 0;
+    vSuffix :='';
+
+    -- loop over all slabs
+    FOR viSLAB IN
+      (SELECT
+        MAX(S.POM_LENGTH) AS POM_LENGTH_MAX,
+        MIN(S.POM_LENGTH) AS POM_LENGTH_MIN,
+        MAX(S.POM_MASS) AS POM_MASS_MAX,
+        MIN(S.POM_MASS) AS POM_MASS_MIN,
+        S.POM_QUANTITY
+        FROM  PPC_PRODUCTION_ORDERS P,
+              AMP_PO_PRODUCTION_VARIANTS V,
+              AMP_PO_PROD_VAR_PRD_STAGES S,
+              FAU F
+        WHERE P.PO_NO           = V.PO_NO
+        AND   V.PO_PROD_VAR_NO  = S.PO_PROD_VAR_NO
+        AND   P.EXT_PO_ID       = F.ODPOIDEXTERNAL
+        AND   F.FA_NR           = pio_FAG.FA_NR
+        AND   S.PRD_ID          = pio_FAG.INPRODUCTID
+        GROUP BY S.POM_QUANTITY
+        ORDER BY S.POM_QUANTITY)
+    LOOP
+
+      vValue := viSLAB.POM_MASS_MIN;
+      vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.INBATCH_NT_WEIGHT_MIN' || vSuffix
+          || ' := TRIM(:BIND_VALUE); END;';
+      gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                    ||' vValue <' || vValue || '>'
+                    , LOCATION);
+      EXECUTE IMMEDIATE vSQL USING vValue;
+
+      vValue := viSLAB.POM_MASS_MAX;
+      vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.INBATCH_NT_WEIGHT_MAX' || vSuffix
+          || ' := TRIM(:BIND_VALUE); END;';
+      gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                    ||' vValue <' || vValue || '>'
+                    , LOCATION);
+      EXECUTE IMMEDIATE vSQL USING vValue;
+
+      vIdx := vidx + 1;
+      vSuffix := vidx;
+
+      IF vIdx > 9 THEN
+        EXIT;
+      END IF;
+    END LOOP;
+
+  ELSE
+
+    -- fill alternatives
+    IF NVL(vFAG.INBATCH_NT_WEIGHT_MAX,0) > 0 THEN
+      vIdx := 1;
+      WHILE vIdx < 10
+      AND NVL(vFAG.INBATCH_NT_WEIGHT_MAX,0) * (vIdx + 1)
+        <= vFAG.INABS_NT_WEIGHT_MAX
+      LOOP
+        vValue := NVL(vFAG.INBATCH_NT_WEIGHT_MIN,0) * (vIdx + 1);
+        vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.INBATCH_NT_WEIGHT_MIN' || vIdx
+            || ' := TRIM(:BIND_VALUE); END;';
+        gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                      ||' vValue <' || vValue || '>'
+                      , LOCATION);
+        EXECUTE IMMEDIATE vSQL USING vValue;
+
+        vValue := NVL(vFAG.INBATCH_NT_WEIGHT_MAX,0) * (vIdx + 1);
+        vSQL := 'BEGIN kmpODxPESPrj.vgDDRecList.vFAG.INBATCH_NT_WEIGHT_MAX' || vIdx
+            || ' := TRIM(:BIND_VALUE); END;';
+        gloLogPrj.trace('vSQL <'    || vSQL   || '>'
+                      ||' vValue <' || vValue || '>'
+                      , LOCATION);
+        EXECUTE IMMEDIATE vSQL USING vValue;
+        vIdx := vIdx + 1;
+      END LOOP;
+    END IF;
+
+  END IF;
+
+  pio_FAG := kmpODxPESPrj.vgDDRecList.vFAG;
+
+  gloLogPrj.traceOUT('',LOCATION);
+
+  EXCEPTION
+    WHEN OTHERS THEN
+      -- do loopOnSQLCode to handle the exception
+      IF gloErrPRJ.loopOnSQLCode(SQLCODE) THEN
+        RAISE;
+      ELSE
+        gloLogPrj.err(sqlerrm, LOCATION);
+      END IF;
+
+
+END calculateRanges; --=====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   calculateMTFdata
+--
+-- DESCRIPTION: Update main material transformation data from PPC_PO_MATERIALS
+--
+-- PARAMETER
+-- @param       pio_FAG   production order step record
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     BG 2012-12-04 created
+--
+-- =========================================================================
+PROCEDURE calculateMTFdata(
+   pio_FAG IN OUT FAG%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'calculateMTFdata';
+  vSQL        VARCHAR2(1000);
+
+BEGIN
+
+  -- update INPUT
+  FOR viMTF IN
+    (SELECT M.POM_MASS,
+            M.PRD_ID,
+            M.POM_DIAMETER_INNER,
+            M.POM_DIAMETER_OUTER,
+            M.POM_LENGTH,
+            M.POM_THICKNESS,
+            M.POM_WIDTH
+      FROM  PPC_PRODUCTION_ORDERS P,
+            PPC_PO_JOBS J,
+            PPC_POJ_IN_MATERIALS I,
+            PPC_PO_MATERIALS M,
+            FAU F
+      WHERE P.PO_NO   = J.PO_NO
+      AND J.POJ_NO    = I.POJ_NO
+      AND M.POM_NO    = I.POM_NO
+      AND P.EXT_PO_ID = F.ODPOIDEXTERNAL
+      AND F.FA_NR     = pio_FAG.FA_NR
+      AND J.JOB_ID    = pio_FAG.AGTYP)
+  LOOP
+    gloLogPrj.trace('Input'
+                || ' POM_MASS <'      || viMTF.POM_MASS       || '>'
+                || ' PRD_ID <'        || viMTF.PRD_ID         || '>'
+                || ' POM_LENGTH <'    || viMTF.POM_LENGTH     || '>'
+                || ' POM_THICKNESS <' || viMTF.POM_THICKNESS  || '>'
+                || ' POM_MASS <'      || viMTF.POM_MASS       || '>'
+                || ' POM_WIDTH <'     || viMTF.POM_WIDTH      || '>'
+                , LOCATION);
+    IF pio_FAG.INBATCH_NT_WEIGHT_TGT IS NULL THEN
+      pio_FAG.INBATCH_NT_WEIGHT_TGT := viMTF.POM_MASS;
+    END IF;
+    IF pio_FAG.INPRODUCTID IS NULL THEN
+      pio_FAG.INPRODUCTID := viMTF.PRD_ID;
+    END IF;
+    IF pio_FAG.INLENGTHTGT IS NULL THEN
+      pio_FAG.INLENGTHTGT := viMTF.POM_LENGTH;
+    END IF;
+    IF pio_FAG.INTHICKNESSTGT IS NULL THEN
+      pio_FAG.INTHICKNESSTGT := viMTF.POM_THICKNESS;
+    END IF;
+    IF pio_FAG.INWIDTHTGT IS NULL THEN
+      pio_FAG.INWIDTHTGT := viMTF.POM_WIDTH;
+    END IF;
+    EXIT;
+  END LOOP;
+
+  -- update OUTPUT
+  FOR viMTF IN
+    (SELECT M.POM_MASS,
+            M.PRD_ID,
+            M.POM_DIAMETER_INNER,
+            M.POM_DIAMETER_OUTER,
+            M.POM_LENGTH,
+            M.POM_THICKNESS,
+            M.POM_WIDTH
+      FROM  PPC_PRODUCTION_ORDERS P,
+            PPC_PO_JOBS J,
+            PPC_POJ_OUT_MATERIALS O,
+            PPC_PO_MATERIALS M,
+            FAU F
+      WHERE P.PO_NO   = J.PO_NO
+      AND J.POJ_NO    = O.POJ_NO
+      AND M.POM_NO    = O.POM_NO
+      AND P.EXT_PO_ID = F.ODPOIDEXTERNAL
+      AND F.FA_NR     = pio_FAG.FA_NR
+      AND J.JOB_ID    = pio_FAG.AGTYP)
+  LOOP
+    gloLogPrj.trace('Output'
+                || ' POM_MASS <'      || viMTF.POM_MASS       || '>'
+                || ' PRD_ID <'        || viMTF.PRD_ID         || '>'
+                || ' POM_LENGTH <'    || viMTF.POM_LENGTH     || '>'
+                || ' POM_THICKNESS <' || viMTF.POM_THICKNESS  || '>'
+                || ' POM_MASS <'      || viMTF.POM_MASS       || '>'
+                || ' POM_WIDTH <'     || viMTF.POM_WIDTH      || '>'
+                , LOCATION);
+    IF pio_FAG.OUTBATCH_NT_WEIGHT_TGT IS NULL THEN
+      pio_FAG.OUTBATCH_NT_WEIGHT_TGT := viMTF.POM_MASS;
+    END IF;
+    IF pio_FAG.PRODUCTID IS NULL THEN
+      pio_FAG.PRODUCTID := viMTF.PRD_ID;
+    END IF;
+    IF pio_FAG.OUT_INT_DIAMETER IS NULL THEN
+      pio_FAG.OUT_INT_DIAMETER := viMTF.POM_DIAMETER_INNER;
+    END IF;
+    IF pio_FAG.OUT_EXT_DIAMETER IS NULL THEN
+      pio_FAG.OUT_EXT_DIAMETER := viMTF.POM_DIAMETER_OUTER;
+    END IF;
+    IF pio_FAG.OUTLENGTHTGT IS NULL THEN
+      pio_FAG.OUTLENGTHTGT := viMTF.POM_LENGTH;
+    END IF;
+    IF pio_FAG.OUTTHICKNESSTGT IS NULL THEN
+      pio_FAG.OUTTHICKNESSTGT := viMTF.POM_THICKNESS;
+    END IF;
+    IF pio_FAG.OUTWIDTHTGT IS NULL THEN
+      pio_FAG.OUTWIDTHTGT := viMTF.POM_WIDTH;
+    END IF;
+    EXIT;
+  END LOOP;
+
+END calculateMTFdata; --====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_getTypArt2ProductId
+--
+-- DESCRIPTION:  determines the Mat.Typ based on the given ProductId
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      SSABPES 2011-04-18 18:36:38 generated
+--
+-- =========================================================================
+PROCEDURE L_getTypArt2ProductId(
+  pi_ProductId  IN  VARCHAR2
+ ,po_Typ        OUT Mat.Typ%TYPE
+ ,po_MatArt     OUT Mat.MatArt%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_getTypArt2ProductId';
+BEGIN
+  po_Typ    := NULL;
+  po_MatArt := NULL;
+
+  FOR viMAT_ST IN (
+    SELECT * FROM MAT_ST
+     WHERE ProductId = pi_ProductId
+       AND SYS_KZ    = gloDef.SYS_KZ_AKTIV
+     ORDER BY MAT_ST_ID)
+  LOOP
+    po_Typ    := viMAT_ST.Typ;
+    po_MatArt := viMAT_ST.MatArt;
+    EXIT; -- take the first catch
+  END LOOP;
+
+  -- raise exception if no typ could be determined. MatArt can be NULL
+  IF (po_Typ IS NULL)
+  THEN
+    gloErr4GLO.RaiseOperationNotApplicable(
+      pi_Operation => LOCATION,
+      pi_Reason    => 'Material Type for ProductId '||pi_ProductId||
+                      ' could not be determined');
+  END IF;
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_addMatProperties
+--
+-- DESCRIPTION:  sets some additional properties in the given MAT
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      created 2013-10-18 cw
+--
+-- =========================================================================
+PROCEDURE L_addMatProperties(
+  pi_FA_Nr    IN      Mat.FA_Nr%TYPE
+ ,pi_AG_ID    IN      Mat.AG_ID%TYPE
+ ,pio_Mat     IN OUT  Mat%ROWTYPE
+ ,pi_Context  IN      VARCHAR2  -- INPUT / OUTPUT
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_addMatProperties';
+
+  vFAU  FAU%ROWTYPE;
+  vFAG  FAG%ROWTYPE;
+BEGIN
+  tabFAU.sel (pi_FA_Nr,           vFAU, pi_Raise=>FALSE);
+  tabFAG.sel (pi_FA_Nr, pi_AG_ID, vFAG, pi_Raise=>FALSE);
+
+  glologprj.trace ('read FAU '||tabfau.tostring(vFAU),LOCATION);
+  glologprj.trace ('read FAG '||tabfag.tostring(vFAG),LOCATION);
+
+  IF (pi_Context = INPUT_MATERIAL)
+  THEN
+    -- add here properties which are relevant for input material
+    NULL;
+  ELSIF (pi_Context = OUTPUT_MATERIAL)
+  THEN
+    -- add here properties which are relevant for for output material
+    NULL;
+  END IF;
+
+  -- add here properties which are relevant for input and output material
+  pio_Mat.ProductId     := NVL(vFAG.InProductId, pio_Mat.ProductId);
+  pio_Mat.ERPMaterialNr := NVL(vFAG.InProductId, pio_Mat.ERPMaterialNr);
+  pio_Mat.Grade         := NVL(vFAG.InGrade,     pio_Mat.Grade);
+
+  glologprj.trace ('pio_Mat.P/E/G '||pio_Mat.ProductId||'/'||pio_Mat.ERPMaterialNr||'/'||
+    pio_Mat.Grade||tabfag.tostring(vFAG),LOCATION);
+
+  NULL;
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_handleInputMat
+--
+-- DESCRIPTION:  fills MAT entry with data from InputMat structure and adds
+--               some other data
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      SSABPES 2011-04-18 18:36:38 generated
+--
+-- =========================================================================
+PROCEDURE L_handleInputMat(
+  pi_InputMatTlg         IN      tlgPESxODPrj.TInputMat
+ ,pi_CutPlan             IN      kmpPlanMatPES.typCutPlan
+ ,pio_tMat               IN OUT  typTabMat
+ ,po_InputMat               OUT  Mat%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleInputMat';
+
+  vMatState   VARCHAR2(20) := pi_InputMatTlg.MatState;
+  vFAU        FAU%ROWTYPE;
+  vCnt        INTEGER;
+  vRaise      BOOLEAN;
+  vMatPrjRec  gloDefPrj.typMatPrjRec;
+  vEK         gloDefPrj.typEreigniskontextPrj;
+BEGIN
+  BEGIN
+    entMatPES.selByName (pi_InputMatTlg.MatId, po_InputMat);
+
+    -- material must not be allocated to an order
+    IF (po_InputMat.FA_NR IS NOT NULL) AND
+       (po_InputMat.FA_NR != pi_CutPlan.vPOIdCut)
+    THEN
+      vRaise := TRUE;
+
+      -- CW 2012-01-16 special case to be considered: Material is allocated
+      --               to a rework PO which does not return to another PO.
+      --               In this case this is OK (see also L_handleMat in
+      --               kmpPlanMatPES (version from std_patch).
+      tabFAU.sel (po_InputMat.FA_NR, vFAU);
+
+      IF (vFAU.FA_TYP = entPOLDefPrj.FA_TYP_NACHARBEIT_PRODFAU)
+      THEN
+        SELECT COUNT(*) INTO vCnt FROM FAUZ
+         WHERE FA_NR = vFAU.FA_Nr;
+
+        IF (vCnt = 0) -- no FAUZ
+        THEN
+          vRaise := FALSE; -- it's OK in this case
+        END IF;
+      END IF;
+
+      IF (vRaise)
+      THEN
+        gloErr4GLO.RaiseOperationNotApplicable(
+          pi_Operation => LOCATION,
+          pi_Reason    => 'Material '||po_InputMat.Bezeichnung||' (ME_ID='||
+                          po_InputMat.ME_ID||') belongs already to PO Step'||
+                          po_InputMat.FA_Nr||'/'||po_InputMat.AG_ID);
+      END IF;
+    END IF;
+
+    -- override MatState from telegram based on the reality
+    IF (po_InputMat.P_Status = entMatPES.P_STATUS_PLANNEDOUTPUT)
+    THEN
+      vMatState := 'VIRTUAL';
+    ELSE
+      vMatState := 'REAL';
+    END IF;
+  EXCEPTION
+    WHEN GloErr4PES.MAT2BezeichnungNotExist THEN
+      -- init mat entry, get ME_ID and store ME_ID for later usage
+      tabMat.init (po_InputMat);
+      po_InputMat.ME_ID     := entMat.getME_ID;
+      vMatState := 'VIRTUAL'; -- if material exists then replace MatState from telegram
+  END;
+
+  IF (pi_InputMatTlg.MatState != vMatState)
+  THEN
+    gloLogPrj.warn ('MatState mismatch: pi_InputMatTlg.MatState='||pi_InputMatTlg.MatState||
+      ',vMatState='||vMatState, LOCATION);
+  END IF;
+
+  CASE vMatState
+    WHEN 'VIRTUAL' THEN po_InputMat.P_Status := entMatPES.P_STATUS_PLANNEDOUTPUT;
+    WHEN 'REAL'    THEN po_InputMat.P_Status := entMatPES.P_STATUS_PRODUKTION;
+    ELSE NULL; -- cannot happen, checked in telegram verifier
+  END CASE;
+
+  po_InputMat.Bezeichnung := pi_InputMatTlg.MatId;
+  po_InputMat.Laenge      := pi_InputMatTlg.vLength;
+  po_InputMat.Breite      := NVL(pi_InputMatTlg.Width, pi_InputMatTlg.OuterDiameter);
+  po_InputMat.Dicke       := pi_InputMatTlg.Gauge;
+  po_InputMat.Gew         := pi_InputMatTlg.Weight;
+  po_InputMat.InnenDM     := pi_InputMatTlg.InnerDiameter;
+  po_InputMat.Anz_Stuecke := 1;
+
+  L_getTypArt2ProductId(
+    pi_ProductId => pi_InputMatTlg.ProductId
+   ,po_Typ       => po_InputMat.Typ
+   ,po_MatArt    => po_InputMat.MatArt);
+
+  pio_tMat (po_InputMat.Bezeichnung) := po_InputMat;
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_handleOutputMat
+--
+-- DESCRIPTION:  fills MAT entry with data from OutputMat structure and adds
+--               some other data
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      SSABPES 2011-04-18 18:36:38 generated
+--
+-- =========================================================================
+PROCEDURE L_handleOutputMat(
+  pi_OutputMatTlg       IN      tlgPESxODPrj.TOutputMat
+ ,pio_tMat              IN OUT  typTabMat
+ ,po_OutputMat             OUT  Mat%ROWTYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleOutputMat';
+
+  vMatState  VARCHAR2(20) := pi_OutputMatTlg.MatState;
+
+  vIsNumber  VARCHAR2(1) := glo.to_Varchar(gloTxt.isNumber (pi_OutputMatTlg.POIdNextPO));
+  vCntPA     INTEGER;
+  vCntPR     INTEGER;
+
+  vFA_Nr     FAU.FA_NR%TYPE;
+  vAG_Id     FAG.AG_ID%TYPE;
+  vFAU       FAU%ROWTYPE;
+  vFAG       FAG%ROWTYPE;
+BEGIN
+  -- special handling for multi-step cut plans **START**
+  gloLogPrj.trace ('pi_OutputMatTlg.POIdNextPO='||pi_OutputMatTlg.POIdNextPO,LOCATION);
+
+  IF (pi_OutputMatTlg.POIdNextPO IS NOT NULL)
+  THEN
+    -- read target PO, exception if not exist
+    vFA_Nr := kmpERPPOLPrj.getPOIdFromDB (
+                pi_OutputMatTlg.POIdNextPO, pi_Raise=>TRUE);
+
+    gloLogPrj.trace ('vFA_Nr='||vFA_Nr,LOCATION);
+    tabFAU.sel (vFA_Nr, vFAU, pi_Raise=>FALSE);
+
+    IF (vFAU.FA_Nr IS NULL) OR (vFAU.SYS_KZ != gloDef.SYS_KZ_AKTIV)
+    THEN
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'no active PO found for POIdNextPO '||pi_OutputMatTlg.POIdNextPO);
+    END IF;
+
+    -- if the PO is a cPO then special handling
+    IF (vFAU.Auftragsart = 'X')
+    THEN
+      -- there should be excactly one PA material connected to the PO
+      SELECT COUNT(*) INTO vCntPA FROM Mat
+       WHERE FA_Nr    = vFAU.FA_Nr
+         AND P_Status = entMatPES.P_STATUS_PLANNEDOUTPUT
+         AND SYS_KZ   = gloDef.SYS_KZ_AKTIV;
+      SELECT COUNT(*) INTO vCntPR FROM Mat
+       WHERE FA_Nr    = vFAU.FA_Nr
+         AND P_Status = entMatPES.P_STATUS_PRODUKTION
+         AND SYS_KZ   = gloDef.SYS_KZ_AKTIV;
+
+      IF (vCntPA != 1) OR (vCntPR > 0)
+      THEN
+        gloErr4GLO.RaiseOperationNotApplicable(
+          pi_Operation => LOCATION,
+          pi_Reason    => 'PO '||vFAU.FA_Nr||' has '||vCntPA||' PA and '||vCntPR||' PR materials. Only exact 1 PA is allowed');
+      END IF;
+
+      -- now change the BEZEICHNUNG the existing material to the new one. The rest
+      -- of the properties will be changed in the processing below;
+      gloLogPrj.trace ('pi_OutputMatTlg.MatId='||pi_OutputMatTlg.MatId,LOCATION);
+      UPDATE Mat
+         SET Bezeichnung = pi_OutputMatTlg.MatId,
+             FA_Nr       = NULL,
+             AG_ID       = NULL
+       WHERE FA_Nr       = vFAU.FA_Nr
+         AND P_Status    = entMatPES.P_STATUS_PLANNEDOUTPUT
+         AND SYS_KZ      = gloDef.SYS_KZ_AKTIV;
+
+      for vifag in (select * from fag where fa_nr=vfa_nr order by ag_lfdnr)
+      loop
+        glologprj.trace('vifag='||tabfag.tostring(vifag), LOCATION);
+      end loop;
+
+      -- now delete all steps of the cPO which are in front of the referenced one
+      vAG_ID := kmpERPPOLPrj.getPOStepIdFromDB (
+                  vFA_Nr, pi_OutputMatTlg.POStepIdNextPO, pi_Raise=>TRUE);
+
+      tabFAG.sel (vFA_Nr, vAG_ID, vFAG);
+
+      FOR viFAG IN (
+        SELECT * FROM FAG
+         WHERE FA_Nr    = vFAG.FA_Nr
+           AND AG_LfdNr < vFAG.AG_LfdNr
+         ORDER BY FA_Nr, AG_LfdNr)
+      LOOP
+        gloLogPrj.trace ('deleting FAG='||tabFAG.toString(viFAG),LOCATION);
+        UPDATE FAG SET SYS_KZ = gloDef.SYS_KZ_GELOESCHT
+         WHERE FA_Nr = viFAG.FA_Nr AND AG_ID = viFAG.AG_ID;
+        UPDATE FAGVP SET SYS_KZ = gloDef.SYS_KZ_GELOESCHT
+         WHERE FA_Nr = viFAG.FA_Nr AND AG_ID = viFAG.AG_ID;
+        UPDATE FAGR SET SYS_KZ = gloDef.SYS_KZ_GELOESCHT
+         WHERE FA_Nr = viFAG.FA_Nr AND AG_ID = viFAG.AG_ID;
+        -- TODO: may be some other things must be deleted too
+      END LOOP;
+    END IF;
+  END IF;
+
+  -- special handling for multi-step cut plans **END**
+
+  BEGIN
+    entMatPES.selByName (pi_OutputMatTlg.MatId, po_OutputMat);
+
+    -- material must not be allocated to an order
+    IF (po_OutputMat.FA_NR IS NOT NULL) AND
+       (po_OutputMat.FA_Nr != pi_OutputMatTlg.POIdNextPO)
+    THEN
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'Material '||po_OutputMat.Bezeichnung||' (ME_ID='||
+                        po_OutputMat.ME_ID||') belongs already to PO Step'||
+                        po_OutputMat.FA_Nr||'/'||po_OutputMat.AG_ID);
+    END IF;
+
+    -- output material must only exist in state PA (may be created before in
+    -- another cutplan). Otherwise something is really wrong
+    IF (po_OutputMat.P_Status != entMatPES.P_STATUS_PLANNEDOUTPUT)
+    THEN
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'Material '||po_OutputMat.Bezeichnung||' (ME_ID='||
+                        po_OutputMat.ME_ID||') already exists and has P_Status '||
+                        po_OutputMat.P_Status);
+    END IF;
+
+    vMatState := 'VIRTUAL'; -- override MatState from telegram
+  EXCEPTION
+    WHEN GloErr4PES.MAT2BezeichnungNotExist THEN
+      -- init mat entry, get ME_ID and store ME_ID for later usage
+      tabMat.init (po_OutputMat);
+      po_OutputMat.ME_ID     := entMat.getME_ID;
+
+      vMatState := 'VIRTUAL'; -- override MatState from telegram
+  END;
+
+  CASE vMatState
+    WHEN 'VIRTUAL' THEN po_OutputMat.P_Status := entMatPES.P_STATUS_PLANNEDOUTPUT;
+    WHEN 'REAL'    THEN
+      gloErr4GLO.RaiseOperationNotApplicable(
+        pi_Operation => LOCATION,
+        pi_Reason    => 'Output material with pi_OutputMatTlg.MatId='||
+                        pi_OutputMatTlg.MatId||' must not already exist');
+    ELSE NULL; -- cannot happen, checked in telegram verifier
+  END CASE;
+
+  po_OutputMat.Bezeichnung := pi_OutputMatTlg.MatId;
+  po_OutputMat.Laenge      := pi_OutputMatTlg.vLength;
+  po_OutputMat.Breite      := NVL(pi_OutputMatTlg.Width, pi_OutputMatTlg.OuterDiameter);
+  po_OutputMat.Dicke       := pi_OutputMatTlg.Gauge;
+  po_OutputMat.Gew         := pi_OutputMatTlg.Weight;
+  po_OutputMat.InnenDM     := pi_OutputMatTlg.InnerDiameter;
+  po_OutputMat.Anz_Stuecke := 1;
+
+  L_getTypArt2ProductId(
+    pi_ProductId => pi_OutputMatTlg.ProductId,
+    po_Typ       => po_OutputMat.Typ
+   ,po_MatArt    => po_OutputMat.MatArt);
+
+  IF (pi_OutputMatTlg.POIdNextPO IS NOT NULL)
+  THEN
+    po_OutputMat.FA_Nr := kmpERPPOLPrj.getPOIdFromDB (
+                            pi_OutputMatTlg.POIdNextPO, pi_Raise=>TRUE);
+    po_OutputMat.AG_ID := kmpERPPOLPrj.getPOStepIdFromDB (
+                            po_OutputMat.FA_Nr, pi_OutputMatTlg.POStepIdNextPO, pi_Raise=>TRUE);
+  ELSE
+    -- head/tail-drop, will not have a next POStep
+    po_OutputMat.FA_Nr := kmpPlanMatPES.FA_NR_HEADTAILDROP;
+    po_OutputMat.AG_ID := NULL;
+  END IF;
+
+  gloLogPrj.trace('po_OutputMat.FA_Nr/AG_ID='||po_OutputMat.FA_Nr||'/'||
+    po_OutputMat.AG_ID, LOCATION);
+
+  pio_tMat (po_OutputMat.Bezeichnung) := po_OutputMat;
+END;
+
+-- =========================================================================
+--
+-- FUNCTION:     L_getMat2Bezeichnung
+--
+-- DESCRIPTION:  reads MAT from DB. If not exist in DB, searches in given tMat
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      SSABPES 2011-04-18 18:36:38 generated
+--
+-- =========================================================================
+FUNCTION L_getMat2Bezeichnung(
+  pi_Bezeichnung  IN  Mat.Bezeichnung%TYPE
+ ,pi_tMat         IN  typTabMat
+ ,pi_MatKind      IN  VARCHAR2 -- logging only
+)
+RETURN Mat%ROWTYPE
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_getMat2Bezeichnung';
+
+  vMat  Mat%ROWTYPE;
+BEGIN
+  glologprj.tracein('pi_Bezeichnung='||pi_Bezeichnung,LOCATION);
+
+  -- try to get input material from DB. If not exist, then take it from vtMat
+  BEGIN
+    entMatPES.selByName (pi_Bezeichnung,  vMat);
+
+    -- eventually the FA_NR/AG_ID in the output material were cleared in the
+    -- previous processing in L_handleOutputMat and have to be restored here
+    -- from the given pi_tMat.
+    gloLogPrj.trace('1:vMat.FA_Nr/AG_ID='||vMat.FA_Nr||'/'||vMat.AG_ID, LOCATION);
+
+    IF (vMat.FA_Nr IS NULL) AND (pi_tMat.EXISTS (pi_Bezeichnung))
+    THEN
+      vMat.FA_Nr := pi_tMat (pi_Bezeichnung).FA_Nr;
+      vMat.AG_Id := pi_tMat (pi_Bezeichnung).AG_Id;
+
+      gloLogPrj.trace('2:vMat.FA_Nr/AG_ID='||vMat.FA_Nr||'/'||vMat.AG_ID, LOCATION);
+    END IF;
+
+    -- if the material already exists then the weigt might be not the same as
+    -- it would be after the cut plan is booked. But the weight is used to set
+    -- the GEW_ZIEL in MATZ and so should be the same as in the updated PA MAt.
+    -- For that reason overwrite the current weight of the MAT with the one from
+    -- the telegram.
+    IF (pi_tMat.EXISTS (pi_Bezeichnung))
+    THEN
+      vMat.Gew := pi_tMat (pi_Bezeichnung).Gew;
+
+      gloLogPrj.trace('2:vMat.Gew='||vMat.Gew, LOCATION);
+    END IF;
+
+  EXCEPTION
+    WHEN GloErr4PES.MAT2BezeichnungNotExist THEN NULL;
+      IF (pi_tMat.EXISTS (pi_Bezeichnung))
+      THEN
+        vMat := pi_tMat (pi_Bezeichnung);
+
+        gloLogPrj.trace('3:vMat.FA_Nr/AG_ID='||vMat.FA_Nr||'/'||vMat.AG_ID, LOCATION);
+      ELSE
+        gloErr4GLO.RaiseOperationNotApplicable(
+          pi_Operation => LOCATION,
+          pi_Reason    => pi_MatKind||' material '||pi_Bezeichnung||
+            ' exists neighter in the DB nor in the telegram structure');
+      END IF;
+  END;
+
+  RETURN (vMat);
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_handleMatTransform
+--
+-- DESCRIPTION:  fills MATZ entry with data from OutputMat structure and adds
+--               some other data
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      SSABPES 2011-04-18 18:36:38 generated
+--
+-- =========================================================================
+PROCEDURE L_handleMatTransform(
+  pi_tMatTransformTlg  IN      tlgPESxODPrj.TMatTransformArr
+ ,pi_tMat              IN      typTabMat
+ ,pi_FA_Nr             IN      FAG.FA_Nr%TYPE
+ ,pi_ERPVorgangsNr     IN      FAG.ERPVorgangsNr%TYPE
+ ,pio_CutPlan          IN OUT  kmpPlanMatPES.typCutPlan
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_handleMatTransform';
+
+  vMatTransformTlg  tlgPESxODPrj.TMatTransform;
+
+  vInputMat         Mat%ROWTYPE;
+  vOutputMat        Mat%ROWTYPE;
+
+  vMatZ             MatZ%ROWTYPE;
+  vMatZCoord        MatZCoord%ROWTYPE;
+BEGIN
+  gloLogPrj.traceIn ('pi_tMatTransformTlg.COUNT='||pi_tMatTransformTlg.COUNT, LOCATION);
+
+  FOR k IN 1..pi_tMatTransformTlg.COUNT
+  LOOP
+    vMatTransformTlg := pi_tMatTransformTlg(k);
+
+    -- get input and output material from DB or pi_tMat, exception when not exists
+    vInputMat  := L_getMat2Bezeichnung(vMatTransformTlg.InputMatId,  pi_tMat, 'Input');
+    vOutputMat := L_getMat2Bezeichnung(vMatTransformTlg.OutputMatId, pi_tMat, 'Output');
+
+    -- try to get MatZ entry from DB. If not exist, init and fill PK columns with ME_ID's
+    -- from input and output mat record.
+    tabMatZ.sel (vInputMat.ME_ID, vOutputMat.ME_ID, vMatZ, pi_Raise => FALSE);
+
+    IF (vMatZ.ME_ID_Quelle IS NULL) -- entry not found
+    THEN
+      tabMatz.init (vMatZ);
+      vMatZ.ME_ID_Quelle := vInputMat.ME_ID;
+      vMatZ.ME_ID_Ziel   := vOutputMat.ME_ID;
+    END IF;
+
+    -- fill remaining MATZ attributes
+    vMatZ.CutPlanId            := pio_CutPlan.vCutPlanId;
+    vMatZ.Anz_Stuecke_Ziel     := 1; -- here always 1 because no welding process exists
+    vMatZ.Gew_Ziel             := vOutputMat.Gew;
+    vMatZ.POIdCut              := kmpERPPOLPrj.getPOIdFromDB (
+                                    pi_FA_Nr, pi_Raise=>TRUE);
+    vMatZ.POStepIdCut          := kmpERPPOLPrj.getPOStepIdFromDB (
+                                    vMatZ.POIdCut, pi_ERPVorgangsNr, pi_Raise=>TRUE);
+
+    -- special FA_NR for HEADTAILDROP should not be stored in POIdTgt!
+    gloLogPrj.trace('vOutputMat.FA_Nr/AG_ID='||vOutputMat.FA_Nr||'/'||
+      vOutputMat.AG_ID, LOCATION);
+
+    vMatZ.POIdTgt              := CASE (vOutputMat.FA_Nr)
+                                    WHEN kmpPlanMatPES.FA_NR_HEADTAILDROP THEN NULL
+                                    ELSE vOutputMat.FA_Nr
+                                  END;
+    vMatZ.POStepIdTgt          := vOutputMat.AG_ID;
+
+    gloLogPrj.trace('vMatZ.POIdTgt/POStepIdTgt='||vMatZ.POIdTgt||'/'||
+      vMatZ.POStepIdTgt, LOCATION);
+
+    -- for the moment there is always exact one entry for MatZCoord
+    vMatZCoord.ME_IDSrc        := vMatZ.ME_ID_Quelle;
+    vMatZCoord.ME_IDTgt        := vMatZ.ME_ID_Ziel;
+    vMatZCoord.InputMatStartX  := vMatTransformTlg.InputMatStartX;
+    vMatZCoord.InputMatEndX    := vMatTransformTlg.InputMatEndX;
+    vMatZCoord.InputMatStartY  := vMatTransformTlg.InputMatStartY;
+    vMatZCoord.InputMatEndY    := vMatTransformTlg.InputMatEndY;
+    vMatZCoord.OutputMatStartX := vMatTransformTlg.OutputMatStartX;
+    vMatZCoord.OutputMatEndX   := vMatTransformTlg.OutputMatEndX;
+    vMatZCoord.OutputMatStartY := vMatTransformTlg.OutputMatStartY;
+    vMatZCoord.OutputMatEndY   := vMatTransformTlg.OutputMatEndY;
+
+    pio_CutPlan.vtMatZRec(k).vMatZ                 := vMatZ;
+    pio_CutPlan.vtMatZRec(k).vtMatZCoord(1)        := vMatZCoord;
+    pio_CutPlan.vtMatZRec(k).vKeepMatZCoordEntries := FALSE;
+  END LOOP;
+END;
+-- =========================================================================
+--
+-- PROCEDURE:   L_adjustCutPlan
+--
+-- DESCRIPTION: %description%.
+--
+--  %details%
+--
+-- PRECONDITION:
+--
+-- SEE:
+--
+-- HISTORY:     cw 2013-08-15 created
+--
+-- @param pi_Par1   Description for parameter pi_Par1
+-- @param pio_Par2  Description for parameter pio_Par2
+-- @param po_Par3   Description for parameter po_Par3
+--
+-- @throws none
+-- @throws gloErr4<SYSTEM>.<ExceptionName>
+--          <edit description for exception here>
+--
+-- =========================================================================
+PROCEDURE L_adjustCutPlan (
+  pi_tCUTPLAN  IN   kmpERPDefPrj.typTabCUTPLAN
+ ,po_tCUTPLAN  OUT  kmpERPDefPrj.typTabCUTPLAN)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME||'L_adjustCutPlan';
+
+  vtCUTPLAN     kmpERPDefPrj.typTabCUTPLAN := pi_tCUTPLAN;
+  vCutPlanTlg1  tlgPESxODPrj.TCutPlan;
+  vCutPlanTlg2  tlgPESxODPrj.TCutPlan;
+BEGIN
+  gloLogPrj.traceIn ('pi_tCUTPLAN.COUNT='||pi_tCUTPLAN.COUNT, LOCATION);
+
+  po_tCUTPLAN.DELETE; -- init output parameter
+
+  IF (vtCUTPLAN.COUNT <= 1) -- only one cut plan given, nothing to do
+  THEN
+    po_tCUTPLAN := vtCUTPLAN;
+    RETURN;
+  END IF;
+
+  -- now check the given cut plans for a pair which must be combined
+  gloLogPrj.traceIn ('processing CutPlan', LOCATION);
+  FOR i IN 1..vtCUTPLAN.COUNT
+  LOOP
+    gloLogPrj.traceIn ('i='||i, LOCATION);
+
+    -- get first cut plan from table
+    vCutPlanTlg1 := vtCUTPLAN(i);
+
+    -- get second cut plan from table, consider that there might be no one more
+    BEGIN
+      vCutPlanTlg2 := vtCUTPLAN(i+1);
+    EXCEPTION
+      WHEN NO_DATA_FOUND THEN vCutPlanTlg2 := NULL; -- no next cut plan anymore
+    END;
+
+    gloLogPrj.traceIn ('vCutPlanTlg1.POIdCut='||vCutPlanTlg1.POIdCut, LOCATION);
+    gloLogPrj.traceIn ('vCutPlanTlg1.POStepIdCut='||vCutPlanTlg1.POStepIdCut, LOCATION);
+    gloLogPrj.traceIn ('vCutPlanTlg1.CountInputMat='||vCutPlanTlg1.CountInputMat, LOCATION);
+    gloLogPrj.traceIn ('vCutPlanTlg1.CountOutputMat='||vCutPlanTlg1.CountOutputMat, LOCATION);
+    gloLogPrj.traceIn ('vCutPlanTlg1.InputMatList(1).MatId='||vCutPlanTlg1.InputMatList(1).MatId, LOCATION);
+    gloLogPrj.traceIn ('vCutPlanTlg1.OutputMatList(1).MatId='||vCutPlanTlg1.OutputMatList(1).MatId, LOCATION);
+    gloLogPrj.traceIn ('vCutPlanTlg1.OutputMatList(1).POIdNextPO='||vCutPlanTlg1.OutputMatList(1).POIdNextPO, LOCATION);
+
+    IF (vCutPlanTlg2.CutPlanId IS NOT NULL) THEN
+      gloLogPrj.traceIn ('vCutPlanTlg2.POIdCut='||vCutPlanTlg2.POIdCut, LOCATION);
+      gloLogPrj.traceIn ('vCutPlanTlg2.POStepIdCut='||vCutPlanTlg2.POStepIdCut, LOCATION);
+      gloLogPrj.traceIn ('vCutPlanTlg2.InputMatList(1).MatId='||vCutPlanTlg2.InputMatList(1).MatId, LOCATION);
+      gloLogPrj.traceIn ('vCutPlanTlg2.CountInputMat='||vCutPlanTlg2.CountInputMat, LOCATION);
+    END IF;
+
+    EXIT WHEN vCutPlanTlg2.CutPlanId IS NULL;
+
+    -- check if the two cut plans must be combined
+    IF (vCutPlanTlg1.POIdCut = vCutPlanTlg2.POIdCut) AND -- same POIdCut
+       (vCutPlanTlg1.CountInputMat  = 1) AND -- P1 must have exact on input material
+       (vCutPlanTlg1.CountOutputMat = 1) AND -- P1 must have exact on output material
+       (vCutPlanTlg2.CountInputMat  = 1) AND -- P2 must have exact on input material
+       (vCutPlanTlg1.OutputMatList(1).POIdNextPO = vCutPlanTlg1.POIdCut) AND -- stay at the same PO
+       (vCutPlanTlg1.OutputMatList(1).MatId = vCutPlanTlg2.InputMatList(1).MatId) -- connected
+    THEN
+      gloLogPrj.traceIn ('match, cut plans will be combined', LOCATION);
+      -- use the input material of P1 as the input material of P2
+      FOR k IN 1..vCutPlanTlg2.CountMatTransform
+      LOOP
+        IF (vCutPlanTlg2.MatTransformList(k).InputMatId = vCutPlanTlg2.InputMatList(1).MatId)
+        THEN
+          vCutPlanTlg2.MatTransformList(k).InputMatId := vCutPlanTlg1.InputMatList(1).MatId;
+        END IF;
+      END LOOP;
+
+      vCutPlanTlg2.InputMatList(1) := vCutPlanTlg1.InputMatList(1);
+
+      -- store information back to cut plan. Add to output parameter is done in the next cycle
+      vtCUTPLAN(i+1) := vCutPlanTlg2;
+    ELSE
+      gloLogPrj.traceIn ('no match, cut plans stay separate', LOCATION);
+      -- cut plans must not be combined. Add cut plan to output parameter
+      po_tCUTPLAN(po_tCUTPLAN.COUNT+1) := vCutPlanTlg1;
+    END IF;
+  END LOOP;
+
+  -- finally at the last found cut plan to the output parameter
+  po_tCUTPLAN(po_tCUTPLAN.COUNT+1) := vCutPlanTlg1;
+
+  gloLogPrj.traceIn ('po_tCUTPLAN.COUNT='||po_tCUTPLAN.COUNT, LOCATION);
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:    bookCutPlanOD2POL
+--
+-- DESCRIPTION:  book into DB according to business process for telegram
+--               ProdOrderOD2POL
+--
+-- EXCEPTIONS:   gloERR4ERP.raiseERPError
+--
+-- HISTORY:      CW 2012-12-06 created as adjusted copy from SSABMOB project
+--
+-- =========================================================================
+PROCEDURE bookCutPlanOD2POL(
+  pi_tCUTPLAN  IN     kmpERPDefPrj.typTabCUTPLAN
+ ,pio_EK       IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_bookCutPlanOD2POL';
+
+  vtCUTPLAN              kmpERPDefPrj.typTabCUTPLAN := pi_tCUTPLAN;
+  vCutPlanTlg            tlgPESxODPrj.TCutPlan;
+  vInputMatTlg           tlgPESxODPrj.TInputMat;
+  vOutputMatTlg          tlgPESxODPrj.TOutputMat;
+  vMatTransformTlg       tlgPESxODPrj.TMatTransform;
+
+  vCutPlan               kmpPlanMatPES.typCutPlan;
+  vInputMat              Mat%ROWTYPE;
+  vInputMatFirst         Mat%ROWTYPE;
+  vOutputMat             Mat%ROWTYPE;
+
+  vMatPrjRec             gloDefPrj.typMatPrjRec;
+  vFAG                   FAG%ROWTYPE;
+
+  vtMat                  typTabMat;
+  vtMatEmpty             typTabMat;
+  vMat                   Mat%ROWTYPE;
+  vBezeichnung           Mat.Bezeichnung%TYPE;
+
+  vtIPO                  gloDefPrj.typFAUPrjRec_L;
+  vKoord_X               MATZ.Koord_X%TYPE;
+
+  vEK                    gloDefPrj.typEreigniskontextPrj;
+
+  TYPE typTabME_ID_Quelle IS TABLE OF MATZ.ME_ID_Quelle%TYPE INDEX BY MATZ.ME_ID_Quelle%TYPE;
+  vtME_ID_Quelle          typTabME_ID_Quelle;
+  vME_ID_Quelle           MATZ.ME_ID_Quelle%TYPE;
+BEGIN
+  -- special handling for the following situation:
+  -- cPO has a slab (virtual or real) as an input and during the cPO the slab is rolled to
+  -- a coil (with the same ME_ID) and this coil then is cut at the end into baby coils.
+  --
+  -- In this case OD will send us two cutting plans with the same POIdCut.
+  --
+  -- The first one defines the slab2coil transformation (input material is slab, output
+  -- material is coil) and the second one the coil2babyCoil transformation (input material
+  -- is coil, output materials are baby coils).
+  --
+  -- But we do need a "slab2babyCoil" transformation and so we have to join these two cut
+  -- plans into one where the input material is the slab and the output materials are the
+  -- baby coils.
+  --
+  -- Hint: vtCUTPLAN is preset with pi_tCUTPLAN, so if something goes complete wrong then
+  -- just comment out the call to the locat procedure (then the cut plan is processed as is)
+  --
+  L_adjustCutPlan (
+    pi_tCutPlan => pi_tCUTPLAN,
+    po_tCutPlan => vtCUTPLAN);
+
+  -- handle cutting plan
+  FOR i IN 1..vtCUTPLAN.COUNT
+  LOOP
+    vCutPlanTlg := vtCUTPLAN(i);
+    glolog.info ('vCutPlanTlg.CutPlanId='||vCutPlanTlg.CutPlanId, LOCATION);
+
+    vCutPlan            := NULL;
+    vCutPlan.vCutPlanId := vCutPlanTlg.CutPlanId;
+    glolog.info ('vCutPlanTlg.POIdCut='||vCutPlanTlg.POIdCut, LOCATION);
+    glolog.info ('vCutPlanTlg.POStepIdCut='||vCutPlanTlg.POStepIdCut, LOCATION);
+    vCutPlan.vPOIdCut   := kmpERPPOLPrj.getPOIdFromDB (vCutPlanTlg.POIdCut, pi_Raise=>TRUE);
+    glolog.info ('vCutPlan.vPOIdCut='||vCutPlan.vPOIdCut, LOCATION);
+
+    -- handle input material list
+    glolog.info ('vCutPlanTlg.InputMatList.COUNT='||vCutPlanTlg.InputMatList.COUNT, LOCATION);
+    FOR k IN 1..vCutPlanTlg.InputMatList.COUNT
+    LOOP
+      glolog.info ('vCutPlanTlg.InputMatList.EXISTS('||k||')='||glo.to_varchar(vCutPlanTlg.InputMatList.EXISTS(k)), LOCATION);
+      glolog.info ('vCutPlanTlg.POIdCut='||vCutPlanTlg.POIdCut, LOCATION);
+      L_handleInputMat (
+        pi_InputMatTlg        => vCutPlanTlg.InputMatList(k)
+       ,pi_CutPlan            => vCutPlan
+       ,pio_tMat              => vtMat
+       ,po_InputMat           => vInputMat);
+
+      vCutPlan.vtInputMat(k) := vInputMat;
+
+      IF (i=1) AND (k=1) AND (vInputMat.P_Status != entMatPes.P_STATUS_PLANNEDOUTPUT)
+      THEN
+        vInputMatFirst := vInputMat;
+      END IF;
+    END LOOP;
+
+    -- handle output material list
+    glolog.info ('vCutPlanTlg.OutputMatList.COUNT='||vCutPlanTlg.OutputMatList.COUNT, LOCATION);
+    FOR k IN 1..vCutPlanTlg.OutputMatList.COUNT
+    LOOP
+      glolog.info ('vCutPlanTlg.OutputMatList.EXISTS('||k||')='||glo.to_varchar(vCutPlanTlg.OutputMatList.EXISTS(k)), LOCATION);
+      L_handleOutputMat (
+        pi_OutputMatTlg      => vCutPlanTlg.OutputMatList(k)
+       ,pio_tMat             => vtMat
+       ,po_OutputMat         => vOutputMat);
+
+       vCutPlan.vtOutputMat(k) := vOutputMat;
+    END LOOP;
+
+    -- handle material transform list
+    glolog.info ('vCutPlanTlg.MatTransformList.COUNT='||vCutPlanTlg.MatTransformList.COUNT, LOCATION);
+    L_handleMatTransform (
+      pi_tMatTransformTlg => vCutPlanTlg.MatTransformList
+     ,pi_tMat             => vtMat
+     ,pi_FA_Nr            => vCutPlanTlg.POIdCut
+     ,pi_ERPVorgangsNr    => vCutPlanTlg.POStepIdCut
+     ,pio_CutPlan         => vCutPlan);
+
+    -- book cutting plan
+    kmpPlanMatPES.createOrUpdateCutPlan (vCutPlan, pio_EK);
+
+    -- post processing for all PA materials created during the processing of the cut plan
+    glologprj.tracein('vtMat.COUNT='||vtMat.COUNT,LOCATION);
+
+    vBezeichnung := vtMat.FIRST;
+
+    WHILE (vBezeichnung IS NOT NULL)
+    LOOP
+      glologprj.tracein('vMat.Bezeichnung='||vBezeichnung,LOCATION);
+      vMat := L_getMat2Bezeichnung(vBezeichnung, vtMatEmpty, 'ALL');
+
+      L_addMatProperties(
+        pi_FA_Nr   => vMat.FA_Nr
+       ,pi_AG_Id   => vMat.AG_ID
+       ,pio_Mat    => vMat
+       ,pi_Context => 'ALL');
+
+      tabMat.upd (vMat);
+
+      vBezeichnung := vtMat.NEXT(vBezeichnung);
+    END LOOP;
+
+    -- post processing for MATZ entries to make sorting in OS easier
+    -- collect all input materials
+    FOR k IN 1..vCutPlan.vtMatZRec.COUNT
+    LOOP
+      vME_ID_Quelle := vCutPlan.vtMatZRec(k).vMATZ.ME_ID_Quelle;
+      vtME_ID_Quelle(vME_ID_Quelle) := vME_ID_Quelle;
+    END LOOP;
+
+    -- collect all output materials per input material in the correct order
+    vME_ID_Quelle := vtME_ID_Quelle.FIRST;
+
+    WHILE (vME_ID_Quelle IS NOT NULL)
+    LOOP
+      vKoord_X := 0;
+
+      FOR viMATZCOORD IN (
+        SELECT * FROM MATZCOORD
+         WHERE ME_IDSrc = vME_ID_Quelle
+           AND Pos      = 1 -- only the first MATZCOORD is considered
+         ORDER BY InputMatStartX, InputMatStartY)
+      LOOP
+        vKoord_X := vKoord_X + 1;
+
+        UPDATE MATZ
+           SET Koord_X = vKoord_X
+         WHERE ME_ID_Quelle = viMATZCOORD.ME_IDSrc
+           AND ME_ID_Ziel   = viMATZCOORD.ME_IDTgt;
+      END LOOP;
+
+      vME_ID_Quelle := vtME_ID_Quelle.NEXT(vME_ID_Quelle);
+    END LOOP;
+
+--    -- set PO ratio
+--    vEK := pio_EK;
+--    FOR vi IN 1 .. vCutPlan.vtOutputMat.COUNT
+--    LOOP
+--      tabMat.sel(vCutPlan.vtOutputMat(vi).ME_ID, vMatPrjRec.vMat);
+--      IF vMatPrjRec.vMat.FA_Nr IS NOT NULL AND
+--         vMatPrjRec.vMat.AG_ID IS NOT NULL
+--      THEN
+--        vEK.FA_NR := vMatPrjRec.vMat.FA_Nr;
+--        vEK.AG_ID := vMatPrjRec.vMat.AG_ID;
+--        kmpERPUtilsPrj.calcAndSetPoRatioList(pi_MatPrjRec => vMatPrjRec
+--                                            ,pio_EK       => vEK);
+--      END IF;
+--    END LOOP;
+
+    -- set PO ratio
+    vEK := pio_EK;
+
+    IF (vCutPlan.vtMatZRec.COUNT > 0)
+    THEN
+      vEK.FA_NR := vCutPlan.vtMatZRec(1).vMatZ.POIdCut;
+      vEK.AG_ID := vCutPlan.vtMatZRec(1).vMatZ.POStepIdCut;
+
+      vMatPrjRec := NULL;
+      tabMat.sel (vCutPlan.vtMatZRec(1).vMatZ.ME_Id_Quelle, vMatPrjRec.vMat);
+
+      kmpERPUtilsPrj.calcAndSetPoRatioList(
+        pi_MatPrjRec => vMatPrjRec
+       ,pio_EK       => vEK);
+    END IF;
+  END LOOP;
+END;
+
+--
+-- =========================================================================
+--
+-- FUNCTION:     L_checkRange
+--
+-- DESCRIPTION:  checks teh parameter range
+--
+-- PARAMETER:
+-- @PARAM        pi_PPAR    parameter record
+--
+-- EXCEPTIONS:   None
+--
+-- HISTORY:      BG 2013-05-22 created
+--
+-- =========================================================================
+FUNCTION L_checkRange(
+   pi_Ppar    IN  PPAR%ROWTYPE
+)
+RETURN BOOLEAN
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'L_checkRange';
+
+BEGIN
+  gloLogPrj.traceIn('PARAMETER/SVALUEACT/SVALUEMIN/SVALUEMAX/VALUEACT/VALUEMIN/VALUEMAX/VALUETYPE/RANGETYPE <'
+                 || pi_Ppar.PARAMETER || '/'
+                 || pi_Ppar.SVALUEACT || '/'
+                 || pi_Ppar.SVALUEMIN || '/'
+                 || pi_Ppar.SVALUEMAX || '/'
+                 || pi_Ppar.VALUEACT  || '/'
+                 || pi_Ppar.VALUEMIN  || '/'
+                 || pi_Ppar.VALUEMAX  || '/'
+                 || pi_Ppar.VALUETYPE || '/'
+                 || pi_Ppar.RANGETYPE || '>'
+                 ,LOCATION);
+
+  IF pi_Ppar.VALUETYPE = 'N' THEN
+      IF pi_Ppar.VALUEACT IS NULL THEN
+      gloLogPrj.traceOut('SVALUEACT IS NULL -> check ok',LOCATION);
+      RETURN(TRUE);
+    ELSIF (pi_Ppar.RANGETYPE IS NULL OR pi_Ppar.RANGETYPE = '=')
+      AND pi_Ppar.VALUEACT = pi_Ppar.VALUEMIN THEN
+      gloLogPrj.traceOut('VALUEACT = VALUEMIN -> check ok',LOCATION);
+      RETURN(TRUE);
+    ELSIF pi_Ppar.RANGETYPE = '[]'
+      AND pi_Ppar.VALUEACT >= pi_Ppar.VALUEMIN
+      AND pi_Ppar.VALUEACT <= pi_Ppar.VALUEMAX
+      THEN
+      gloLogPrj.traceOut('VALUEACT GE VALUEMIN AND VALUEACT LE VALUEMAX -> check ok'
+                        ,LOCATION);
+      RETURN(TRUE);
+    ELSIF pi_Ppar.RANGETYPE = '()'
+      AND pi_Ppar.VALUEACT > pi_Ppar.VALUEMIN
+      AND pi_Ppar.VALUEACT < pi_Ppar.VALUEMAX
+      THEN
+      gloLogPrj.traceOut('VALUEACT GT VALUEMIN AND VALUEACT LT VALUEMAX -> check ok'
+                        ,LOCATION);
+      RETURN(TRUE);
+    ELSIF pi_Ppar.RANGETYPE = '[)'
+      AND pi_Ppar.VALUEACT >= pi_Ppar.VALUEMIN
+      AND pi_Ppar.VALUEACT < pi_Ppar.VALUEMAX
+      THEN
+      gloLogPrj.traceOut('VALUEACT GE VALUEMIN AND VALUEACT LT VALUEMAX -> check ok'
+                        ,LOCATION);
+      RETURN(TRUE);
+    ELSIF pi_Ppar.RANGETYPE = '(]'
+      AND pi_Ppar.VALUEACT > pi_Ppar.VALUEMIN
+      AND pi_Ppar.VALUEACT <= pi_Ppar.VALUEMAX
+      THEN
+      gloLogPrj.traceOut('VALUEACT GT VALUEMIN AND VALUEACT LE VALUEMAX -> check ok'
+                        ,LOCATION);
+      RETURN(TRUE);
+    END IF;
+  ELSE
+    IF pi_Ppar.SVALUEACT IS NULL THEN
+      gloLogPrj.traceOut('SVALUEACT IS NULL -> check ok',LOCATION);
+      RETURN(TRUE);
+    ELSIF pi_Ppar.SVALUEMIN IS NULL THEN
+      gloLogPrj.traceOut('SVALUEMIN IS NULL -> check ok',LOCATION);
+      RETURN(TRUE);
+    ELSIF (pi_Ppar.RANGETYPE IS NULL OR pi_Ppar.RANGETYPE = '=')
+      AND pi_Ppar.SVALUEACT = pi_Ppar.SVALUEMIN THEN
+      gloLogPrj.traceOut('SVALUEACT = SVALUEMIN -> check ok',LOCATION);
+      RETURN(TRUE);
+    END IF;
+  END IF;
+
+  gloLogPrj.traceOut('check not ok',LOCATION);
+  RETURN (FALSE);
+END;
+
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_updateODData
+--
+-- DESCRIPTION:  gets the product specification and other parameters from OD
+--
+-- PARAMETER:
+-- @PARAM        pio_Fau    order record
+--
+-- EXCEPTIONS:   None
+--
+-- HISTORY:      BG 2013-05-22 created
+--
+-- =========================================================================
+PROCEDURE L_updateODData(
+   pio_Fau    IN  OUT FAU%ROWTYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'L_updateODData';
+  vtPpar    tabPPAR.typTabRow;
+  vPpar     PPAR%ROWTYPE;
+  vCell     INTEGER;
+  vFound    BOOLEAN;
+
+BEGIN
+  gloLogPrj.traceIn('PRODUCTID/GRADE/THICKNESS/WIDTH/LENGTH <'
+                 || pio_Fau.PRODUCTID || '/'
+                 || pio_Fau.GRADE || '/'
+                 || pio_Fau.THICKNESS || '/'
+                 || pio_Fau.WIDTH || '/'
+                 || pio_Fau.OUTLENGTHTGT || '>'
+                 ,LOCATION);
+
+  -- get parameter
+  vtPpar.DELETE;
+  FOR viPpar IN
+    (SELECT DISTINCT DER_COL_NAME,DATA_TYPE
+      FROM PPC_MD_DER_TABLES,PPC_MD_DER_COLUMNS,PPC_MD_PARAMETERS
+      WHERE PPC_MD_DER_TABLES.DER_TABLE_NO = PPC_MD_DER_COLUMNS.DER_TABLE_NO
+      AND PPC_MD_DER_COLUMNS.PAR_ID =  PPC_MD_PARAMETERS.PAR_ID
+      AND DER_IO_FLAG = 'I'
+      AND PPC_MD_DER_TABLES.DER_TABLE_NAME = 'PDI_PRODSPEC_' || pio_Fau.PRODUCTID)
+  LOOP
+    vPpar.PARAMETER := viPpar.DER_COL_NAME;
+    vPpar.VALUETYPE := viPpar.DATA_TYPE;
+    -- to do: get by dynamic SQL
+    IF viPpar.DER_COL_NAME = 'GRADE' THEN
+      vPpar.SVALUEACT  := pio_Fau.GRADE;
+    ELSIF viPpar.DER_COL_NAME = 'THICKNESS' THEN
+      vPpar.VALUEACT  := pio_Fau.THICKNESS;
+    ELSIF viPpar.DER_COL_NAME = 'WIDTH' THEN
+      vPpar.VALUEACT  := pio_Fau.WIDTH;
+--    ELSIF viPpar.DER_COL_NAME = 'LENGTH' THEN
+--      viPpar.VALUEACT  := pio_Fau.OUTLENGTHTGT;
+    END IF;
+    gloLogPrj.traceIn('PARAMETER/SVALUEACT/VALUEACT/VALUETYPE <'
+                   || vPpar.PARAMETER || '/'
+                   || vPpar.SVALUEACT || '/'
+                   || vPpar.VALUEACT || '/'
+                   || vPpar.VALUETYPE || '>'
+                   ,LOCATION);
+    vtPpar(vtPpar.COUNT +1) := vPpar;
+  END LOOP;
+
+  -- compare parameter
+  vCell := 0;
+  FOR viCell IN
+    (SELECT DISTINCT DER_CELL_POS
+      FROM PPC_MD_DER_TABLES,PPC_MD_DER_COLUMNS,PPC_MD_DER_CELLS
+      WHERE PPC_MD_DER_TABLES.DER_TABLE_NO = PPC_MD_DER_COLUMNS.DER_TABLE_NO
+      AND PPC_MD_DER_CELLS.DER_COL_NO = PPC_MD_DER_COLUMNS.DER_COL_NO
+      --AND DER_IO_FLAG = 'I'
+      AND PPC_MD_DER_TABLES.DER_TABLE_NAME = 'PDI_PRODSPEC_' || pio_Fau.PRODUCTID
+      ORDER BY DER_CELL_POS)
+  LOOP
+    gloLogPrj.trace('DER_CELL_POS <' || viCell.DER_CELL_POS || '>',LOCATION );
+    vFound := TRUE;
+    FOR vi IN 1..vtPpar.COUNT
+    LOOP
+      vtPpar(vi).SVALUEMIN := NULL;
+      vtPpar(vi).SVALUEMAX := NULL;
+      vtPpar(vi).VALUEMIN := NULL;
+      vtPpar(vi).VALUEMAX := NULL;
+      vtPpar(vi).RANGETYPE := NULL;
+      FOR viPPAR IN
+        (SELECT HIGH_VALUE,LOW_VALUE,RANGE_TYPE
+          FROM PPC_MD_DER_TABLES,PPC_MD_DER_COLUMNS,PPC_MD_DER_CELLS
+          WHERE PPC_MD_DER_TABLES.DER_TABLE_NO = PPC_MD_DER_COLUMNS.DER_TABLE_NO
+          AND PPC_MD_DER_CELLS.DER_COL_NO = PPC_MD_DER_COLUMNS.DER_COL_NO
+          AND DER_IO_FLAG = 'I'
+          AND PPC_MD_DER_TABLES.DER_TABLE_NAME = 'PDI_PRODSPEC_' || pio_Fau.PRODUCTID
+          AND DER_COL_NAME  = vtPpar(vi).PARAMETER
+          AND DER_CELL_POS  = viCell.DER_CELL_POS)
+      LOOP
+        IF vtPpar(vi).VALUETYPE = 'N' THEN
+          IF  NOT viPPAR.LOW_VALUE IS NULL
+          AND gloTxt.isNumber(viPPAR.LOW_VALUE) THEN
+            vtPpar(vi).VALUEMIN := gloTxt.StringToNumber(viPPAR.LOW_VALUE);
+          ELSE
+            vtPpar(vi).VALUEMIN := 0;
+          END IF;
+          IF  NOT viPPAR.HIGH_VALUE IS NULL
+          AND gloTxt.isNumber(viPPAR.HIGH_VALUE) THEN
+            vtPpar(vi).VALUEMAX := gloTxt.StringToNumber(viPPAR.HIGH_VALUE);
+          ELSE
+            vtPpar(vi).VALUEMAX := 999999999999;
+          END IF;
+        ELSE
+          vtPpar(vi).SVALUEMIN := viPPAR.LOW_VALUE;
+          vtPpar(vi).SVALUEMAX := viPPAR.HIGH_VALUE;
+        END IF;
+        vtPpar(vi).RANGETYPE := viPPAR.RANGE_TYPE;
+        IF NOT L_checkRange(vtPpar(vi)) THEN
+          vFound := FALSE;
+        END IF;
+      END LOOP;
+      IF NOT vFound THEN
+        EXIT;
+      END IF;
+    END LOOP;
+    IF vFound THEN
+      vCell := viCell.DER_CELL_POS;
+      gloLogPrj.trace('condition found <' || vCell || '>',LOCATION );
+      EXIT;
+    END IF;
+  END LOOP;
+
+  IF vCell = 0 THEN
+    gloLogPrj.traceOut('no condition found ',LOCATION );
+    RETURN;
+  END IF;
+
+  -- insert output into FAU
+  FOR viPAR IN
+    (SELECT DER_COL_NAME,LOW_VALUE
+      FROM PPC_MD_DER_TABLES,PPC_MD_DER_COLUMNS,PPC_MD_DER_CELLS
+      WHERE PPC_MD_DER_TABLES.DER_TABLE_NO = PPC_MD_DER_COLUMNS.DER_TABLE_NO
+      AND PPC_MD_DER_CELLS.DER_COL_NO = PPC_MD_DER_COLUMNS.DER_COL_NO
+      AND DER_IO_FLAG = 'O'
+      AND PPC_MD_DER_TABLES.DER_TABLE_NAME = 'PDI_PRODSPEC_' || pio_Fau.PRODUCTID
+      AND DER_CELL_POS  = vCell)
+  LOOP
+    IF viPAR.DER_COL_NAME  = 'PRODUCTSPECIFICATION' THEN
+      pio_FAU.PRODUCTSPECIFICATION := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'STEEL_NORM' THEN
+      pio_FAU.STEEL_NORM := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'DIM_NORM' THEN
+      pio_FAU.DIM_NORM := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'LENGTH_TOL_NORM' THEN
+      pio_FAU.LENGTH_TOL_NORM := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'THICKNESS_TOL_NORM' THEN
+      pio_FAU.THICKNESS_TOL_NORM := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'WIDTH_TOL_NORM' THEN
+      pio_FAU.WIDTH_TOL_NORM := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'QUALITY' THEN
+      pio_FAU.QUALITY := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'FL_TYPE' THEN
+      pio_FAU.FL_TYPE := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'FL_FAMILY' THEN
+      pio_FAU.FL_FAMILY := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'STEEL_GRADE' THEN
+      pio_FAU.STEEL_GRADE := viPAR.LOW_VALUE;
+    ELSIF viPAR.DER_COL_NAME  = 'FL_PROCESSING' THEN
+      pio_FAU.PROCESSING := viPAR.LOW_VALUE;
+    END IF;
+  END LOOP;
+
+END;
+--
+-- =========================================================================
+--
+-- PROCEDURE:    createStockOrder
+--
+-- DESCRIPTION:  creates a stock order
+--
+-- PARAMETER:
+-- @PARAM        pi_Pgz       Input row of the sequence
+-- @PARAM        pi_Pgza      Ouput row of the sequence
+-- @PARAM        pi_MatPrjIn  Input material
+-- @PARAM        po_FauPrj    stock order
+--
+-- EXCEPTIONS:   None
+--
+-- HISTORY:      BG 2013-01-09 created
+--
+-- =========================================================================
+PROCEDURE createStockOrder(
+   pi_Pgz       IN  PGZ%ROWTYPE
+  ,pi_Pgza      IN  PGZA%ROWTYPE
+  ,pi_MatPrjIn  IN  gloDefPrj.typMatPrjRec
+  ,po_FauPrjRec OUT gloDefPrj.typFauPrjRec
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'createStockOrder';
+  vPG         PG%ROWTYPE;
+  vMAT_ST     MAT_ST%ROWTYPE;
+  vFauPrjRec  gloDefPrj.typFauPrjRec;
+
+BEGIN
+  gloLogPrj.traceIn(' ',LOCATION);
+
+  vPG.PG_ID := NVL(pi_Pgza.PG_ID,pi_Pgz.PG_ID);
+  IF NOT vPG.PG_ID IS NULL THEN
+    tabPG.sel(vPG.PG_ID,vPG);
+  END IF;
+
+  -- create PO from master data
+  gloLogPrj.trace('FA_ST_ID <' || 'STOCK_PO_' || NVL(pi_Pgza.ANLAGE,pi_Pgz.ANLAGE) || '>',LOCATION);
+  FOR viFAU_ST IN
+    (SELECT * FROM FAU_ST
+      WHERE FAU_ST_ID = 'STOCK_PO_' || NVL(pi_Pgza.ANLAGE,pi_Pgz.ANLAGE)
+      AND   SYS_KZ    = gloDef.SYS_KZ_AKTIV
+      ORDER BY FAU_ST_VERSION DESC
+    )
+  LOOP
+    -- MAT_ST
+    gloLogPrj.trace('MAT_ST_ID_OUT <' || viFAU_ST.MAT_ST_ID_OUT || '>',LOCATION);
+    FOR viMAT_ST IN
+      (SELECT * FROM MAT_ST
+        WHERE MAT_ST_ID = NVL(viFAU_ST.MAT_ST_ID_OUT,'XXX')
+        AND   SYS_KZ    = gloDef.SYS_KZ_AKTIV
+        ORDER BY MAT_ST_VERSION DESC, SUB_NR DESC
+      )
+    LOOP
+      vMAT_ST := viMAT_ST;
+      EXIT;
+    END LOOP;
+
+    -- create order
+    kmpFAGENPES.createPOFromFAU_ST(
+       pi_FAU_ST          => viFAU_ST
+      ,pi_AGEW_SOLL       => NVL(NVL(pi_Pgza.GEWICHT,pi_Pgz.GEWICHT),pi_MatPrjIn.vMAT.GEW)
+      ,pi_OUTNOPCSTGT     => 1
+      ,pi_TERMIN_FL_SOLL  => NVL(vPG.STARTTERMIN_SOLL,SYSDATE + 1)
+      ,pi_WithRD          => FALSE
+      ,po_FauPrjRec       => vFauPrjRec
+    );
+    EXIT;
+  END LOOP;
+
+  IF  vFauPrjRec.vFAU.FA_NR IS NULL THEN
+    -- no master data  to do error message
+    RETURN;
+  END IF;
+
+  -- update PO
+  vFauPrjRec.vFAU.AUFTRAGSART         := entPOLDefPrj.AUFTRAGSART_MTS;
+  vFauPrjRec.vFAU.ERPWERK             := vMAT_ST.ERPWERK;
+  vFauPrjRec.vFAU.PRODUCTID           := vMAT_ST.PRODUCTID;
+  vFauPrjRec.vFAU.ERPMATERIALNR       := vMAT_ST.ERPMATERIALNR;
+  vFauPrjRec.vFAU.GRADE               := NVL(NVL(pi_Pgza.WERKSGUETE,pi_Pgz.WERKSGUETE),pi_MatPrjIn.vMAT.GRADE);
+  vFauPrjRec.vFAU.BATCH_NT_WEIGHT_MAX := NVL(NVL(pi_Pgza.GEWICHT,pi_Pgz.GEWICHT),pi_MatPrjIn.vMAT.GEW);
+  vFauPrjRec.vFAU.BATCH_NT_WEIGHT_MIN := NVL(NVL(pi_Pgza.GEWICHT,pi_Pgz.GEWICHT),pi_MatPrjIn.vMAT.GEW);
+  vFauPrjRec.vFAU.ERPWERK             := vMAT_ST.ERPWERK;
+  vFauPrjRec.vFAU.DYN_KZ              := glo.FLAG_YES;
+  vFauPrjRec.vFAU.OUTWEIGHTMIN        := vFauPrjRec.vFAU.AGEW_SOLL;
+  vFauPrjRec.vFAU.OUTWEIGHTMAX        := vFauPrjRec.vFAU.AGEW_SOLL;
+  vFauPrjRec.vFAU.THICKNESS           := NVL(pi_MatPrjIn.vMAT.DICKE,pi_Pgza.DICKE);
+  vFauPrjRec.vFAU.WIDTH               := NVL(pi_MatPrjIn.vMAT.BREITE,pi_Pgza.BREITE);
+  vFauPrjRec.vFAU.SCOPE               := gloDef.DEFAULT_SCOPE;
+  vFauPrjRec.vFAU.ERPAGEW_SOLL        := vFauPrjRec.vFAU.AGEW_SOLL/1000;
+  vFauPrjRec.vFAU.ERPUNIT             := 'TO';
+  vFauPrjRec.vFAU.SYS_KZ              := gloDef.SYS_KZ_AKTIV;
+
+  -- update product specification
+  L_updateODData(
+    pio_Fau =>  vFauPrjRec.vFAU
+  );
+  tabFAU.upd(vFauPrjRec.vFAU);
+
+  FOR viFAG IN
+    (SELECT * FROM FAG WHERE FA_NR = vFauPrjRec.vFAU.FA_NR
+      ORDER BY AG_ID)
+  LOOP
+    IF viFAG.AGTYP LIKE '%QM%' THEN
+      viFAG.INPRODUCTID             := vMAT_ST.PRODUCTID;
+      viFAG.INWEIGHTTGT             := NVL(pi_MatPrjIn.vMAT.GEW,pi_Pgza.GEWICHT);
+      viFAG.INWIDTHTGT              := NVL(pi_MatPrjIn.vMAT.BREITE,pi_Pgza.BREITE);
+      viFAG.INTHICKNESSTGT          := NVL(pi_MatPrjIn.vMAT.DICKE,pi_Pgza.DICKE);
+      viFAG.INLENGTHTGT             := NVL(pi_MatPrjIn.vMAT.LAENGE,pi_Pgza.LAENGE);
+      viFAG.AGEW_SOLL               := NVL(NVL(pi_Pgza.GEWICHT,pi_Pgz.GEWICHT),pi_MatPrjIn.vMAT.GEW);
+      viFAG.OUTBATCH_NT_WEIGHT_TGT  := NVL(NVL(pi_Pgza.GEWICHT,pi_Pgz.GEWICHT),pi_MatPrjIn.vMAT.GEW);
+      viFAG.OUTWIDTHTGT             := NVL(pi_Pgza.BREITE,pi_MatPrjIn.vMAT.BREITE);
+      viFAG.OUTTHICKNESSTGT         := NVL(pi_Pgza.DICKE,pi_MatPrjIn.vMAT.DICKE);
+      viFAG.OUTLENGTHTGT            := NVL(pi_Pgza.LAENGE,pi_MatPrjIn.vMAT.LAENGE);
+    ELSE
+      IF pi_Pgza.ANLAGE IN (entAnlagePESPrj.ANLAGE_KRCC,entAnlagePESPrj.ANLAGE_DGCC3)
+      THEN
+        viFAG.INPRODUCTID             := 'HEAT';
+        viFAG.INWEIGHTTGT             := NVL(pi_MatPrjIn.vMAT.GEW,pi_Pgza.GEWICHT);
+        viFAG.INWIDTHTGT              := 0;
+        viFAG.INTHICKNESSTGT          := 0;
+        viFAG.INLENGTHTGT             := 0;
+      ELSE
+        viFAG.INPRODUCTID             := pi_MatPrjIn.vMAT.PRODUCTID;
+        viFAG.INWEIGHTTGT             := NVL(pi_MatPrjIn.vMAT.GEW,pi_Pgza.GEWICHT);
+        viFAG.INWIDTHTGT              := NVL(pi_MatPrjIn.vMAT.BREITE,pi_Pgza.BREITE);
+        viFAG.INTHICKNESSTGT          := NVL(pi_MatPrjIn.vMAT.DICKE,pi_Pgza.DICKE);
+        viFAG.INLENGTHTGT             := NVL(pi_MatPrjIn.vMAT.LAENGE,pi_Pgza.LAENGE);
+      END IF;
+      viFAG.AGEW_SOLL               := NVL(NVL(pi_Pgza.GEWICHT,pi_Pgz.GEWICHT),pi_MatPrjIn.vMAT.GEW);
+      viFAG.OUTBATCH_NT_WEIGHT_TGT  := NVL(NVL(pi_Pgza.GEWICHT,pi_Pgz.GEWICHT),pi_MatPrjIn.vMAT.GEW);
+      viFAG.OUTWIDTHTGT             := NVL(pi_Pgza.BREITE,pi_MatPrjIn.vMAT.BREITE);
+      viFAG.OUTTHICKNESSTGT         := NVL(pi_Pgza.DICKE,pi_MatPrjIn.vMAT.DICKE);
+      viFAG.OUTLENGTHTGT            := NVL(pi_Pgza.LAENGE,pi_MatPrjIn.vMAT.LAENGE);
+    END IF;
+    viFAG.PRODUCTID               := vMAT_ST.PRODUCTID;
+    viFAG.ERPMATERIALNR           := vMAT_ST.ERPMATERIALNR;
+    viFAG.ERPWERK                 := vMAT_ST.ERPWERK;
+    viFAG.GRADE                   := NVL(NVL(pi_Pgza.WERKSGUETE,pi_Pgz.WERKSGUETE),pi_MatPrjIn.vMAT.GRADE);
+    viFAG.DYN_KZ                  := glo.FLAG_YES;
+    tabFAG.upd(viFAG);
+  END LOOP;
+
+  -- reaturn PO
+  po_FauPrjRec := vFauPrjRec;
+  gloLogPrj.traceOut('FA_NR <' || vFauPrjRec.vFAU.FA_NR || '>',LOCATION);
+
+END createStockOrder; --====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    releaseStockOrder
+--
+-- DESCRIPTION:  creates the sales order key and
+--               calls SAP and OD to create the order
+--
+-- PARAMETER:
+-- @PARAM        pi_PoId  stock order number
+-- @PARAM        po_TAUP  customer order data
+--
+-- EXCEPTIONS:   None
+--
+-- HISTORY:      BG 2013-01-16 created
+--
+-- =========================================================================
+PROCEDURE releaseStockOrder(
+  pi_PoId IN  FAU.FA_NR%TYPE
+ ,po_TAUP OUT TAUP%ROWTYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'releaseStockOrder';
+BEGIN
+  NULL;
+END releaseStockOrder; --===================================================
+--
+-- =========================================================================
+--
+-- FUNCTION:    getAuftragsart
+--
+-- DESCRIPTION: determines the internal OrderKind from VLAuftragsart based
+--              on the given ODAuftragsArt
+--
+-- PARAMETER
+-- @param       pi_ODAuftragsArt   OrderKind given from OD
+--
+-- @return      AuftragsArt (OrderKind)
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     CW 2013-02-14 created
+--
+-- =========================================================================
+FUNCTION getAuftragsart(
+  pi_ODAuftragsArt  IN  VLAuftragsart.ODAuftragsArt%TYPE
+)
+RETURN VLAuftragsart.AuftragsArt%TYPE
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'getAuftragsart';
+BEGIN
+  FOR viVLAuftragsArt IN
+    (SELECT AuftragsArt FROM VLAuftragsArt
+      WHERE ODAuftragsArt = pi_ODAuftragsArt)
+  LOOP
+    RETURN (viVLAuftragsArt.AuftragsArt);
+  END LOOP;
+
+  gloErr4GLO.RaiseOperationNotApplicable(
+    pi_Operation => LOCATION,
+    pi_Reason    => 'AuftragsArt could not be determined for ODAuftragsArt'||
+                    pi_ODAuftragsArt);
+END getAuftragsart; --======================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:   initERPSoiData
+--
+-- DESCRIPTION: init AU_NR, UPOS_NR
+--
+-- @param       pio_FAU     FAU record
+--
+-- @throws      none
+--
+-- HISTORY:     bg 2012-07-19 created
+--
+-- =========================================================================
+PROCEDURE initERPSoiData (
+  pio_FAU  IN OUT FAU%ROWTYPE
+)
+IS
+  LOCATION    CONSTANT gloLog.typLocation := PACKNAME ||'initERPSoiData';
+  vTransaction         PPC_SOI_PAR_VALUES.TRANSAKTION_NO%TYPE := -1;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR <'  || pio_FAU.FA_NR    || '>'
+                  , LOCATION);
+
+  -- init TAUP data
+  vTransaction := entL4Prj.getTransaction (
+     pi_L4SoId      =>  pio_FAU.ODSOID
+    ,pi_L4SoiNo     =>  pio_FAU.ODSOINO
+    ,pi_SoiVersion  =>  pio_FAU.SOIVERSION
+    ,pi_SlVersion   =>  pio_FAU.SLVERSION
+  );
+  pio_FAU.ODL4TRANSAKTION_NO  := vTransaction;
+  pio_FAU.AU_NR               := pio_FAU.ODSOID || '000001';
+  pio_FAU.UPOS_NR             := '0001';
+  FOR vPar IN
+    (SELECT A.LOW_VALUE,A.PAR_ID
+      FROM  PPC_SOI_PAR_VALUES A
+      WHERE A.L4_SO_ID        = pio_FAU.ODSOID
+      AND   A.L4_SOI_NO       = pio_FAU.ODSOINO
+      AND   A.TRANSAKTION_NO  = vTransaction
+      AND   A.VALUE_GROUP_POS = 0
+      AND   A.PAR_ID          IN (entL4Prj.PARAMETER_ERPSOI,entL4Prj.PARAMETER_ERPSL)
+    )
+    LOOP
+      IF vPar.PAR_ID = entL4Prj.PARAMETER_ERPSOI THEN
+        pio_FAU.AU_NR := pio_FAU.ODSOID || vPar.LOW_VALUE;
+      ELSIF vPar.PAR_ID = entL4Prj.PARAMETER_ERPSL THEN
+        pio_FAU.UPOS_NR := vPar.LOW_VALUE;
+      END IF;
+    END LOOP;
+    pio_FAU.SOIVERSION  := NVL(pio_FAU.SOIVERSION,0);
+    pio_FAU.SLVERSION   := NVL(pio_FAU.SLVERSION,0);
+
+  gloLogPrj.traceOut(' ', LOCATION);
+END initERPSoiData; -- =====================================================
+--
+END kmpODxPESPrj;
+/
+

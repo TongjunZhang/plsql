@@ -1,0 +1,395 @@
+CREATE OR REPLACE PACKAGE BODY kmpRSMSGenPrj
+AS
+-- ===========================================================================
+-- PACKAGE:     kmpRSMSGenPrj
+--
+-- DESCRIPTION: TAM (Telegram Access Model) Library
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+PACKNAME CONSTANT VARCHAR2(32) := 'kmpRSMSGenPrj.';
+
+-- ===========================================================================
+-- PROCEDURE:   L_setHeader
+--
+-- DESCRIPTION: set telegram header
+--
+-- HISTORY:
+--
+-- ===========================================================================
+PROCEDURE L_setHeader(
+  pio_Header  IN OUT TlgMESxRSMS.TTypeHeader,
+  pi_MsgType  IN     gloTlg.typTlgType
+)
+IS
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'L_setHeader';
+
+BEGIN
+
+  SELECT GLO_SENTMSG_SQ.NEXTVAL INTO pio_Header.TelegramSeqNo FROM DUAL;
+
+  pio_Header.vTimeStamp.vTimeStamp  := To_Char(SYSDATE,'YYYYMMDDHH24MISS');
+  pio_Header.Sender     := 'MES';
+  pio_Header.Receiver   := 'RSMS';
+  pio_Header.TelegramType :=  pi_MsgType;
+
+  -- Synchronisation zwischen Anweisung und Quittung
+
+  IF pi_MsgType = TlgMESxRSMS.TLG_ReqRollDataMES2RSMS THEN
+    pio_Header.TelegramLength := TlgMESxRSMS.LEN_ReqRollDataMES2RSMS;
+  ELSIF pi_MsgType = TlgMESxRSMS.TLG_RollChangeMES2RSMS THEN
+    pio_Header.TelegramLength := TlgMESxRSMS.LEN_RollChangeMES2RSMS;
+  ELSIF pi_MsgType = TlgMESxRSMS.TLG_PingMES2RSMS THEN
+    pio_Header.TelegramLength := TlgMESxRSMS.LEN_PingMES2RSMS;
+  ELSIF pi_MsgType = TlgMESxRSMS.TLG_PingAckMES2RSMS THEN
+    pio_Header.TelegramLength := TlgMESxRSMS.LEN_PingAckMES2RSMS;
+  ELSIF pi_MsgType = TlgMESxRSMS.TLG_GeneralAckMES2RSMS THEN
+    pio_Header.TelegramLength := TlgMESxRSMS.LEN_GeneralAckMES2RSMS;
+
+  ELSE
+      gloErr4Glo.raiseTlgIdNotExist (pi_TLGID =>  pi_MsgType);
+  END IF;
+
+ gloLogPrj.info('Haeder ' || pi_MsgType  ||
+                   ' for TlgId <' || pio_Header.TelegramSeqNo || '> filled.', LOCATION);
+END;
+
+
+-- ===========================================================================
+--
+-- PROCEDURE:    L_enqueue
+--
+-- BESCHREIBUNG: enqueues th given telegramm
+--
+-- HISTORIE:     lchang 2013-09-01 creation
+--
+-- ===========================================================================
+PROCEDURE L_enqueue(
+     pi_TlgData      IN   gloTlg.typTlgData,
+     pi_MsgType      IN   gloTlg.typTlgType,
+     pi_Attr1        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr2        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     pi_Attr3        IN   gloTlg.typTlgAttr DEFAULT NULL,
+     po_MsgId        OUT  INTEGER
+     )
+IS
+  vAttr1  gloTlg.typTlgAttr := pi_Attr1;
+  vAttr2  gloTlg.typTlgAttr := pi_Attr2;
+  vAttr3  gloTlg.typTlgAttr := pi_Attr3;
+  LOCATION CONSTANT gloLog.typContext := PACKNAME||'L_enqueue';
+BEGIN
+
+  tc_q.enqueue (
+       queue_name => 'TCQ_RSMS_S',
+       payload    => pi_TlgData,
+       msgtype    => pi_MsgType,
+       sender     => 'MES',
+       attr1      => vAttr1,
+       attr2      => vAttr2,
+       attr3      => vAttr3,
+       msgid      => po_MsgId
+       );
+
+ gloLogPrj.info('Tlg ' || pi_MsgType  ||
+                   ' with MsgId <' || po_MsgId || '> enqueued.', LOCATION);
+
+END L_enqueue;
+
+-- ===========================================================================
+-- PROCEDURE:   L_callSend
+--
+-- DESCRIPTION: informiert den Gen-Prozess asynchron
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_callSend(
+  pi_TlgId IN gloTlg.typTlgType,
+  pi_Dummy IN INTEGER
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RSMS;
+BEGIN
+  vMesgBuf.TlgId := pi_TlgId;
+
+  gloIpcPRJ.sendMesg_RSMS(pi_TlgId,vMesgBuf);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendHeaderTlg
+--
+-- DESCRIPTION: Senden von
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg TlgMESxRSMS.THeaderTlg;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxRSMS.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendRollChangeMES2RSMS
+--
+-- DESCRIPTION: Senden von Process data
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendRollChangeMES2RSMS(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg TlgMESxRSMS.TRollChangeMES2RSMS;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxRSMS.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendReqRollDataMES2RSMS
+--
+-- DESCRIPTION: Senden von line sequence
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendPingMES2RSMS
+--
+-- DESCRIPTION: Senden von Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendPingMES2RSMS(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg TlgMESxRSMS.TPingMES2RSMS;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxRSMS.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendPingAckMES2RSMS
+--
+-- DESCRIPTION: Senden von Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendPingAckMES2RSMS(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg TlgMESxRSMS.TPingAckMES2RSMS;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxRSMS.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   L_sendGeneralAckMES2RSMS
+--
+-- DESCRIPTION: Senden von Logical acknowledge
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE L_sendGeneralAckMES2RSMS(
+  pi_Dummy IN INTEGER
+)
+IS
+  vTlg TlgMESxRSMS.TGeneralAckMES2RSMS;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  vTlgData := TlgMESxRSMS.serialize(vTlg);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendHeaderTlg
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendHeaderTlg(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+  --L_callSend(pi_TlgId => 'HeaderTlg', pi_Dummy => 0);
+  NULL;
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendRollChangeMES2RSMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Process data
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE SendRollChangeMES2RSMS(
+  pio_Tlg IN OUT TlgMESxRSMS.TRollChangeMES2RSMS
+)
+IS
+  vTlgData gloTlg.typTlgData;
+
+BEGIN
+  L_setHeader (pio_Header  =>  pio_Tlg.Header,
+               pi_MsgType  =>  TlgMESxRSMS.TLG_RollChangeMES2RSMS);
+  pio_Tlg.LineId := entAnlagePESPrj.GetL2Anlage2MES(pio_Tlg.LineId);
+
+
+  vTlgData := TlgMESxRSMS.serialize(pio_Tlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRSMS.TLG_RollChangeMES2RSMS,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => pio_Tlg.Header.TelegramSeqNo);
+  END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendReqRollDataMES2RSMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von line sequence
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE SendReqRollDataMES2RSMS(
+  pi_MesgBuf  IN   gloIpcPRJ.typMesgBuf_GEN_RSMS
+)
+IS
+  vTlg TlgMESxRSMS.TReqRollDataMES2RSMS;
+  vTlgData gloTlg.typTlgData;
+BEGIN
+  L_setHeader (pio_Header  =>  vTlg.Header,
+               pi_MsgType  =>  TlgMESxRSMS.TLG_ReqRollDataMES2RSMS);
+  vTlg.LineId   := entAnlagePESPrj.GetL2Anlage2MES(pi_MesgBuf.Line);
+  vTlg.STAND_NO := pi_MesgBuf.StandNo;
+  vTlg.RollType := pi_MesgBuf.EQUIPMENTTYPE;
+
+  vTlgData := TlgMESxRSMS.serialize(vTlg);
+
+  L_enqueue (pi_TlgData => vTlgData,
+             pi_MsgType => TlgMESxRSMS.TLG_ReqRollDataMES2RSMS,
+             pi_Attr1   => NULL,
+             pi_Attr2   => NULL,
+             po_MsgId   => vTlg.Header.TelegramSeqNo);
+
+END;
+
+
+
+
+-- ===========================================================================
+-- PROCEDURE:   callSendPingMES2RSMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Alive request to the receiving station; should be responded by an PingAck telegram
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendPingMES2RSMS(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+   NULL;
+ -- L_callSend(pi_TlgId => 'PingMES2RSMS', pi_Dummy => 0);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendPingAckMES2RSMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Ping acknowledge. Indicates a fundamental proof of life of the sending system, not just of the technical communication channel.
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendPingAckMES2RSMS(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+ NULL;
+ -- L_callSend(pi_TlgId => 'PingAckMES2RSMS', pi_Dummy => 0);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   callSendGeneralAckMES2RSMS
+--
+-- DESCRIPTION: Asynchr. Beauftragung zum Erstellen von Logical acknowledge
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE callSendGeneralAckMES2RSMS(
+  pi_Dummy IN INTEGER
+)
+IS
+BEGIN
+  L_callSend(pi_TlgId => 'GeneralAckMES2RSMS', pi_Dummy => 0);
+END;
+
+-- ===========================================================================
+-- PROCEDURE:   dispatch
+--
+-- DESCRIPTION: Sendeauftrag abhaengig vom Code weiterleiten
+--
+-- HISTORY:     Generated on Thu Oct 31 16:54:49 CST 2013
+--
+-- ===========================================================================
+PROCEDURE dispatch(
+  pi_Ide IN INTEGER,
+  pi_Code IN gloIPC.typMesgCode,
+  pi_Data IN gloIPC.typMesgBuf,
+  pi_Sender IN gloIPC.typIPCName,
+  pi_Prio IN INTEGER,
+  pi_DTCreated IN DATE
+)
+IS
+  vMesgBuf gloIpcPRJ.typMesgBuf_GEN_RSMS;
+BEGIN
+  IF pi_Code = gloIPCPRJ.IPC_MESGCODE_RSMS THEN--gloIPCPRJ.IPC_MESGCODE_GEN_TLG_TlgMESxRSMS THEN
+    gloIpcPRJ.konvMesgBuf_RSMS(pi_Data, vMesgBuf);
+  --  gloLogPrj.write('Auftrag zur Generierung von Tlg <' || vMesgBuf.TlgId || '> erhalten.', gloPRJ.LOG_DETAILS);
+
+    IF vMesgBuf.TlgId = 'HeaderTlg' THEN
+      L_sendHeaderTlg(0);
+    ELSIF vMesgBuf.TlgId = 'RollChangeMES2RSMS' THEN
+      NULL;--L_sendRollChangeMES2RSMS(0);
+    ELSIF vMesgBuf.TlgId = 'ReqRollDataMES2RSMS' THEN
+      NULL;--L_sendReqRollDataMES2RSMS(0);
+    ELSIF vMesgBuf.TlgId = 'PingMES2RSMS' THEN
+      L_sendPingMES2RSMS(0);
+    ELSIF vMesgBuf.TlgId = 'PingAckMES2RSMS' THEN
+      L_sendPingAckMES2RSMS(0);
+    ELSIF vMesgBuf.TlgId = 'GeneralAckMES2RSMS' THEN
+      L_sendGeneralAckMES2RSMS(0);
+    ELSE
+      gloErr.setPar('TLGID', vMesgBuf.TlgId);
+     -- gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.TlgIdNotExist);
+    END IF;
+  ELSE
+    gloErr.setPar('MSGCODE', pi_Code);
+   -- gloErrPRJ.RaiseApp(gloPRJ.SYSTEM_GLO, gloErrPRJ.UnknownMsgCode);
+  END IF;
+END;
+
+END;
+
+/
+show errors

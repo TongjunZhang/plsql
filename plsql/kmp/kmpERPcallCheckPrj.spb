@@ -1,0 +1,3336 @@
+CREATE OR REPLACE PACKAGE BODY
+-- last update $Author: LCMiao $ $Date: 2013-11-26 19:38:39 +0800 (Âë®‰∫å, 26 ÂçÅ‰∏ÄÊúà 2013) $ $Revision: 1224 $
+kmpERPcallCheckPrj AS
+-- =========================================================================
+--               Copyright (C) 2008 PSI BT
+--
+-- PACKAGE:      kmpERPcallCheckPrj
+--
+-- DESCRIPTION:  PSImetals PES call interface used with ERP systems
+--
+-- HISTORY:     creation wf 2008-03-04
+--              wf 2009-02-16  exchanged refrence to column
+--                             SAP_CONTROL.CONTROLId  by  typSAPControlId
+--                             to make Pkg compilable with PES core only
+--              bg 2011-04-26  change PO confirmation to core
+--              wf 2013-01-14  COM-ERPSIBB-291 EventId with reference to gloDef
+--
+--    Procedures supported:
+--
+--    v 4.08
+--
+--    sendForCancelBE
+--    sendForMatBookOut
+--    sendForMatChangeStorLoc
+--    sendForMatCharging
+--    sendForMatConnect
+--    sendForMatCreate
+--    sendForMatDecomposePack
+--    sendForMatDischarging
+--    sendForMatDisconnect
+--    sendForMatGrading
+--    sendForMatInspecResult
+--    sendForMatIntentCharge
+--    sendForMatIsScrap
+--    sendForMatLoading
+--    sendForMatPacked
+--    sendForMatReceipt
+--    sendForMatReturned
+--    sendForMatTreatment
+--    sendForMatUnpacked
+--    sendForMatWeightChange
+--    sendForPOAccept
+--    sendForPOConfirm
+--    sendForPOStateChange
+--    sendForPOTechClose
+--
+--    v 5.01
+--
+--    sendForPOCreate
+--    sendForProductionJournal
+--    sendForMatChange
+--    sendForScrap
+--    sendForPOConfirm
+--    sendForReleasePOStepBuffToConf
+--
+--
+-- =========================================================================
+--
+--- local constants
+-- ------------------
+PACKNAME CONSTANT gloLog.typLocation := 'kmpERPcallCheckPrj.';
+--
+-- local types
+-- -------------
+-- vgLeereEreignisAttr_L  gloDef.typEreignisAttr_L;
+--
+-- local variables
+-- -----------------
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_releaseFirstMsg4Container
+--
+-- DESCRIPTION:  releases first message
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-06-21 created
+--
+--==========================================================================
+PROCEDURE L_releaseFirstMsg4Container(
+  pi_ContId IN  ERP_CONTROL.CONTAINERID%TYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'L_releaseFirstMsg4Container';
+  vResult     BOOLEAN := FALSE;
+  vControlId  ERP_CONTROL.CONTROLID%TYPE;
+  vEC         ERP_CONTROL%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('Container <'|| pi_ContId || '>', LOCATION);
+
+  IF NVL(pi_ContId,0) = 0 THEN
+    gloLogPrj.traceOut('Container not defined', LOCATION);
+    RETURN;
+  END IF;
+
+  -- get first control ID maybe it does not exist
+  SELECT NVL(MIN(CONTROLID),0) INTO vControlId
+    FROM ERP_CONTROL
+    WHERE CONTAINERID = pi_ContId
+    AND   STATE IN (entERP_Control.STATE_CALLED);
+
+  IF vControlId > 0 THEN
+    tabERP_CONTROL.sel(vControlId,vEC);
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForContainerComplete'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+  END IF;
+
+  gloLogPrj.traceOut('Result <'     || glo.to_VARCHAR(vResult)||
+                     '> ControlID <'||vEC.ControlID || '>', LOCATION);
+END L_releaseFirstMsg4Container; -- ========================================
+--
+--
+-- =========================================================================
+--
+-- PROCEDURE:    l_POConfirm2PJ
+--
+-- DESCRIPTION:  sends the time ticket according to production journal
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE L_POConfirm2PJ(
+  pi_PJ     IN  PRODUCTIONJOURNAL%ROWTYPE
+ ,pi_EK     IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_ContId IN  ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC     OUT ERP_CONTROL%ROWTYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'L_POConfirm2PJ';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj := pi_EK;
+  vSQL      VARCHAR2(4000);
+  vCreated  BOOLEAN := FALSE;
+  vERPFA_NR ERP_CONTROL.ERPFA_NR%TYPE;
+  vTTRel    BOOLEAN;
+  vGMRel    BOOLEAN;
+  vResult   BOOLEAN;
+  vBuffer   BOOLEAN := FALSE;
+  vMAT      MAT%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('PJID <'|| pi_PJ.PJID || '>', LOCATION);
+
+  -- check ready to confirm
+  IF NOT kmpERPPPPrj.isPjReady2Confirm(pi_PJ) THEN
+    gloLogPrj.traceOut('not ready to confirm', LOCATION);
+    RETURN;
+  END IF;
+
+  -- check time ticket relevance
+  vTTRel := kmpERPPPPrj.isTT2Confirm(pi_PJ.FA_NR,pi_PJ.AG_ID);
+
+  -- check goods movement relevance
+  vGMRel := kmpERPMatPrj.isGM2Confirm(pi_PJ.FA_NR,pi_PJ.AG_ID);
+
+  IF NOT vTTRel
+  AND NOT vGMRel THEN
+    gloLogPrj.traceOut('nothing to confirm', LOCATION);
+    RETURN;
+  END IF;
+
+  -- buffering ?
+  IF gloParameterERP.getErpBuffering(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    vBuffer := TRUE;
+  END IF;
+
+  IF vGMRel THEN
+    IF NOT vBuffer THEN
+
+      -- send buffered goods issue
+      UPDATE ERP_CONTROL
+        SET CONTAINERID = pi_ContId
+        WHERE ERPFA_NR = vERPFA_NR
+        AND GMCODE = entERP_GmData.GMCODE_GOODSISSUE
+        AND STATE = entERP_Control.STATE_PREPARE;
+      FOR viEC IN
+        (SELECT * FROM ERP_CONTROL
+          WHERE ERPFA_NR = vERPFA_NR
+          AND GMCODE = entERP_GmData.GMCODE_GOODSISSUE
+          AND STATE = entERP_Control.STATE_PREPARE)
+      LOOP
+        kmpERPUtilsPrj.send2ERP(
+           pi_ProcName  =>  'sendForGMConfirm'
+          ,pi_EC        =>  viEC
+          ,po_Result    =>  vResult
+        );
+        kmpERPMatPrj.bookChar2GM(
+           pi_ECGM  =>  viEC
+          ,pi_EK    =>  vEK
+          ,po_EC    =>  vEC
+        );
+      END LOOP;
+
+      -- send buffered goods receipt scrap
+      UPDATE ERP_CONTROL
+        SET CONTAINERID = pi_ContId
+        WHERE ERPFA_NR = vERPFA_NR
+        AND GMCODE = entERP_GmData.GMCODE_GOODSRECEIPTSCRAP
+        AND STATE = entERP_Control.STATE_PREPARE;
+      FOR viEC IN
+        (SELECT * FROM ERP_CONTROL
+          WHERE ERPFA_NR = vERPFA_NR
+          AND GMCODE = entERP_GmData.GMCODE_GOODSRECEIPTSCRAP
+          AND STATE = entERP_Control.STATE_PREPARE)
+      LOOP
+        kmpERPUtilsPrj.send2ERP(
+           pi_ProcName  =>  'sendForGMConfirm'
+          ,pi_EC        =>  viEC
+          ,po_Result    =>  vResult
+        );
+      END LOOP;
+    END IF;
+
+    -- create goods receipt
+    kmpERPGmData.createGoodsReceipt(
+       pi_PJ        =>  pi_PJ
+      ,pi_ERPPOID   =>  vERPFA_NR
+      ,pi_EK        =>  vEK
+      ,pi_ContId    =>  pi_ContId
+      ,po_EC        =>  vEC
+      ,po_created   =>  vCreated
+    );
+
+    IF vCreated THEN
+      -- update stock owner to ERP
+      tabMat.sel(pi_PJ.ME_IDOUTPUT,vMAT);
+      entMatPes.setStockOwner( pio_Mat       => vMAT
+                              ,pi_StockOwner => entMatPES.STOCKOWNER_ERP);
+      IF NOT vBuffer THEN
+        -- send to ERP
+        kmpERPUtilsPrj.send2ERP(
+           pi_ProcName  =>  'sendForGMConfirm'
+          ,pi_EC        =>  vEC
+          ,po_Result    =>  vResult
+        );
+        kmpERPMatPrj.bookChar2GM(
+           pi_ECGM  =>  vEC
+          ,pi_EK    =>  vEK
+          ,po_EC    =>  vEC
+        );
+      END IF;
+    END IF;
+  END IF;
+
+  -- book time ticket
+  IF vTTRel THEN
+    IF NOT vBuffer THEN
+      kmpERPPPPrj.bookTT(
+         pi_PJ        =>  pi_PJ
+        ,pi_ERPFA_NR  =>  vERPFA_NR
+        ,pi_ContId    =>  pi_ContId
+        ,pi_EK        =>  pi_EK
+        ,po_EC        =>  vEC
+      );
+    ELSE
+      NULL; -- to do buffering time ticket
+    END IF;
+  END IF;
+
+  po_EC := vEC;
+  gloLogPrj.traceOut('Last CONTROLID <'|| vEC.CONTROLID || '>', LOCATION);
+END L_POConfirm2PJ; -- =====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_POConfCancel2PJ
+--
+-- DESCRIPTION:  sends the time ticket cancellation
+--               according to production journal
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE L_POConfCancel2PJ(
+  pi_PJ     IN  PRODUCTIONJOURNAL%ROWTYPE
+ ,pi_EK     IN  gloDefPrj.typEreigniskontextPrj
+ ,pi_ContId IN  ERP_CONTROL.CONTAINERID%TYPE
+ ,po_EC     OUT ERP_CONTROL%ROWTYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'L_POConfCancel2PJ';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj := pi_EK;
+  vECCancel ERP_CONTROL%ROWTYPE;
+  vCreated  BOOLEAN := FALSE;
+  vResult   BOOLEAN;
+  vBuffer   BOOLEAN := FALSE;
+  vMAT      MAT%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('PJID/CONTROLID <'|| pi_PJ.PJID || '/' || pi_PJ.CONTROLID || '>'
+                  , LOCATION);
+
+
+  -- if not confirmed, then pio_PJ.CONTROLID is null
+  IF NOT pi_PJ.CONTROLID IS NULL THEN
+
+    -- buffering ?
+    IF gloParameterERP.getErpBuffering(
+      pi_Default => glo.FLAG_NO
+    ) = glo.FLAG_YES
+    THEN
+      vBuffer := TRUE;
+    END IF;
+
+    -- cancel goods receipt
+    FOR viGmRev IN
+      (SELECT * FROM ERP_GMDATA
+        WHERE PJID   = pi_PJ.PJID
+        AND   CONTROLIDREVERSE IS NULL)
+    LOOP
+      kmpERPGmData.reverseGoodsMovement(
+        pi_ControlId  =>  viGmRev.CONTROLID
+       ,pi_GmItemId   =>  viGmRev.GMITEMID
+       ,pi_ContId     =>  pi_ContId
+       ,po_EC         =>  vEC
+       ,po_created    =>  vCreated
+      );
+      IF vCreated THEN
+        -- update stock owner to ERP
+        tabMat.sel(pi_PJ.ME_IDOUTPUT,vMAT);
+        entMatPes.setStockOwner( pio_Mat       => vMAT
+                                ,pi_StockOwner => entMatPES.STOCKOWNER_PES);
+        IF NOT vBuffer THEN
+          -- send to ERP
+          kmpERPUtilsPrj.send2ERP(
+             pi_ProcName  =>  'sendForGMConfirm'
+            ,pi_EC        =>  vEC
+            ,po_Result    =>  vResult
+          );
+        END IF;
+      END IF;
+    END LOOP;
+
+    -- select last time ticket control
+    tabERP_CONTROL.sel(pi_PJ.CONTROLID,vECCancel);
+
+    -- cancel time ticket
+    kmpERPPPPrj.cancelTT(
+       pi_ECCancel  =>  vECCancel
+      ,pi_ContId    =>  pi_ContId
+      ,pi_EK        =>  pi_EK
+      ,po_EC        =>  vEC
+    );
+
+  END IF;
+
+  po_EC := vEC;
+  gloLogPrj.traceOut('Last CONTROLID <'|| vEC.CONTROLID || '>', LOCATION);
+END L_POConfCancel2PJ; -- ==================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    L_updERPStorage
+--
+-- DESCRIPTION:  updates storage definitions to Mat if pi_Update = TRUE
+--               pi_WithEvent = FALSE direct update to Mat is done
+--               pi_WithEvent = TRUE  a change event is written for Mat
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-06  created
+--
+--==========================================================================
+PROCEDURE L_updERPStorage(
+  pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK        IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_Update     IN BOOLEAN DEFAULT FALSE
+ ,pi_WithEvent  IN BOOLEAN DEFAULT FALSE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'L_updERPStorage';
+BEGIN
+  IF pi_Update AND NOT pi_WithEvent
+  THEN
+     UPDATE Mat
+     set ERPWerk = pio_MatPrjRec.vMat.ERPWerk,
+         ERPLagerOrt = pio_MatPrjRec.vMat.ERPLagerOrt
+     WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID;
+
+      IF SQL%NOTFOUND THEN
+        gloLogPrj.err('ERP storage definitions are not updated to ME_ID <' ||
+                       pio_MatPrjRec.vMat.ME_ID || '>'  , LOCATION);
+        -- Exception optional
+        -- GloErr4GLO.RaiseRowNotExist(pi_TABLE      => 'MAT',
+        --                             pi_PRIMARYKEY => pi_Mat.ME_ID);
+      END IF; -- SQL not found
+   ELSIF  pi_Update AND pi_WithEvent
+   THEN
+
+      kmpPES.MatAenderung(pio_MatPrjRec, pio_EK);
+   ELSE
+     gloLogPrj.trace('do nothing ME_ID <'|| pio_MatPrjRec.vMat.ME_ID      ||
+                     '> pi_update <'     || glo.to_VARCHAR(pi_Update)     ||
+                     '> pi_withEvent <'  || glo.to_VARCHAR(pi_WithEvent)  ||
+                     '>', LOCATION);
+  END IF;
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    setERPStorage2Mat
+--
+-- DESCRIPTION:  determines the ERP storage definition for MAT that has to be
+--               set after finish processing for events to pi_KE_ID
+--
+--               (procedure is called in each  kmpPES procedure after
+--                <performXXX> has been done and before material is read again)
+--
+--               new values are set by direct update to MAT (recommended)
+--               to write an change event for Mat can be done by project.
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-06  created
+--
+--==========================================================================
+PROCEDURE setERPStorage2Mat(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec,
+  pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj,
+  pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'setERPStorage2Mat';
+  vKE          KlammerEreignis%ROWTYPE;
+  vUpdate      BOOLEAN := FALSE;
+  vERPWerk     MAT.ERPWerk%TYPE := NULL;
+  vERPLagerOrt MAT.ERPWerk%TYPE := NULL;
+  vWithEvent   BOOLEAN := FALSE;
+
+BEGIN
+  gloLogPrj.traceIn('ME_ID <'||pio_MatPrjRec.vMat.ME_ID|| '>, KE_ID <'
+                  || pi_EventId.EreignisIdReferenz ||'>', LOCATION);
+
+  tabKlammerEreignis.sel(pi_EventId.EreignisIdReferenz, vKE);
+
+  -- project specific adjustment is necessary  !
+  -- according KE type used in project with storage definitions changed
+
+ IF vKE.KETYP IN (gloDefPES.KETYP_LAGERUNG)
+ THEN
+   -- usually do nothing because ERP system needs not to know if material is
+   -- before, in or after a line
+   vUpdate    := FALSE;
+   vWithEvent := FALSE;
+   RETURN;
+
+ --  check the events used with your project
+ ELSIF vKE.KETYP IN (gloDefPES.KETYP_BEARBEITUNG
+                    ,gloDefPES.KETYP_ENTSTEHUNG
+                    ,gloDefPES.KETYP_AENDERUNG
+                    ,gloDefPES.KETYP_TEILUNG
+                    ,gloDefPES.KETYP_ZUSAMMENFUEHRUNG
+                    ,gloDefPES.KETYP_SCHROTT
+                    ,gloDefPES.KETYP_EINSATZ
+                    ,gloDefPES.KETYP_ABSATZ
+                    ,gloDefPES.KETYP_ANBINDEN
+                    ,gloDefPES.KETYP_ABBINDEN
+                    ,gloDefPES.KETYP_WA
+                    ,gloDefPES.KETYP_WE
+                    ,gloDefPES.KETYP_ANFUEGUNG
+                    ,gloDefPES.KETYP_AVISIERUNG
+                    ,gloDefPES.KETYP_FEHLERERFASSUNG
+                    ,gloDefPES.KETYP_FEHLERBEARBEITUNG
+                    ,gloDefPES.KETYP_FEHLERERLEDIGUNG
+                    ,gloDefPES.KETYP_FEHLERLOESCHUNG
+                    ,gloDefPES.KETYP_VERBUNDENTSTEHUNG
+                    ,gloDefPES.KETYP_VERBUNDAUFLOESUNG
+                    )
+ THEN
+   -- determine projects specific changes according to material events
+   -- related to KETYP and adjust vUpdate and vWithEvent!
+   -- use local routine or other project package to handle
+--    vERPwerk      := NVL(new plant, pio_MatPrjRec.vMat.ERPWERK);
+--    vERPLagerOrt  := NVL(new  Lagerort, pio_MatPrjRec.vMat.ERPLagerort);
+
+   IF vERPwerk = pio_MatPrjRec.vMat.ERPWERK
+    AND vERPLagerOrt = pio_MatPrjRec.vMat.ERPLagerort
+   THEN
+      vUpdate       := FALSE;
+      vWithEvent    := FALSE;
+   ELSE
+      vUpdate    := FALSE;
+      vWithEvent := FALSE;
+   END IF;
+
+
+ ELSE -- error on KETyp
+      gloLogPrj.err('unknown KETYP <' || vKE.KETYP||'>', LOCATION);
+ END IF;-- KETYP
+
+ -- set new value to MAT
+ -- vMat.ERPWerk     := vERPWerk;
+ -- vMat.ERPLagerOrt := vERPLagerOrt;
+
+ -- define EK for Update
+ -- do update
+ L_updERPStorage(pio_MatPrjRec => pio_MatPrjRec
+                ,pio_EK        => pio_EK
+                ,pi_Update     => vUpdate
+                ,pi_WithEvent  => vWithEvent);
+
+ gloLogPrj.traceOut('ME_ID <'||pio_MatPrjRec.vMat.ME_ID|| '> ERPWerk/LagerOrt <'||
+                     pio_MatPrjRec.vMat.ERPWerk || '/'|| pio_MatPrjRec.vMat.ERPLagerOrt      ||'>', LOCATION);
+
+END setERPStorage2Mat; -- ==================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatReceipt
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material receipt whether a message to
+--               the ERP system has to be sent or not.
+--
+--               Package can be adjusted project specifc
+--
+-- PARAMETERS:   pi_LocalNoChanged£øis TRUE£øif local no has been changed -
+--                                 default is FALSE.
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-04  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatReceipt(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+ ,pi_LocalNoChange IN  BOOLEAN := FALSE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatReceipt';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- update stock owner to ERP
+  IF NVL(pio_MatPrjRec.vMat.STOCKOWNER,entMatPES.STOCKOWNER_PES) != entMatPES.STOCKOWNER_ERP THEN
+    entMatPes.setStockOwner(pio_Mat       => pio_MatPrjRec.vMat
+                           ,pi_StockOwner => entMatPES.STOCKOWNER_ERP);
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatReceipt; -- ==================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatReturned
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material receipt for return delivery
+--               whether a message to the ERP system has to be sent or not.
+--
+--               Package can be adjusted project specifc
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-04  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatReturned(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatReturned';
+  vEC     ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vContId ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- update stock owner to ERP
+  IF NVL(pio_MatPrjRec.vMat.STOCKOWNER,entMatPES.STOCKOWNER_PES) != entMatPES.STOCKOWNER_ERP THEN
+    entMatPes.setStockOwner(pio_Mat       => pio_MatPrjRec.vMat
+                           ,pi_StockOwner => entMatPES.STOCKOWNER_ERP);
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatReturned; -- =================================================
+
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatConnect
+--
+-- DESCRIPTION:  Procedure£øchecks£øon connect of material to PO if a message
+--               to the ERP system has to be sent or not.
+--
+--               PO switch identification is checked and identified by
+--               getting last connected PO to mat from MATHIST.
+--               For different POs existing in Mat.FA_NR and MatHist.FA_NrIst
+--               to max(MatHistId) a switch is detected.
+--               Both PO need to have a value in FAU.AuftragsArt that is
+--               related to a value£øin column VLAuftragsArt.ERPAUFTRAGSART
+--
+--               NOTE: PO switch identification is a default identification
+--                     and need to be adjusted to project requirements
+--
+--               Package can be adjusted project specifc
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-05  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatConnect(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatConnect';
+  vFau        FAU%ROWTYPE;
+  vFauOld     FAU%ROWTYPE;
+  vERPAufArt  VLAUFTRAGSART.ERPAUFTRAGSART%TYPE;
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreated    BOOLEAN :=  FALSE;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID          || '/'
+                  || pio_EK.SUBTYP                  || '/'
+                  || pio_EK.GRUNDPRJ                || '/'
+                  || pio_MatPrjRec.vMat.ME_ID       || '>'
+                  , LOCATION);
+
+  gloLogPrj.trace('FA_NR/AG_ID <'
+                  || pio_MatPrjRec.vMat.FA_NR || '/'
+                  || pio_MatPrjRec.vMat.AG_ID || '>'
+                  , LOCATION);
+
+  tabFAU.sel(pio_MatPrjRec.vMat.FA_NR, vFAU);
+
+-- Info:
+-- Connect done by planning systems is identfied by event
+-- context (EK.SUBTYP = gloDEFPES.SUBTYP_ANBINDEN_APS and
+-- EK.Subsystem = gloDEFPES.SUBSYSTEM_APS).
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  IF kmpERPMatPrj.isGI2ME (
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+    ,pi_EventId   =>  pi_EventId
+    ,pi_Action    =>  gloDefERPPrj.ACTION_MM_ALLOCATION
+  )
+  THEN
+    -- goods issue
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookGI2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_Created     =>  vCreated
+    );
+  ELSE
+    -- WIP batch handling
+    IF kmpERPMatPrj.isGIWIP2ME(
+       pi_MatPrjRec =>  pio_MatPrjRec
+      ,pi_EK        =>  pio_EK
+      ,pi_EventId   =>  pi_EventId
+      ,pi_Action    =>  gloDefERPPrj.ACTION_MM_ALLOCATION
+    )
+    THEN
+      -- goods issue WIP
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPMatPrj.bookGIWIP2ME(
+         pio_MatPrjRec  =>  pio_MatPrjRec
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,po_EC          =>  vEC
+        ,po_Created     =>  vCreated
+      );
+    END IF;
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatConnect; -- ==================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatDisconnect
+--
+-- DESCRIPTION:  Procedure£øchecks£ø on disconnect of material if a message
+--               to the ERP system has to be sent or not.
+--
+--               No message to ERP will be sent if it is disconnect material
+--
+--               - from  final production step, because this disconnect is
+--                 the normal case of material handling for finished material
+--
+--               - from internal rework order
+--
+--               - from an FAU with any value in FAU.AuftragsArt that is
+--                 NOT related to a value£øin column VLAuftragsArt.ERPAUFTRAGSART
+--
+--               Package can be adjusted project specifc
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-11  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatDisconnect(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatDisconnect';
+  vAG_IDLast  FAG.AG_ID%TYPE := NULL;
+  vERPAufArt  VLAUFTRAGSART.ERPAUFTRAGSART%TYPE;
+  vFau        FAU%ROWTYPE;
+  vEC         ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vCreated    BOOLEAN :=  FALSE;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  -- RETURN; -- deactivated
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- Info:
+  -- disconnect after treatment for defects
+  -- pi_EK.SUBTYP = gloDEFPES.SUBTYP_ABBINDENFEHLER
+
+  -- to do check dischraging is WIP relevant
+
+  -- check batch is known in ERP
+
+  -- not boock goods receipt by product
+  -- yes send goods issue retuen
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatDisconnect; -- ===============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatIntentCharge
+--
+-- DESCRIPTION:  Procedure£øchecks£øon charging intention and on
+--               cancel of charging intention for material if a  message
+--               to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-06  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatIntentCharge(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatIntentCharge';
+  vEC       ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vCreated  BOOLEAN :=  FALSE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  IF pio_EK.SubTyp = gloDefPES.SUBTYP_EINSATZABSICHT THEN
+
+    -- charging intention
+    IF kmpERPMatPrj.isGI2ME (
+       pi_MatPrjRec =>  pio_MatPrjRec
+      ,pi_EK        =>  pio_EK
+      ,pi_EventId   =>  pi_EventId
+      ,pi_Action    =>  gloDefERPPrj.ACTION_MM_INTENTCHARGING
+    )
+    THEN
+      -- goods issue
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPMatPrj.bookGI2ME(
+         pio_MatPrjRec  =>  pio_MatPrjRec
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,po_EC          =>  vEC
+        ,po_Created     =>  vCreated
+      );
+    ELSE
+      -- WIP batch handling
+      IF kmpERPMatPrj.isGIWIP2ME(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_EK        =>  pio_EK
+        ,pi_EventId   =>  pi_EventId
+        ,pi_Action    =>  gloDefERPPrj.ACTION_MM_INTENTCHARGING
+      )
+      THEN
+        vContId := entERP_Control.getContainerId(vContId);
+        kmpERPMatPrj.bookGIWIP2ME(
+           pio_MatPrjRec  =>  pio_MatPrjRec
+          ,pio_EK         =>  pio_EK
+          ,pi_EventId     =>  pi_EventId
+          ,pi_ContId      =>  vContId
+          ,po_EC          =>  vEC
+          ,po_Created     =>  vCreated
+        );
+      END IF;
+    END IF;
+  ELSIF  pio_EK.SubTyp = gloDefPES.SUBTYP_UNDOEINSATZABSICHT THEN
+     -- to do cancel charging intention
+    NULL;
+  ELSE
+    NULL;
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatIntentCharge; -- =============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatCharging
+--
+-- DESCRIPTION:  Procedure£øchecks£ø on charging of material  to a line
+--               if a message to the ERP system has to be sent or not.
+--
+--               No message to ERP will be sent if it is charging material
+--
+--               - from internal rework order
+--
+--               - from an FAU with any value in FAU.AuftragsArt that is
+--                 NOT related to a value£øin column VLAuftragsArt.ERPAUFTRAGSART
+--
+--  NOTE:        Usually send for Mat charging is done on first  AG
+--               First productionstep to FAU means PSImetals PO
+--               depending on ERP PO structure there might be one
+--               PO to each step - so first line is not necessarily the
+--               only place to send a message to ERP
+--
+--               SAP Integration will take care of this automatically,
+--               to other ERP systems project must handle first step.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-12  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatCharging(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatCharging';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vCreated  BOOLEAN :=  FALSE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  -- RETURN; -- deactivated
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- Info:
+  -- event context on charging
+  -- pi_EK.GrundPrj = entEreignisPESprj.GRUNDPRJ_EINSATZ
+  -- pi_EK.Subtyp   = gloDefPES.SUBTYP_EINSATZ
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  IF kmpERPMatPrj.isGI2ME (
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+    ,pi_EventId   =>  pi_EventId
+    ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CHARGING
+  )
+  THEN
+    -- goods issue
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookGI2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_Created     =>  vCreated
+    );
+  ELSE
+    -- WIP batch handling
+    IF kmpERPMatPrj.isGIWIP2ME(
+       pi_MatPrjRec =>  pio_MatPrjRec
+      ,pi_EK        =>  pio_EK
+      ,pi_EventId   =>  pi_EventId
+      ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CHARGING
+    )
+    THEN
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPMatPrj.bookGIWIP2ME(
+         pio_MatPrjRec  =>  pio_MatPrjRec
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,po_EC          =>  vEC
+        ,po_Created     =>  vCreated
+      );
+    END IF;
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatCharging; -- =================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatDischarging
+--
+-- DESCRIPTION:  Procedure£øchecks£øon discharge of material if a message
+--               to the ERP system has to be sent or not.
+--
+--               discharge reasons are given with the event context are
+--               necessary to find out what to send to ERP system.
+--
+--               No message to ERP will be sent if it is discharged material
+--
+--               - from internal rework order
+--
+--               - from an FAU with any value in FAU.AuftragsArt that is
+--                 NOT related to a value£øin column VLAuftragsArt.ERPAUFTRAGSART
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-11  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatDischarging(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatDischarging';
+  vME         MATEREIGNIS%ROWTYPE;
+  vGM         ERP_GMDATA%ROWTYPE;
+  vEC         ERP_CONTROL%ROWTYPE;
+  vPJ         PRODUCTIONJOURNAL%ROWTYPE;
+  vFAU        FAU%ROWTYPE;
+  vFAG        FAG%ROWTYPE;
+  vGMfound    BOOLEAN :=  FALSE;
+  vPJfound    BOOLEAN :=  FALSE;
+  vAGfound    BOOLEAN :=  FALSE;
+  vCreated    BOOLEAN :=  FALSE;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- Info:
+  -- discharging material:
+  -- pi_EK.Subtyp = gloDefPES.SUBTYP_ABSETZEN
+  -- part displace
+  -- pi_EK.GRUNDPrj := entEreignisPESprj.GRUNDPRJ_TEILUNG;
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- complete displacement
+  IF pio_EK.GRUNDPrj != entEreignisPESprj.GRUNDPRJ_TEILUNG THEN
+
+    -- check goods issue return
+    IF  kmpERPMatPrj.isGIReverse2ME(
+       pi_MatPrjRec =>  pio_MatPrjRec
+      ,pi_EK        =>  pio_EK
+      ,pi_EventId   =>  pi_EventId
+      ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CHARGING
+    )
+    THEN
+      -- get reference data to last goods isste
+      kmpERPGmData.selLastGIRef(
+         pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMAT.ERPMATERIALNR
+        ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMAT.ERPCHARGENR
+        ,po_GM              =>  vGM
+        ,po_EC              =>  vEC
+        ,po_PJ              =>  vPJ
+        ,po_FAU             =>  vFAU
+        ,po_FAG             =>  vFAG
+        ,po_GMfound         =>  vGMfound
+        ,po_PJfound         =>  vPJfound
+        ,po_AGfound         =>  vAGfound
+      );
+      vContId := entERP_Control.getContainerId(vContId);
+      IF vGMfound THEN
+        -- reverse last issue
+        kmpERPGmData.reverseGoodsMovement(
+           pi_EC      =>  vEC
+          ,pi_GM      =>  vGM
+          ,pi_ContId  =>  vContId
+          ,po_EC      =>  vEC
+          ,po_created =>  vCreated
+        );
+        gloLogPrj.traceOut('GI reverse container ID'|| vContId || '>'
+          , LOCATION);
+      ELSE
+        kmpERPMatPrj.bookGR2ME(
+          pio_MatPrjRec =>  pio_MatPrjRec
+         ,pio_EK        =>  pio_EK
+         ,pi_EventId    =>  pi_EventId
+         ,pi_ContId     =>  vContId
+         ,po_EC         =>  vEC
+         ,po_created    =>  vCreated
+        );
+        gloLogPrj.traceOut('GR by prod. container ID'|| vContId || '>'
+          , LOCATION);
+      END IF;
+      RETURN;
+    ELSE
+      gloLogPrj.traceOut('No discharg handling necessary', LOCATION);
+      RETURN;
+    END IF;
+  END IF;
+
+  -- partial displacement
+
+  -- check goods receipt by product
+  IF  kmpERPMatPrj.isGRByPr2ME(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+    ,pi_EventId   =>  pi_EventId
+    ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CHARGING
+  )
+  THEN
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookGR2ME(
+      pio_MatPrjRec =>  pio_MatPrjRec
+     ,pio_EK        =>  pio_EK
+     ,pi_EventId    =>  pi_EventId
+     ,pi_ContId     =>  vContId
+     ,po_EC         =>  vEC
+     ,po_created    =>  vCreated
+    );
+    gloLogPrj.trace('GR by product', LOCATION);
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatDischarging; -- ==============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatCreate
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material creation if a message
+--               to the ERP system has to be sent or not.
+--
+--               Material creation relevant to ERP systems is done
+--               by building a new batch number for the ERP system.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- PARAMETERS:   pi_EK        can be NULL if not available
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-12  created
+--               gs 2008-11     reworked concerning stock owner and new batch
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatCreate(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatCreate';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreated    BOOLEAN;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  IF pio_EK.SUBTYP IN (gloDefPES.SUBTYP_TEILUNG)
+  THEN
+    -- set stock owner to PES
+    entMatPes.setStockOwner(pio_Mat       => pio_MatPrjRec.vMat
+                           ,pi_StockOwner => entMatPES.STOCKOWNER_PES);
+  END IF;
+
+  IF pio_EK.SUBTYP IN (gloDefPES.SUBTYP_RECEIPT,gloDefPES.SUBTYP_EMERGENCYRECEIPT)
+  THEN
+    -- set stock owner to ERP
+    entMatPes.setStockOwner(pio_Mat       => pio_MatPrjRec.vMat
+                           ,pi_StockOwner => entMatPES.STOCKOWNER_ERP);
+  END IF;
+
+  IF pio_EK.SUBTYP IN (gloDefPES.SUBTYP_EMERGENCYRECEIPT)
+  THEN
+
+    -- book stock difference
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookStockDiff2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_created     =>  vCreated
+    );
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatCreate; -- ===================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatTreatment
+--
+-- DESCRIPTION:  Procedure£øchecks£øon treatment for material if a message
+--               to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-06  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatTreatment(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatTreatment';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vCreated    BOOLEAN;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE := NULL;
+  vMatPrjRec  gloDefPrj.typMatPrjRec := pio_MatPrjRec;
+  vME         MATEREIGNIS%ROWTYPE;
+  vMH         MATHIST%ROWTYPE;
+  vCount      NUMBER;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- partial goods issue in case of 1:1 production
+  SELECT COUNT(*) INTO vCount
+    FROM MATEREIGNIS
+    WHERE SUBSYSTEMID = pio_EK.SUBSYSTEMID
+    AND KZVERBRAUCH IN (gloDefPES.KZVERBRAUCH_E
+                       ,gloDefPES.KZVERBRAUCH_Z);
+  gloLogPrj.trace('Number of SPLIT/JOIN <'|| vCount || '>', LOCATION);
+
+  IF vCount = 0 THEN
+
+    -- get old material data
+    tabMATEREIGNIS.sel(pi_EventId.EREIGNISID,vME);
+    IF NVL(vME.MATHISTIDVORHER,0) > 0 THEN
+
+      tabMATHIST.sel(vME.MATHISTIDVORHER,vMH);
+      vMatPrjRec.vMAT.ERPMATERIALNR := vMH.ERPMATERIALNR;
+      vMatPrjRec.vMAT.ERPCHARGENR   := vMH.ERPCHARGENR;
+      vMatPrjRec.vMAT.STOCKOWNER    := vMH.STOCKOWNER;
+      gloLogPrj.trace('Last ERPMATERIALNR/ERPCHARGENR/STOCKOWNER <'
+                    || vMH.ERPMATERIALNR  || '/'
+                    || vMH.ERPCHARGENR    || '/'
+                    || vMH.STOCKOWNER     || '>', LOCATION);
+
+      IF kmpERPMatPrj.isGI2ME (
+         pi_MatPrjRec =>  vMatPrjRec
+        ,pi_EK        =>  pio_EK
+        ,pi_EventId   =>  pi_EventId
+        ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CONSUMPTION
+      )
+      THEN
+        -- manage container
+        vContId := entERP_Control.getContainerId(vContId);
+        -- goods issue
+        kmpERPMatPrj.bookGI2ME(
+           pio_MatPrjRec  =>  vMatPrjRec
+          ,pio_EK         =>  pio_EK
+          ,pi_EventId     =>  pi_EventId
+          ,pi_ContId      =>  vContId
+          ,po_EC          =>  vEC
+          ,po_Created     =>  vCreated
+        );
+      ELSE
+        -- WIP batch handling
+        IF kmpERPMatPrj.isGIWIP2ME(
+           pi_MatPrjRec =>  vMatPrjRec
+          ,pi_EK        =>  pio_EK
+          ,pi_EventId   =>  pi_EventId
+          ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CONSUMPTION
+        )
+        THEN
+          -- manage container
+          vContId := entERP_Control.getContainerId(vContId);
+          -- get old material master
+          tabMATEREIGNIS.sel(pi_EventId.EREIGNISID,vME);
+          tabMATHIST.sel(vME.MATHISTIDVORHER,vMH);
+          vMatPrjRec.vMAT.ERPMATERIALNR := vMH.ERPMATERIALNR;
+          -- WIP batch handling
+          kmpERPMatPrj.bookGIWIP2ME(
+             pio_MatPrjRec  =>  vMatPrjRec
+            ,pio_EK         =>  pio_EK
+            ,pi_EventId     =>  pi_EventId
+            ,pi_ContId      =>  vContId
+            ,po_EC          =>  vEC
+            ,po_Created     =>  vCreated
+          );
+        END IF;
+      END IF;
+    END IF;
+  END IF;
+
+  -- to do receipt after treatement
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatTreatment; -- ================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatIsScrap
+--
+-- DESCRIPTION:  Procedure£øchecks£øon scrapping for material if a message
+--               to the ERP system has to be sent or not.
+--
+--               Scrapped material relevant to ERP systems is done usually
+--               by sending a message on by-product to PO and also
+--               yield for scrapped material has to be confirmed to PO
+--               and uploaded to ERP system.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- PARAMETER:    pi_ERPMatMasterIdOld  is the Mat.ERPMaterialNr  the material
+--                                    has been set to before scrapping
+--                                    if NULL it must be determined
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-12  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatIsScrap(
+  pio_MatPrjRec       IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK              IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId          IN     gloDef.typEventId
+ ,pi_ERPMaterialNrOld IN MAT.ERPMATERIALNR%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatIsScrap';
+  vME             MATEREIGNIS%ROWTYPE;
+  vGM             ERP_GMDATA%ROWTYPE;
+  vEC             ERP_CONTROL%ROWTYPE;
+  vPJ             PRODUCTIONJOURNAL%ROWTYPE;
+  vFAU            FAU%ROWTYPE;
+  vFAG            FAG%ROWTYPE;
+  vGMfound        BOOLEAN :=  FALSE;
+  vPJfound        BOOLEAN :=  FALSE;
+  vAGfound        BOOLEAN :=  FALSE;
+  vCreated        BOOLEAN :=  FALSE;
+  vMatPrjRec      gloDefPrj.typMatPrjRec := pio_MatPrjRec;
+  vMatPrjRecScrap gloDefPrj.typMatPrjRec := pio_MatPrjRec;
+  vContId         ERP_CONTROL.CONTAINERID%TYPE := NULL;
+  vEKOrig         gloDefPrj.typEreigniskontextPrj := pio_EK;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID          || '/'
+                  || pio_EK.SUBTYP                  || '/'
+                  || pio_EK.GRUNDPRJ                || '/'
+                  || vMatPrjRec.vMat.ME_ID          || '>'
+                  , LOCATION);
+
+  -- Attention:  ERPMatMasterIdOld will be always NULL after executing
+  --             kmpPES.MatVerschrottung
+
+  -- get last MAT Record
+  FOR vi IN
+    (SELECT * FROM MATHIST
+      WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+      AND   NOT ERPMATERIALNR IS NULL
+      ORDER BY MATHISTID DESC)
+  LOOP
+    tabMAT.copy(vi,vMatPrjRec.vMat);
+  END LOOP;
+
+  IF vMatPrjRec.vMat.ERPMATERIALNR IS NULL THEN
+    gloLogPrj.traceOut('old MATMASTER NOT FOUND!'
+                  , LOCATION);
+    RETURN;
+  ELSE
+    gloLogPrj.trace('old MATMASTER <'
+                  || vMatPrjRec.vMat.ERPMATERIALNR  || '>'
+                  , LOCATION);
+  END IF;
+
+  -- get material event data
+  tabMATEREIGNIS.sel(pi_EventId.EREIGNISID,vME);
+
+  gloLogPrj.trace('KZVERBRAUCH/GEW <'
+                  || vME.KZVERBRAUCH  || '/'
+                  || vME.GEW          || '>'
+                  , LOCATION);
+
+  IF NVL(vME.GEW,0) = 0 THEN
+    gloLogPrj.traceOut('Weigh = 0 - nothing to book', LOCATION);
+    RETURN;
+  END IF;
+
+  IF vME.KZVERBRAUCH IS NULL THEN
+    gloLogPrj.traceOut('KZVERBRAUCH - nothing to book', LOCATION);
+    RETURN;
+  END IF;
+
+  vME.FA_NR := NVL(vME.FA_NR,pio_EK.FA_NR);
+  vME.AG_ID := NVL(vME.AG_ID,pio_EK.AG_ID);
+  vMatPrjRec.vMAT.GEW                 := vME.GEW;
+  vMatPrjRecScrap.vMAT.GEW            := vME.GEW;
+  vMatPrjRecScrap.vMAT.ERPCHARGENR    := NULL;
+  vMatPrjRecScrap.vMAT.ERPMATERIALNR  := kmpERPMatPrj.getERPMaterialMaster4Scrap(
+                                         pi_MatPrjRec =>  pio_MatPrjRec
+                                        ,pi_ME        =>  vME
+                                        ,po_MAtMaster =>  vMatPrjRec.vMAT.ERPMATERIALNR
+                                      );
+
+  IF vMatPrjRec.vMat.STOCKOWNER = entMatPES.STOCKOWNER_PES THEN
+
+    -- book scrap only
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookGRScrap2ME(
+       pio_MatPrjRec  =>  vMatPrjRecScrap
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_Created     =>  vCreated
+    );
+    gloLogPrj.trace('Only scrap booked', LOCATION);
+
+  ELSE
+
+    -- handle scrapping without allocation
+    IF gloParameterERP.getErpScrappingToPo(
+      pi_Default => glo.FLAG_YES
+    ) = glo.FLAG_NO
+    THEN
+      -- send batch2batch
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPMatPrj.bookBatch2Batch2ME(
+         pio_MatPrjRec  =>  vMatPrjRecScrap
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,po_EC          =>  vEC
+        ,po_created     =>  vCreated
+      );
+      gloLogPrj.trace('Grading booked', LOCATION);
+      L_releaseFirstMsg4Container(vContId);
+      gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+      RETURN;
+    END IF;
+
+    -- scrapping to last order
+
+    -- get reference data
+    kmpERPGmData.selLastGRRef(
+       pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMAT.ERPMATERIALNR
+      ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMAT.ERPCHARGENR
+      ,po_GM              =>  vGM
+      ,po_EC              =>  vEC
+      ,po_PJ              =>  vPJ
+      ,po_FAU             =>  vFAU
+      ,po_FAG             =>  vFAG
+      ,po_GMfound         =>  vGMfound
+      ,po_PJfound         =>  vPJfound
+      ,po_AGfound         =>  vAGfound
+    );
+
+    -- check order enable for booking
+    IF NOT kmpERPPPPrj.isERPPOopen4Booking(vFAG.ERPFA_NR) THEN
+      -- send batch2batch
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPMatPrj.bookBatch2Batch2ME(
+         pio_MatPrjRec  =>  vMatPrjRecScrap
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,po_EC          =>  vEC
+        ,po_created     =>  vCreated
+      );
+      gloLogPrj.trace('Grading booked', LOCATION);
+      L_releaseFirstMsg4Container(vContId);
+      gloLogPrj.traceOut('Container ID <' ||vContId||
+                         '>  ControlId >' ||vEC.CONTROLID|| '>', LOCATION);
+      RETURN;
+    END IF;
+
+
+    -- wf 2012-06-27 COM-ERPSIBB-201 check if FAG was found and process only if found
+    IF vAGfound THEN
+      -- reverse last receipt
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPGmData.reverseGoodsMovement(
+         pi_EC      =>  vEC
+        ,pi_GM      =>  vGM
+        ,pi_ContId  =>  vContId
+        ,po_EC      =>  vEC
+        ,po_created =>  vCreated
+      );
+      gloLogPrj.trace('Last GR reversed', LOCATION);
+      -- book scrap
+      pio_EK.FA_NR := vFAG.FA_NR;
+      pio_EK.AG_ID := vFAG.AG_ID;
+      pio_MatPrjRec.vMAT.ERPMATERIALNR := pi_ERPMaterialNrOld;
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPMatPrj.bookGRScrap2ME(
+         pio_MatPrjRec  =>  vMatPrjRecScrap
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,po_EC          =>  vEC
+        ,po_Created     =>  vCreated
+      );
+      gloLogPrj.trace('GR Scrap booked', LOCATION);
+      pio_EK.FA_NR := vEKOrig.FA_NR;
+      pio_EK.AG_ID := vEKOrig.AG_ID;
+    ELSE
+      gloLogPrj.traceOut('not booking: vAGfound <'||glo.to_Varchar(vAGfound)|| '>', LOCATION);
+      RETURN;
+    END IF;  -- vAGfound
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' ||vContId||
+                     '>  ControlId >' ||vEC.CONTROLID|| '>', LOCATION);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatWeightChange
+--
+-- DESCRIPTION:  Procedure£øchecks£øon change of geometry for material if a message
+--               message to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- EXCEPTIONS:   none
+--               bg 2011-04-30  adapted to goods movement data
+--
+-- HISTORY:      wf 2008-07-06  created
+--
+--==========================================================================
+PROCEDURE sendForMatWeightChange(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatWeightChange';
+  vGM       ERP_GMDATA%ROWTYPE;
+  vEC       ERP_CONTROL%ROWTYPE;
+  vPJ       PRODUCTIONJOURNAL%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vFAG      FAG%ROWTYPE;
+  vGMfound  BOOLEAN :=  FALSE;
+  vPJfound  BOOLEAN :=  FALSE;
+  vAGfound  BOOLEAN :=  FALSE;
+  vCreated  BOOLEAN :=  FALSE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+  -- info
+  -- pi_EK.SubTyp = gloDefPES.SUBTYP_AENDERUNG_GEW
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- only relevant for stock owner ERP
+  IF pio_MatPrjRec.vMat.STOCKOWNER = entMatPES.STOCKOWNER_PES THEN
+    gloLogPrj.traceOut('Stock owner PES - nothing to send', LOCATION);
+    RETURN;
+  END IF;
+
+  -- check batch handling
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Batch handling, MAT weight change not relevant', LOCATION);
+    RETURN;
+  END IF;
+
+  -- special case for WIP handling:
+  --    material is allocated to PO and stock owner not PES
+  IF kmpERPMatPrj.isMatReConnected4update(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_ContId      =>  vContId
+      ,pi_EventId     =>  pi_EventId
+  )
+  THEN
+    gloLogPrj.traceOut('Material in PES stock ownership again', LOCATION);
+    RETURN;
+  END IF;
+
+  -- no weight change to PO
+  IF gloParameterERP.getErpWeightChangeToPo(
+    pi_Default => glo.FLAG_YES
+  ) = glo.FLAG_NO
+  THEN
+    -- book stock difference
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookStockDiff2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_created     =>  vCreated
+    );
+    gloLogPrj.trace('Stock inventory difference booked', LOCATION);
+    L_releaseFirstMsg4Container(vContId);
+    gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+    RETURN;
+  END IF;
+
+  -- handle weight correction without allocation
+
+  -- get reference data
+  kmpERPGmData.selLastGRRef(
+     pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMAT.ERPMATERIALNR
+    ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMAT.ERPCHARGENR
+    ,po_GM              =>  vGM
+    ,po_EC              =>  vEC
+    ,po_PJ              =>  vPJ
+    ,po_FAU             =>  vFAU
+    ,po_FAG             =>  vFAG
+    ,po_GMfound         =>  vGMfound
+    ,po_PJfound         =>  vPJfound
+    ,po_AGfound         =>  vAGfound
+  );
+
+  -- check order enable for booking
+  IF NOT kmpERPPPPrj.isERPPOopen4Booking(vFAG.ERPFA_NR) THEN
+    -- book stock difference
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookStockDiff2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_created     =>  vCreated
+    );
+    gloLogPrj.trace('Stock inventory difference booked', LOCATION);
+    L_releaseFirstMsg4Container(vContId);
+    gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+    RETURN;
+  END IF;
+
+  -- reverse last receipt
+  vContId := entERP_Control.getContainerId(vContId);
+  kmpERPGmData.reverseGoodsMovement(
+     pi_EC      =>  vEC
+    ,pi_GM      =>  vGM
+    ,pi_ContId  =>  vContId
+    ,po_EC      =>  vEC
+    ,po_created =>  vCreated
+  );
+  gloLogPrj.trace('Last GR reversed', LOCATION);
+
+  --book new goods receipt
+  vContId := entERP_Control.getContainerId(vContId);
+  kmpERPMatPrj.bookGR2ME(
+     pio_MatPrjRec  =>  pio_MatPrjRec
+    ,pio_EK         =>  pio_EK
+    ,pi_EventId     =>  pi_EventId
+    ,pi_ContId      =>  vContId
+    ,po_EC          =>  vEC
+    ,po_Created     =>  vCreated
+  );
+  gloLogPrj.trace('New GR bocked', LOCATION);
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForCancelBE
+--
+-- DESCRIPTION:  Procedure£øchecks£øon canceled operational event if a message
+--               to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--               Check if there are relevant line or material events cancelled
+--               that have to be reported to ERP
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-03-14  created
+--
+--==========================================================================
+PROCEDURE sendForCancelBE(
+  pi_SubsystemID    IN    KlammerEreignis.SubsystemID%TYPE
+ ,pi_Subsystem      IN    KlammerEreignis.Subsystem%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForCancelBE';
+  vPJ       PRODUCTIONJOURNAL%ROWTYPE;
+  vEC       ERP_CONTROL%ROWTYPE;
+  vEK       gloDefPrj.typEreigniskontextPrj;
+  vCreated  BOOLEAN;
+  vResult   BOOLEAN;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('SubSystem/ID <'|| pi_Subsystem || '/'||
+                     pi_SubsystemID || '>' , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- cancel goods movemens
+  FOR viGmRev IN
+    (SELECT * FROM ERP_GMDATA
+      WHERE SUBSYSTEM   = pi_Subsystem
+      AND   SUBSYSTEMID = pi_SubsystemID
+      AND   CONTROLIDREVERSE IS NULL)
+  LOOP
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPGmData.reverseGoodsMovement(
+      pi_ControlId  =>  viGmRev.CONTROLID
+     ,pi_GmItemId   =>  viGmRev.GMITEMId
+     ,pi_ContId     =>  vContId
+     ,po_EC         =>  vEC
+     ,po_created    =>  vCreated
+    );
+  END LOOP;
+
+  -- confirm without buffering
+  FOR viCE IN
+    (SELECT * FROM ERP_CONTROL
+      WHERE SUBSYSTEM   = pi_Subsystem
+      AND   SUBSYSTEMID = pi_SubsystemID
+      AND STATE = entERP_Control.STATE_PREPARE)
+  LOOP
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForGMConfirm'
+      ,pi_EC        =>  viCE
+      ,po_Result    =>  vResult
+    );
+  END LOOP;
+
+  -- cancel time tickets
+  vEK.SUBSYSTEM   := pi_Subsystem;
+  vEK.SUBSYSTEMID := pi_SubsystemId;
+  FOR viEC IN
+    (SELECT * FROM ERP_CONTROL
+      WHERE SUBSYSTEM   = pi_Subsystem
+      AND   SUBSYSTEMID = pi_SubsystemID
+      AND   SEARCHINFO  = entERP_Control.SEARCHINFO_TIME_TICKET)
+  LOOP
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPPPPrj.cancelTT(
+      pi_ECCancel =>  viEC
+     ,pi_ContId   =>  vContId
+     ,pi_EK       =>  vEK
+     ,po_EC       =>  vEC
+    );
+  END LOOP;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForPOStateChange
+--
+-- DESCRIPTION:  Procedure£ø checks£ø on PO State change activities
+--               if a message to the ERP system has to be sent or not.
+--               State change  to PO is production step related to find
+--               the corresponding ERP PO.
+--
+--               Relation of FAU.F_STATUS to ERP Status is defined in
+--               table VLF_STATUS also order of state changes
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- NOTE:£ø        project specific rules for state change
+--               should be£ødescribed here as well !
+--
+--
+-- PARAMETER:    event context might be null if no data are available
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf   2008-03-31  created
+--               moer 2010-01-25  change pi_EK -> pio_EK
+--                                add pi_EAttr_L
+--
+--==========================================================================
+PROCEDURE sendForPOStateChange(
+  pi_FA_Nr        IN      FAG.FA_NR%TYPE
+ ,pi_AG_ID        IN      FAG.AG_ID%TYPE
+ ,pi_F_StatusOld  IN      FAU.F_Status%TYPE
+ ,pi_F_StatusNew  IN      FAU.F_Status%TYPE
+ ,pio_EK          IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,pi_EAttr_L      IN      gloDef.typEreignisAttr_L := vgLeereEreignisAttr_L
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOStateChange';
+  vEC       ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR/AG_ID <'   || pi_FA_Nr || '/' || pi_AG_ID ||
+                     '> state old -> new <'|| pi_F_StatusOld  || ' -> '   ||
+                     pi_F_StatusNew        || '>', LOCATION);
+
+  -- <<< SIBB-CUSTOMIZE >>>
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForPOStateChange; -- ===============================================
+
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendForReleasePOStepBuffToConf
+--
+-- DESCRIPTION: Procedure£øtriggers the system to send all buffered
+--              time tickes to list of PO Steps, called PO confirmation
+--              or by screen
+--
+-- PARAMETERS:
+-- @param       pio_tFAGPrj  IN OUT gloDefPrj.typFAGPrjRec_L          list of PO Steps
+-- @param       pio_EK       IN OUT gloDefPrj.typEreigniskontextPrj   event context
+-- @param       pi_ContId    IN     ERP_CONTROL.CONTAINERID%TYPE      container ID
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-01  created
+--
+--==========================================================================
+PROCEDURE sendForReleasePOStepBuffToConf(
+  pio_tFAGPrj   IN OUT gloDefPrj.typFAGPrjRec_L
+ ,pio_EK        IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_ContId     IN     ERP_CONTROL.CONTAINERID%TYPE   DEFAULT NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOConfirm';
+  vEC           ERP_CONTROL%ROWTYPE;
+  vtFAGPrj      gloDefPrj.typFAGPrjRec_L;
+  vNoFound      BOOLEAN;
+  vIdx          NUMBER;
+  vResult       BOOLEAN;
+  vContId       ERP_CONTROL.CONTAINERID%TYPE := pi_ContId;
+
+BEGIN
+  gloLogPrj.traceIn('Sub system <'|| pio_EK.SUBSYSTEM || '>', LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  vtFAGPrj.DELETE;
+  FOR vi IN 1..pio_tFAGPrj.COUNT
+  LOOP
+    IF kmpERPPPPrj.isTT2Confirm(
+       pi_FA_NR  => pio_tFAGPrj(vi).vFAG.FA_NR
+      ,pi_AG_ID  => pio_tFAGPrj(vi).vFAG.AG_ID
+    )
+    THEN
+      vNoFound := TRUE;
+      FOR vi1 IN 1..vtFAGPrj.COUNT
+      LOOP
+        IF vtFAGPrj(vi1).vFAG.ERPFA_NR = pio_tFAGPrj(vi).vFAG.ERPFA_NR THEN
+          vNoFound := FALSE;
+          EXIT;
+        END IF;
+      END LOOP;
+      IF vNoFound THEN
+        vIdx :=  vtFAGPrj.COUNT + 1;
+        vtFAGPrj(vIdx) := pio_tFAGPrj(vi);
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- send open time tickets
+  FOR vi IN 1..vtFAGPrj.COUNT
+  LOOP
+    -- check container
+    vContId := entERP_Control.getContainerId(vContId);
+    -- create new time ticket
+    entERP_Control.init(
+       pio_ERP_CONTROL  =>  vEC
+      ,pi_EK            =>  pio_EK
+      ,pi_ContId        =>  vContId
+      ,pi_newRecord     =>  TRUE
+    );
+    vEC.FA_NR     := vtFAGPrj(vi).vFAG.FA_NR;
+    vEC.ERPFA_NR  := vtFAGPrj(vi).vFAG.ERPFA_NR;
+    tabERP_CONTROL.ins(vEC,TRUE);
+
+    -- send to ERP
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForPOConfirm'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+
+    -- update PJ
+    UPDATE PRODUCTIONJOURNAL
+      SET CONTROLID = vEC.CONTROLID
+      WHERE CONTROLID IS NULL
+      AND FA_NR = vtFAGPrj(vi).vFAG.FA_NR
+      AND AG_ID = vtFAGPrj(vi).vFAG.AG_ID;
+
+  END LOOP;
+
+  IF NVL(vContId,0) > 0
+  AND NVL(vContId,0) != NVL(pi_ContId,0) THEN
+    L_releaseFirstMsg4Container(vContId);
+  END IF;
+
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForReleasePOStepBuffToConf; -- =====================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    sendForReleasePOBuffToConf
+--
+-- DESCRIPTION:  Procedure£øtriggers the system to send all buffered
+--               time tickes and goods movements to list of PO's
+--               normally called by screen, internally called before
+--               technical closing
+--
+-- PARAMETERS:
+-- @param       pio_tFAUPrj IN OUT gloDefPrj.typFAUPrjRec_L          list of POs
+-- @param       pio_EK      IN OUT gloDefPrj.typEreigniskontextPrj   event context
+-- @param       pi_ContId    IN     ERP_CONTROL.CONTAINERID%TYPE      container ID
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-01  created
+--
+--==========================================================================
+PROCEDURE sendForReleasePOBuffToConf(
+  pio_tFAUPrj   IN OUT gloDefPrj.typFAUPrjRec_L
+ ,pio_EK        IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_ContId     IN     ERP_CONTROL.CONTAINERID%TYPE   DEFAULT NULL
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'sendForReleasePOBuffToConf';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vtFAGPrj  gloDefPrj.typFAGPrjRec_L;
+  vIdx      NUMBER;
+  vResult   BOOLEAN;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := pi_ContId;
+
+BEGIN
+  gloLogPrj.traceIn('Sub system <'|| pio_EK.SUBSYSTEM || '>', LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  FOR vi IN 1..pio_tFAUPrj.COUNT
+  LOOP
+    -- send buffered goods issue
+    FOR viCE IN
+      (SELECT CONTROLID FROM ERP_CONTROL
+        WHERE ERPFA_NR  = pio_tFAUPrj(vi).vFAU.ERPFA_NR
+        AND   GMCODE    = entERP_GmData.GMCODE_GOODSISSUE
+        AND   STATE     = entERP_Control.STATE_PREPARE)
+    LOOP
+      vContId := entERP_Control.getContainerId(vContId);
+      tabERP_CONTROL.SEL(viCE.CONTROLID,vEC);
+      vEC.CONTAINERID := vContId;
+      tabERP_CONTROL.UPD(vEC);
+      kmpERPUtilsPrj.send2ERP(
+         pi_ProcName  =>  'sendForGMConfirm'
+        ,pi_EC        =>  vEC
+        ,po_Result    =>  vResult
+      );
+    END LOOP;
+
+    -- send buffered goods receipt scrap
+    FOR viCE IN
+      (SELECT CONTROLID FROM ERP_CONTROL
+        WHERE ERPFA_NR  = pio_tFAUPrj(vi).vFAU.ERPFA_NR
+        AND   GMCODE    = entERP_GmData.GMCODE_GOODSRECEIPTSCRAP
+        AND   STATE     = entERP_Control.STATE_PREPARE)
+    LOOP
+      vContId := entERP_Control.getContainerId(vContId);
+      tabERP_CONTROL.SEL(viCE.CONTROLID,vEC);
+      vEC.CONTAINERID := vContId;
+      tabERP_CONTROL.UPD(vEC);
+      kmpERPUtilsPrj.send2ERP(
+         pi_ProcName  =>  'sendForGMConfirm'
+        ,pi_EC        =>  vEC
+        ,po_Result    =>  vResult
+      );
+    END LOOP;
+
+    -- send buffered goods receipt and batch chars
+    FOR viCE IN
+      (SELECT CONTROLID FROM ERP_CONTROL
+        WHERE ERPFA_NR  = pio_tFAUPrj(vi).vFAU.ERPFA_NR
+        AND   GMCODE    = entERP_GmData.GMCODE_GOODSRECEIPT
+        AND   STATE     = entERP_Control.STATE_PREPARE)
+    LOOP
+      vContId := entERP_Control.getContainerId(vContId);
+      tabERP_CONTROL.SEL(viCE.CONTROLID,vEC);
+      vEC.CONTAINERID := vContId;
+      tabERP_CONTROL.UPD(vEC);
+      kmpERPUtilsPrj.send2ERP(
+         pi_ProcName  =>  'sendForGMConfirm'
+        ,pi_EC        =>  vEC
+        ,po_Result    =>  vResult
+      );
+    END LOOP;
+
+    -- send open time tickets
+    vtFAGPrj.DELETE;
+    FOR viFAG IN
+      (SELECT * FROM FAG
+        WHERE FA_NR = pio_tFAUPrj(vi).vFAU.FA_NR
+        AND   NOT ERPFA_NR IS NULL
+        AND   NOT ERPVORGANGSNR IS NULL)
+    LOOP
+      vIdx := vtFAGPrj.COUNT + 1;
+      vtFAGPrj(vIdx).vFAG := viFAG;
+    END LOOP;
+    sendForReleasePOStepBuffToConf(
+       pio_tFAGPrj  =>  vtFAGPrj
+      ,pio_EK       =>  pio_EK
+      ,pi_ContId    =>  vContId
+    );
+  END LOOP;
+
+  IF NVL(vContId,0) > 0
+  AND NVL(vContId,0) != NVL(pi_ContId,0) THEN
+    L_releaseFirstMsg4Container(vContId);
+  END IF;
+
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForReleasePOBuffToConf; -- ====================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForPOTechClose
+--
+-- DESCRIPTION:  Procedure£ø checks£ø on PO State change for technical closure
+--               of PO if a message to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf   2008-05-27  created
+--               moer 2010-01-25  add pi_EAttr_L
+--
+--==========================================================================
+PROCEDURE sendForPOTechClose(
+  pi_FA_Nr        IN      FAG.FA_NR%TYPE
+ ,pi_AG_ID        IN      FAG.AG_ID%TYPE
+ ,pi_F_StatusOld  IN      FAU.F_Status%TYPE
+ ,pi_F_StatusNew  IN      FAU.F_Status%TYPE
+ ,pio_EK          IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,pi_EAttr_L      IN      gloDef.typEreignisAttr_L := vgLeereEreignisAttr_L
+)
+IS
+BEGIN
+  IF (pi_F_StatusOld  = entPOLDefPrj.F_STATUS_TECHNCLOSED) AND
+     (pi_F_StatusNew != entPOLDefPrj.F_STATUS_TECHNCLOSED)
+  THEN
+    sendForPOTechClose(pi_FA_Nr, pio_EK, true);
+  ELSE
+    sendForPOTechClose(pi_FA_Nr, pio_EK, false);
+  END IF;
+END;
+
+--==========================================================================
+PROCEDURE sendForPOTechClose(
+  pi_FA_Nr    IN FAG.FA_NR%TYPE
+ ,pio_EK      IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,pi_Reset    IN      BOOLEAN
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOTechClose';
+  vEC         ERP_CONTROL%ROWTYPE;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE := NULL;
+  vtFAUPrj    gloDefPrj.typFAUPrjRec_L;
+  vResult     BOOLEAN;
+  vERPFA_NR   ERP_CONTROL.ERPFA_NR%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR <'|| pi_FA_Nr ||'>', LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+--  buffering is an option that is better to be avoided
+--  because it is tricky to make it run smoothly   wf/bg 2012-05-29
+--
+--  -- send buffered feedback
+--  IF NOT pi_Reset AND tabFAU.exist(pi_FA_Nr) THEN
+--    tabFAU.sel(pi_FA_Nr,vtFAUPrj(1).vFAU);
+--    vContId := entERP_Control.getContainerId(vContId);
+--    sendForReleasePOBuffToConf(
+--       pio_tFAUPrj  =>  vtFAUPrj
+--      ,pio_EK       =>  pio_EK
+--      ,pi_ContId    =>  vContId
+--    );
+--  END IF;
+
+
+   -- <<< SIBB-CUSTOMIZE >>> if not used with FAU.ERPFA_NR determine ERPFA_NR for close
+
+   -- determine ERP_FA_NR from FAU
+   IF tabFAU.exist(pi_FA_Nr) THEN
+     SELECT ERPFA_NR INTO vERPFA_NR FROM FAU WHERE FA_NR = pi_FA_NR;
+   ELSE
+       gloLogPrj.warn('non existing PO - FA_NR <'||pi_FA_NR||'>', LOCATION);
+   END IF;
+
+    -- init ERP Control
+    vContId := entERP_Control.getContainerId(vContId);
+    entERP_Control.init(
+       pio_ERP_CONTROL  => vEC
+      ,pi_EK            => pio_EK
+      ,pi_ContId        => vContId
+      ,pi_newRecord     => TRUE
+    );
+    vEC.FA_NR       := pi_FA_Nr;
+    vEC.ERPFA_NR    := vERPFA_NR;
+    tabERP_CONTROL.upd(vEC,TRUE);
+    IF pi_Reset THEN
+      vEC.ACTION  := gloDefERPPrj.ACTION_PP_POREOPEN;
+    ELSE
+      vEC.ACTION  := gloDefERPPrj.ACTION_PP_POCLOSE;
+    END IF;
+    -- call close
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForPOTechClose'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForPOTechClose; -- =================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForPOAccept
+--
+-- DESCRIPTION:  send PO is accepted by planner
+--               PO has passed due date check of planning in APS/ALS
+--               APS/ALS feeds back accepted POs only
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-08  created
+--
+--==========================================================================
+PROCEDURE sendForPOAccept(
+  pi_FA_NR   IN FAU.FA_Nr%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOAccept';
+  vEC         ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vEK         gloDefPrj.typEreigniskontextPrj;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('FA_NR <'|| pi_FA_Nr ||'>', LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContID || '>', LOCATION);
+END sendForPOAccept; -- ====================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForPOConfirm
+--
+-- DESCRIPTION:  TODO sending for confirmation to PO and Mat
+--               parameters distinction
+--
+--
+--               in work !!!!!!!!!!!!!!!!
+--               open points with PES
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-08  created
+--
+--==========================================================================
+PROCEDURE sendForPOConfirm(
+  pi_ME_ID          IN MAT.ME_ID%TYPE
+ ,pi_FA_NrPrevious  IN FAG.FA_NR%TYPE := NULL
+ ,pi_AG_IDPrevious  IN FAG.AG_ID%TYPE := NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOConfirm';
+  vEC         ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vEK         gloDefPrj.typEreigniskontextPrj;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE;
+BEGIN
+  gloLogPrj.traceIn('pi_ME_ID <'|| pi_ME_ID|| '>', LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForPOConfirm; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatLoading
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material loaded to loading program
+--               if a message to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-27  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatLoading(
+  pi_PG_ID IN PG.PG_ID%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatLoading';
+  vEC         ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vEK         gloDefPrj.typEreigniskontextPrj;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE;
+  vResult       BOOLEAN;
+BEGIN
+  gloLogPrj.traceIn('PG_ID <'|| pi_PG_ID ||'>', LOCATION);
+
+  -- init vEC
+  entERP_Control.init(
+     pio_ERP_CONTROL  => vEC
+    ,pi_EK            => vEK
+    ,pi_newRecord     => TRUE
+  );
+  -- to do insert TAUP key
+  --vEC.CONTAINERID   :=  vContId;
+  vEC.FREEUSE1 := pi_PG_ID;
+  tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- call change
+  kmpERPUtilsPrj.send2ERP(
+     pi_ProcName  =>  'sendForConfirmLoad'
+    ,pi_EC        =>  vEC
+    ,po_Result    =>  vResult
+  );
+
+--  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatLoading; -- ==================================================
+-- =========================================================================
+--
+-- PROCEDURE:    sendForPickConfirm
+--
+-- DESCRIPTION:  Procedure?checks?on material loaded to loading program
+--               if a message to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      clu 2013-11-26  created
+--
+--==========================================================================
+PROCEDURE sendForPickConfirm(
+  pi_DORDERNO       IN PGZ.DONUM%TYPE,
+  pi_DORDERITEMNO   IN PGZ.DOITEM%TYPE,
+  pi_PICKSTATUS     IN varchar2,
+  pio_EK            IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  vEC           ERP_CONTROL%ROWTYPE;
+  vResult       BOOLEAN;
+BEGIN
+  -- init vEC
+  entERP_Control.init(
+     pio_ERP_CONTROL  => vEC
+    ,pi_EK            => pio_EK
+    ,pi_newRecord     => TRUE
+  );
+  -- to do insert TAUP key
+  --vEC.CONTAINERID   :=  vContId;
+  vEC.FREEUSE1 := pi_DORDERNO;
+  vEC.FREEUSE2 := pi_DORDERITEMNO; --pi_DELIVERY_ITEM;
+  vEC.FREEUSE3 := pi_PICKSTATUS;
+  vEC.SEARCHINFO := pi_DORDERNO;
+  tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- call change
+  kmpERPUtilsPrj.send2ERP(
+     pi_ProcName  =>  'sendForPickConfirm'
+    ,pi_EC        =>  vEC
+    ,po_Result    =>  vResult
+  );
+END;
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatInspecResult
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material if a message for inspection
+--               results to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- PARAMETERS:   pi_InspecUsage is set if there is more than one  set of
+--               inspection data to be send
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-27  created
+--               bgi 2011-05-05 update to new SIBB-CUSTOMIZE >>>
+--
+--==========================================================================
+PROCEDURE sendForMatInspecResult(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+ ,pi_InspecUsage IN INSPECTIONLOT.USAGE%TYPE  := NULL
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatInspecResult';
+  vEC       ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vCreated  BOOLEAN;
+  vResult   BOOLEAN;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- new container
+  vContId := entERP_Control.getContainerId;
+
+  kmpERPUtilsPrj.send2ERP(
+     pi_ProcName  =>  'sendForInspecResult'
+    ,pi_EC        =>  vEC
+    ,po_Result    =>  vResult
+  );
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatInspecResult; -- =============================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatGrading
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material graded if a message
+--               to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- PARAMETER:    pi_ERPMatMasterIdOld  is the Mat.ERPMaterialNr the material
+--                                    has been set to before grading
+--
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-27  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatGrading(
+  pio_MatPrjRec       IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK              IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId          IN     gloDef.typEventId
+ ,pi_ERPMaterialNrOld IN MAT.ERPMATERIALNR%TYPE
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatGrading';
+  vGM       ERP_GMDATA%ROWTYPE;
+  vEC       ERP_CONTROL%ROWTYPE;
+  vPJ       PRODUCTIONJOURNAL%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vFAG      FAG%ROWTYPE;
+  vGMfound  BOOLEAN :=  FALSE;
+  vPJfound  BOOLEAN :=  FALSE;
+  vAGfound  BOOLEAN :=  FALSE;
+  vCreated  BOOLEAN :=  FALSE;
+  vResult   BOOLEAN;
+  vtPoRatio kmpERPUtilsPrj.typTabPoRatio;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID          || '/'
+                  || pio_EK.SUBTYP                  || '/'
+                  || pio_EK.GRUNDPRJ                || '/'
+                  || pio_MatPrjRec.vMat.ME_ID       || '>'
+                  , LOCATION);
+
+  gloLogPrj.traceIn('MATMASTER/old MATMASTER <'
+                  || pio_MatPrjRec.vMat.ERPMATERIALNR || '/'
+                  || pi_ERPMaterialNrOld              || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- only relevant for stock owner ERP
+  IF pio_MatPrjRec.vMat.STOCKOWNER = entMatPES.STOCKOWNER_PES THEN
+    gloLogPrj.traceOut('Stock owner PES - nothing to send', LOCATION);
+    RETURN;
+  END IF;
+
+  -- check batch handling
+  IF gloParameterERP.getErpBatchSupport(
+    pi_Default => glo.FLAG_NO
+  ) = glo.FLAG_YES
+  THEN
+    gloLogPrj.traceOut('Batch handling, MAT grading not relevant to ME', LOCATION);
+    RETURN;
+  END IF;
+
+  -- special case for WIP handling:
+  --    material is allocated to PO and stock owner not PES
+  IF kmpERPMatPrj.isMatReConnected4update(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_ContId      =>  vContId
+      ,pi_EventId     =>  pi_EventId
+  )
+  THEN
+    gloLogPrj.traceOut('Material in PES stock ownership again', LOCATION);
+    RETURN;
+  END IF;
+
+  -- no grading change to PO
+  IF gloParameterERP.getErpGradingToPo(
+    pi_Default => glo.FLAG_YES
+  ) = glo.FLAG_NO
+  THEN
+    -- book mat2mat
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookMat2Mat2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_created     =>  vCreated
+    );
+    gloLogPrj.trace('Grading booked' , LOCATION);
+    L_releaseFirstMsg4Container(vContId);
+    gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+    RETURN;
+  END IF;
+
+  -- handle weight correction without allocation
+
+  -- get order list
+  vtPoRatio := kmpERPUtilsPrj.getPoRatioList(
+     pi_MatPrjRec =>  pio_MatPrjRec
+    ,pi_EK        =>  pio_EK
+  );
+
+  FOR vi IN 1..vtPoRatio.COUNT
+  LOOP
+
+    -- get reference data
+    kmpERPGmData.selLastGRRef(
+       pi_ERPMATMASTERID  =>  pio_MatPrjRec.vMAT.ERPMATERIALNR
+      ,pi_ERPBATCHID      =>  pio_MatPrjRec.vMAT.ERPCHARGENR
+      ,pi_ERPPOID         =>  vtPoRatio(vi).ERPPOID
+      ,po_GM              =>  vGM
+      ,po_EC              =>  vEC
+      ,po_PJ              =>  vPJ
+      ,po_FAU             =>  vFAU
+      ,po_FAG             =>  vFAG
+      ,po_GMfound         =>  vGMfound
+      ,po_PJfound         =>  vPJfound
+      ,po_AGfound         =>  vAGfound
+    );
+
+    -- check order enable for booking
+    IF NOT kmpERPPPPrj.isERPPOopen4Booking(vFAG.ERPFA_NR) THEN
+      -- book mat2mat
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPMatPrj.bookMat2Mat2ME(
+         pio_MatPrjRec  =>  pio_MatPrjRec
+        ,pi_Quantity    =>  pio_MatPrjRec.vMAT.GEW * vtPoRatio(vi).RATIO
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,po_EC          =>  vEC
+        ,po_created     =>  vCreated
+      );
+      gloLogPrj.trace('Grading booked', LOCATION);
+    ELSE
+      IF vGMfound THEN
+        -- reverse last receipt
+        vContId := entERP_Control.getContainerId(vContId);
+        kmpERPGmData.reverseGoodsMovement(
+           pi_EC      =>  vEC
+          ,pi_GM      =>  vGM
+          ,pi_ContId  =>  vContId
+          ,po_EC      =>  vEC
+          ,po_created =>  vCreated
+        );
+        IF vCreated THEN
+          kmpERPUtilsPrj.send2ERP(
+             pi_ProcName  =>  'sendForGMConfirm'
+            ,pi_EC        =>  vEC
+            ,po_Result    =>  vResult
+          );
+        END IF;
+        gloLogPrj.trace('Last GR reversed', LOCATION);
+
+      END IF;
+      --book new goods receipt
+      vContId := entERP_Control.getContainerId(vContId);
+      kmpERPGmData.createGoodsReceipt(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_Quantity  =>  vtPoRatio(vi).RATIO * pio_MatPrjRec.vMAT.GEW
+        ,pi_ERPPOID   =>  vtPoRatio(vi).ERPPOID
+        ,pi_EK        =>  pio_EK
+        ,pi_ContId    =>  vContId
+        ,po_EC        =>  vEC
+        ,po_created   =>  vCreated
+      );
+      IF vCreated THEN
+        kmpERPUtilsPrj.send2ERP(
+           pi_ProcName  =>  'sendForGMConfirm'
+          ,pi_EC        =>  vEC
+          ,po_Result    =>  vResult
+        );
+        kmpERPMatPrj.bookChar2GM(
+           pi_ECGM  =>  vEC
+          ,pi_EK    =>  pio_EK
+          ,po_EC    =>  vEC
+        );
+      END IF;
+        gloLogPrj.trace('new GR booked', LOCATION);
+    END IF;
+  END LOOP;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatGrading; -- ==================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatChangeStorLoc
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material graded if a message
+--               to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- PARAMETER:    pi_ERPWerkOld/pi_ERPLagerOrtOld  is plant/storage location
+--               the material has been in to before change
+--               (default is NULL)
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-05-27  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatChangeStorLoc(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+ ,pi_ERPWerkOld      IN MAT.ERPWerk%TYPE     := NULL
+ ,pi_ERPLagerOrtOld  IN MAT.ERPLagerOrt%TYPE := NULL
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatChangeStorLoc';
+  vEC               ERP_CONTROL%ROWTYPE;
+  vCreated          BOOLEAN;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID          || '/'
+                  || pio_EK.SUBTYP                  || '/'
+                  || pio_EK.GRUNDPRJ                || '/'
+                  || pio_MatPrjRec.vMat.ME_ID       || '>'
+                  , LOCATION);
+
+  gloLogPrj.trace('PLANT/STOCK/old PLANT/ old STOCK <'
+                  || pio_MatPrjRec.vMat.ERPWERK     || '/'
+                  || pio_MatPrjRec.vMat.ERPLAGERORT || '/'
+                  || pi_ERPWerkOld                  || '/'
+                  || pi_ERPLagerOrtOld              || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- only relevant for stock owner ERP
+  IF pio_MatPrjRec.vMat.STOCKOWNER = entMatPES.STOCKOWNER_PES THEN
+    gloLogPrj.traceOut('Stock owner PES - nothing to send', LOCATION);
+    RETURN;
+  END IF;
+
+  -- only relevant if batch is known in ERP
+  IF kmpERPGmData.isNewBatchForERP(
+       pi_MatPrjRec =>  pio_MatPrjRec
+      ,pi_EK        =>  pio_EK
+  )
+  THEN
+    gloLogPrj.traceOut('Batch not known in ERP - nothing to send', LOCATION);
+    RETURN;
+  END IF;
+
+  vContId := entERP_Control.getContainerId(vContId);
+  kmpERPMatPrj.bookStLoc2StLoc2ME(
+     pio_MatPrjRec  =>  pio_MatPrjRec
+    ,pio_EK         =>  pio_EK
+    ,pi_EventId     =>  pi_EventId
+    ,pi_ContId      =>  vContId
+    ,po_EC          =>  vEC
+    ,po_created     =>  vCreated
+  );
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatBookOut
+--
+-- DESCRIPTION:  Procedure£øchecks£øon book out from PES for material if a
+--               message to the ERP system has to be sent or not.
+--
+--               To ERP-System package has to be adjusted.
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-06  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatBookOut(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatBookOut';
+  vEC    ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- info
+  -- book out is gloDefPES.METYP_WA
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- only relevant for stock owner ERP
+  IF pio_MatPrjRec.vMat.STOCKOWNER = entMatPES.STOCKOWNER_PES THEN
+    gloLogPrj.traceOut('Stock owner PES - nothing to send', LOCATION);
+    RETURN;
+  END IF;
+
+  -- to do book inventory difference, if reason is lost material
+  -- set stockOwner ?
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatPacked
+--
+-- DESCRIPTION:  Procedure£øchecks£øon packing for material if a message
+--               to the ERP system has to be sent or not.
+--
+--               Package can be adjusted project specifc
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-06  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatPacked(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatPacked';
+  vEC     ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vContId ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- to do stock owner???
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatPacked; -- ===================================================
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatUnpacked
+--
+-- DESCRIPTION:  Procedure£øchecks£øon unpacking for material if a message
+--               to the ERP system has to be sent or not.
+--
+--               IF project constant gloDefPes.WithERP_SIBBInterface
+--               for SAP integration is true, the corresponding call
+--               to kmpSAPCallCheck is done.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      wf 2008-07-06  created
+--               bg 2011-04-30  adapted to goods movement data
+--
+--==========================================================================
+PROCEDURE sendForMatUnpacked(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatUnpacked';
+  vEC       ERP_CONTROL%ROWTYPE; -- SAP_CONTROL.ControlId%TYPE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- info
+  -- pack material
+  -- pi_EK.SubTyp = gloDefPES.SUBTYP_ENTPACKEN
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- to do stock owner???
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END;
+
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatDecomposePack
+--
+-- DESCRIPTION:  Procedure£øchecks£øon decomposing of a packing PoRatioination
+--               if a message
+--               to the ERP system has to be sent or not.
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      mme 2009-07-22  created
+--
+--==========================================================================
+PROCEDURE sendForMatDecomposePack(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatDecomposePack';
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>',LOCATION);
+END sendForMatDecomposePack; --=============================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:    sendForMatConsumption
+--
+-- DESCRIPTION:  Procedure£øchecks£øon material consumption
+--               scrap, production... if a message
+--               to the ERP system has to be sent or not.
+--
+--               To other ERP-Systems package has to be adjusted.
+--
+-- PARAMETERS:
+-- @param  pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec          material record
+-- @param  pio_EK        IN OUT gloDefPrj.typEreigniskontextPrj event context
+-- @param  pi_EventId    IN     gloDef.typEventId            material event id
+--
+-- EXCEPTIONS:   none
+--
+-- HISTORY:      bg 2011-06-10  created
+--
+--==========================================================================
+PROCEDURE sendForMatConsumption(
+  pio_MatPrjRec IN OUT NOCOPY gloDefPrj.typMatPrjRec
+ ,pio_EK        IN OUT NOCOPY gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId    IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatConsumption';
+  vGM         ERP_GMDATA%ROWTYPE;
+  vEC         ERP_CONTROL%ROWTYPE;
+  vPJ         PRODUCTIONJOURNAL%ROWTYPE;
+  vFAU        FAU%ROWTYPE;
+  vFAG        FAG%ROWTYPE;
+  vGMfound    BOOLEAN :=  FALSE;
+  vPJfound    BOOLEAN :=  FALSE;
+  vAGfound    BOOLEAN :=  FALSE;
+  vCreated    BOOLEAN :=  FALSE;
+  vMatMaster  MAT.ERPMATERIALNR%TYPE;
+  vContId     ERP_CONTROL.CONTAINERID%TYPE := NULL;
+  vME         MATEREIGNIS%ROWTYPE;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- read event
+  tabMATEREIGNIS.SEL(pi_EventId.EREIGNISID,vME);
+
+  gloLogPrj.trace('KZVERBRAUCH/GEW/MATMASTER/BATCH <'
+                  || vME.KZVERBRAUCH                  || '/'
+                  || vME.GEW                          || '/'
+                  || pio_MatPrjRec.vMat.ERPMATERIALNR || '/'
+                  || pio_MatPrjRec.vMat.ERPCHARGENR   || '>'
+                  , LOCATION);
+
+  IF vME.KZVERBRAUCH IN (gloDefPES.KZVERBRAUCH_E
+                        ,gloDefPES.KZVERBRAUCH_Z
+                        ,gloDefPES.KZVERBRAUCH_VS
+                        --,gloDefPES.KZVERBRAUCH_R
+                        ,gloDefPES.KZVERBRAUCH_K)
+  AND NVL(vME.GEW,0) != 0
+  THEN
+
+    -- check and book goods issue
+    IF kmpERPMatPrj.isGI2ME (
+          pi_MatPrjRec =>  pio_MatPrjRec
+         ,pi_EK        =>  pio_EK
+         ,pi_EventId   =>  pi_EventId
+         ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CONSUMPTION
+    )
+    THEN
+      -- manage container
+      vContId := entERP_Control.getContainerId(vContId);
+      -- goods issue
+      kmpERPMatPrj.bookGI2ME(
+         pio_MatPrjRec  =>  pio_MatPrjRec
+        ,pio_EK         =>  pio_EK
+        ,pi_EventId     =>  pi_EventId
+        ,pi_ContId      =>  vContId
+        ,pi_complete    =>  FALSE
+        ,po_EC          =>  vEC
+        ,po_Created     =>  vCreated
+      );
+    ELSE
+      -- WIP batch handling
+      IF kmpERPMatPrj.isGIWIP2ME(
+             pi_MatPrjRec =>  pio_MatPrjRec
+            ,pi_EK        =>  pio_EK
+            ,pi_EventId   =>  pi_EventId
+            ,pi_Action    =>  gloDefERPPrj.ACTION_MM_CONSUMPTION
+            )
+      THEN
+        -- manage container
+        vContId := entERP_Control.getContainerId(vContId);
+        -- WIP batch handling
+        kmpERPMatPrj.bookGIWIP2ME(
+           pio_MatPrjRec  =>  pio_MatPrjRec
+          ,pio_EK         =>  pio_EK
+          ,pi_EventId     =>  pi_EventId
+          ,pi_ContId      =>  vContId
+          ,po_EC          =>  vEC
+          ,po_Created     =>  vCreated
+        );
+      END IF;
+    END IF;
+  END IF;
+
+  IF vME.KZVERBRAUCH IN (gloDefPES.KZVERBRAUCH_VS
+                       --,gloDefPES.KZVERBRAUCH_R
+                       ,gloDefPES.KZVERBRAUCH_K)
+  AND NVL(vME.GEW,0) != 0
+  THEN
+    -- check and book goods receipt scrap
+
+    -- get material masters and batch id
+    pio_MatPrjRec.vMAT.ERPCHARGENR    := NULL;
+    pio_MatPrjRec.vMAT.ERPMATERIALNR  := kmpERPMatPrj.getERPMaterialMaster4Scrap(
+                                            pi_MatPrjRec =>  pio_MatPrjRec
+                                           ,pi_ME        =>  vME
+                                           ,po_MAtMaster =>  vMatMaster
+                                           );
+
+    -- manage container
+    vContId := entERP_Control.getContainerId(vContId);
+    -- book scrap
+    kmpERPMatPrj.bookGRScrap2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_Created     =>  vCreated
+    );
+
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatConsumption; --===============================================
+--
+--==========================================================================
+--
+-- PROCEDURE:   sendForPoCreate
+--
+-- DESCRIPTION: Procedure£øto request the creation of a production order in SAP
+--
+-- PARAMETER
+-- @param       pi_FA_NR IN FAU.FA_NR%TYPE                internal PO ID
+-- @param       pi_EK IN gloDefPrj.typEreigniskontextPrj  event context
+-- @param       po_ERPFA_NR OUT FAU.ERPFA_NR%TYPE         created ERP order number
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-26 created
+--
+--==========================================================================
+PROCEDURE sendForPOCreate(
+  pi_FA_NR    IN      FAU.FA_NR%TYPE
+ ,pio_EK      IN OUT  gloDefPrj.typEreigniskontextPrj
+ ,po_ERPFA_NR OUT     FAU.ERPFA_NR%TYPE
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOCreate';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vFAU      FAU%ROWTYPE;
+  vANLAGE   ANLAGE%ROWTYPE;
+  vResult   BOOLEAN;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceOut('FA_NR <' || pi_FA_NR || '>', LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- new container
+  vContId := entERP_Control.getContainerId;
+
+  tabFAU.sel(pi_FA_NR,vFAU);
+
+  -- init ERP Control
+  entERP_Control.init(
+     pio_ERP_CONTROL  => vEC
+    ,pi_EK            => pio_EK
+    ,pi_newRecord     => TRUE
+  );
+  vEC.CONTAINERID   :=  vContId;
+  vEC.FA_NR         := vFAU.FA_NR;
+  vEC.ERPFA_NR      := vFAU.ERPFA_NR;
+  tabERP_CONTROL.upd(vEC,TRUE);
+
+  -- call creation
+  kmpERPUtilsPrj.send2ERP(
+     pi_ProcName  =>  'sendForPOCreate'
+    ,pi_EC        =>  vEC
+    ,po_Result    =>  vResult
+  );
+
+  po_ERPFA_NR := vFAU.ERPFA_NR;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForPOCreate; -- ====================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendForProductionJournal
+--
+-- DESCRIPTION: call after insert, update or delete production journal
+--              action is insert, update, delete
+--              in case of delete, the old PJ record has to be handed over
+-- PARAMETER
+-- @param       pi_PJ IN PRODUCTIONJOURNAL%ROWTYPE         PJ record
+-- @param       pi_EK IN gloDefPrj.typEreigniskontextPrj   event context
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-28 created
+--
+--==========================================================================
+PROCEDURE sendForProductionJournal(
+  pi_PJ IN PRODUCTIONJOURNAL%ROWTYPE
+ ,pi_EK IN gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION  CONSTANT gloLog.typLocation := PACKNAME ||'sendForProductionJournal';
+  vEC       ERP_CONTROL%ROWTYPE;
+  vContId   ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('PJID <'|| pi_PJ.PJID || '>'
+                   , LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  -- new container
+  vContId := entERP_Control.getContainerId;
+
+  -- cancel last confirmation
+  l_POConfCancel2PJ(
+     pi_PJ      =>  pi_PJ
+    ,pi_EK      =>  pi_EK
+    ,pi_ContId  =>  vContId
+    ,po_EC      =>  vEC
+  );
+
+  -- book new confirmation
+  l_POConfirm2PJ(
+     pi_PJ      =>  pi_PJ
+    ,pi_EK      =>  pi_EK
+    ,pi_ContId  =>  vContId
+    ,po_EC      =>  vEC
+  );
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('ContainerId <' || vContId || '>', LOCATION);
+
+END sendForProductionJournal; -- ===========================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendForMatChange
+--
+-- DESCRIPTION: Procedure£øchecks£øon material change if a message
+--              to the ERP system has to be sent or not.
+--
+-- PARAMETERS:
+-- @param       pio_MatPrjRec IN OUT gloDefPrj.typMatPrjRec            material record
+-- @param       pio_EK        IN OUT gloDefPrj.typEreigniskontextPrj   event context
+-- @param       pi_EventId    IN     gloDef.typEventId              event id
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-04-30  created
+--
+--==========================================================================
+PROCEDURE sendForMatChange(
+  pio_MatPrjRec      IN OUT gloDefPrj.typMatPrjRec
+ ,pio_EK             IN OUT gloDefPrj.typEreigniskontextPrj
+ ,pi_EventId         IN     gloDef.typEventId
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForMatChange';
+  vMATHIST          MATHIST%ROWTYPE;
+  vEC               ERP_CONTROL%ROWTYPE;
+  vResult           BOOLEAN;
+  vCreated          BOOLEAN;
+  vContId           ERP_CONTROL.CONTAINERID%TYPE := NULL;
+
+BEGIN
+  gloLogPrj.traceIn('EVENTID/SUBTYPE/GRUNDPRJ/ME_ID <'
+                  || pi_EventId.EREIGNISID    || '/'
+                  || pio_EK.SUBTYP            || '/'
+                  || pio_EK.GRUNDPRJ          || '/'
+                  || pio_MatPrjRec.vMat.ME_ID || '>'
+                  , LOCATION);
+
+  -- mat exists before this subsystem id?
+  SELECT NVL(MAX(MATHISTID),-1) INTO vMATHIST.MATHISTID
+    FROM MATHIST
+    WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+    AND EREIGNISIDLAST NOT IN
+      (SELECT EREIGNISID
+        FROM MATEREIGNIS
+        WHERE ME_ID = pio_MatPrjRec.vMat.ME_ID
+        AND SUBSYSTEM = pio_EK.SUBSYSTEM
+        AND SUBSYSTEMID = pio_EK.SUBSYSTEMID);
+  IF vMATHIST.MATHISTID < 0 THEN
+    gloLogPrj.traceOut('first creation SUBSYSTEM/ID <' || pio_EK.SUBSYSTEM || '/'
+                    || pio_EK.SUBSYSTEMID || '>', LOCATION);
+    RETURN;
+  END IF;
+  IF vMATHIST.MATHISTID > 0 THEN
+    tabMATHIST.sel(vMATHIST.MATHISTID,vMATHIST);
+  END IF;
+
+  -- check GM relevant changes
+  IF vMATHIST.GEW <> pio_MatPrjRec.vMat.GEW
+  AND pio_EK.SUBTYP <> gloDefPES.SUBTYP_AENDERUNG_GEW THEN
+    sendForMatWeightChange(
+      pio_MatPrjRec =>  pio_MatPrjRec
+     ,pio_EK        =>  pio_EK
+     ,pi_EventId    =>  pi_EventId
+    );
+  END IF;
+
+  -- check Grading
+  IF vMATHIST.ERPMATERIALNR <> pio_MatPrjRec.vMat.ERPMATERIALNR THEN
+    sendForMatGrading(
+      pio_MatPrjRec       =>  pio_MatPrjRec
+     ,pio_EK              =>  pio_EK
+     ,pi_EventId          =>  pi_EventId
+     ,pi_ERPMaterialNrOld =>  vMATHIST.ERPMATERIALNR
+    );
+  END IF;
+
+  -- check batch changed
+  IF vMATHIST.ERPCHARGENR <> pio_MatPrjRec.vMat.ERPCHARGENR
+  AND NOT kmpERPGmData.isNewBatchForERP(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_EK        =>  pio_EK)
+  THEN
+
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookBatch2Batch2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_created     =>  vCreated
+    );
+
+  END IF;
+
+  -- block or release
+  IF vMATHIST.BESTANDSART <> pio_MatPrjRec.vMat.BESTANDSART
+  AND NOT kmpERPGmData.isNewBatchForERP(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_EK        =>  pio_EK)
+  THEN
+    vContId := entERP_Control.getContainerId(vContId);
+    kmpERPMatPrj.bookBlockBatch2ME(
+       pio_MatPrjRec  =>  pio_MatPrjRec
+      ,pio_EK         =>  pio_EK
+      ,pi_EventId     =>  pi_EventId
+      ,pi_ContId      =>  vContId
+      ,po_EC          =>  vEC
+      ,po_created     =>  vCreated
+    );
+
+  END IF;
+
+  -- change storage location
+  IF vMATHIST.ERPLAGERORT <> pio_MatPrjRec.vMat.ERPLAGERORT
+  OR vMATHIST.ERPWERK <> pio_MatPrjRec.vMat.ERPWERK THEN
+    sendForMatChangeStorLoc(
+      pio_MatPrjRec     =>  pio_MatPrjRec
+     ,pio_EK            =>  pio_EK
+     ,pi_EventId        =>  pi_EventId
+     ,pi_ERPWerkOld     =>  vMATHIST.ERPWERK
+     ,pi_ERPLagerOrtOld =>  vMATHIST.ERPLAGERORT
+    );
+  END IF;
+
+  -- batch chars
+
+  -- only relevant for stock owner ERP and batch is known in ERP
+  IF pio_MatPrjRec.vMat.STOCKOWNER <> entMatPES.STOCKOWNER_PES
+  AND NOT kmpERPGmData.isNewBatchForERP(
+         pi_MatPrjRec =>  pio_MatPrjRec
+        ,pi_EK        =>  pio_EK)
+  THEN
+    vContId := entERP_Control.getContainerId(vContId);
+    entERP_Control.init(
+       pio_ERP_CONTROL  =>  vEC
+      ,pi_EK            =>  pio_EK
+      ,pi_ContId        =>  vContId
+      ,pi_newRecord     =>  TRUE
+    );
+    vEC.ME_ID     :=  pio_MatPrjRec.vMAT.ME_ID;
+    tabERP_CONTROL.ins(vEC,TRUE);
+    kmpERPUtilsPrj.send2ERP(
+       pi_ProcName  =>  'sendForBatchChar'
+      ,pi_EC        =>  vEC
+      ,po_Result    =>  vResult
+    );
+  END IF;
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForMatChange; -- ===================================================
+--
+-- =========================================================================
+--
+-- PROCEDURE:   sendForPOChange
+--
+-- DESCRIPTION: Procedure£øtriggers the system to send all changes to
+--              the PO's in the PO list
+--
+-- PARAMETERS:
+-- @param       pio_tFAUPrj  IN OUT gloDefPrj.typFAUPrjRec_L          list of POs
+-- @param       pio_EK       IN OUT gloDefPrj.typEreigniskontextPrj   event context
+--
+-- EXCEPTIONS:  none
+--
+-- HISTORY:     bg 2011-05-01  created
+--
+--==========================================================================
+PROCEDURE sendForPOChange(
+  pio_tFAUPrj   IN OUT gloDefPrj.typFAUPrjRec_L
+ ,pio_EK        IN OUT gloDefPrj.typEreigniskontextPrj
+)
+IS
+  LOCATION CONSTANT gloLog.typLocation := PACKNAME ||'sendForPOChange';
+  vEC           ERP_CONTROL%ROWTYPE;
+  vtFAGPrj      gloDefPrj.typFAGPrjRec_L;
+  vContId       ERP_CONTROL.CONTAINERID%TYPE;
+
+BEGIN
+  gloLogPrj.traceIn('Sub system <'|| pio_EK.SUBSYSTEM || '>', LOCATION);
+
+  -- << SIBB-CUSTOMIZE >>> - to be customize project specifically >>
+
+  L_releaseFirstMsg4Container(vContId);
+  gloLogPrj.traceOut('Container ID <' || vContId || '>', LOCATION);
+END sendForPOChange; -- ===================================================
+--
+-- =========================================================================
+END kmpERPcallCheckPrj;
+/
+
